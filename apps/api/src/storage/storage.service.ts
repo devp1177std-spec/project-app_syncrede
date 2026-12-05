@@ -8,8 +8,9 @@ import {
   HeadBucketCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { PresignedUrlResponse } from '@social/types';
-import * as crypto from 'crypto';
+import { PresignedUrlResponse, UploadedMediaResponse } from '@social/types';
+import * as path from 'path';
+import { LocalStorageProvider } from './providers/local-storage.provider';
 
 @Injectable()
 export class StorageService {
@@ -18,7 +19,10 @@ export class StorageService {
   private readonly bucketName: string;
   private readonly publicBaseUrl?: string;
 
-  constructor(private readonly configService: ConfigService) {
+  constructor(
+    private readonly configService: ConfigService,
+    private readonly localProvider: LocalStorageProvider,
+  ) {
     const r2AccountId = this.configService.get<string>('R2_ACCOUNT_ID');
     const endpoint =
       this.configService.get<string>('STORAGE_ENDPOINT') ||
@@ -65,11 +69,12 @@ export class StorageService {
     return this.s3Client;
   }
 
+  getLocalStorageDir(): string {
+    return this.localProvider.getBaseUploadDir();
+  }
+
   generateFileKey(originalFilename: string, prefix = 'uploads'): string {
-    const timestamp = Date.now();
-    const randomHex = crypto.randomBytes(6).toString('hex');
-    const sanitizedName = originalFilename.replace(/[^a-zA-Z0-9.-]/g, '_');
-    return prefix + '/' + timestamp + '-' + randomHex + '-' + sanitizedName;
+    return this.localProvider.generateFileKey(originalFilename, prefix);
   }
 
   async createPresignedUploadUrl(
@@ -109,12 +114,23 @@ export class StorageService {
   }
 
   async deleteObject(fileKey: string): Promise<void> {
-    const command = new DeleteObjectCommand({
-      Bucket: this.bucketName,
-      Key: fileKey,
-    });
+    // Delete local copy first
+    await this.localProvider.delete(fileKey);
 
-    await this.s3Client.send(command);
+    // Delete S3 copy if available
+    try {
+      const command = new DeleteObjectCommand({
+        Bucket: this.bucketName,
+        Key: fileKey,
+      });
+      await this.s3Client.send(command);
+    } catch {
+      // S3 deletion failure ignored for local storage
+    }
+  }
+
+  async deleteFile(fileKey: string): Promise<boolean> {
+    return this.localProvider.delete(fileKey);
   }
 
   async checkHealth(): Promise<boolean> {
@@ -124,9 +140,36 @@ export class StorageService {
       });
       await this.s3Client.send(command);
       return true;
-    } catch (error) {
-      this.logger.error('Storage health check failed: ' + (error as Error).message);
+    } catch {
       return false;
     }
+  }
+
+  saveToLocalDisk(fileKey: string, buffer: Buffer): { publicUrl: string; fileKey: string } {
+    const dir = path.dirname(fileKey);
+    const filename = path.basename(fileKey);
+    this.localProvider.uploadBuffer(filename, buffer, 'application/octet-stream', dir);
+    const publicUrl = this.localProvider.getPublicUrl(fileKey);
+    return { publicUrl, fileKey };
+  }
+
+  async uploadBuffer(
+    filename: string,
+    buffer: Buffer,
+    contentType: string,
+    prefix = 'uploads',
+  ): Promise<UploadedMediaResponse> {
+    const result = await this.localProvider.uploadBuffer(filename, buffer, contentType, prefix);
+    return {
+      publicUrl: result.publicUrl,
+      fileKey: result.fileKey,
+      filePath: result.filePath,
+      mimetype: result.mimetype,
+      size: result.size,
+    };
+  }
+
+  getLocalFilePath(fileKey: string): string | null {
+    return this.localProvider.getFilePath(fileKey);
   }
 }

@@ -10,13 +10,13 @@ import {
   Link2,
   Camera,
   Check,
-  Loader2,
   X,
 } from 'lucide-react';
 import { clientProfileSchema, ClientProfileInput } from '@social/shared';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
 import { ImageCropperModal } from '@/components/image-cropper-modal';
 import { useAuth } from '@/providers/auth-provider';
 import { useUsernameCheck } from '@/hooks/use-username-check';
@@ -43,6 +43,7 @@ export function EditProfileModal({
   const {
     avatarUrl,
     setAvatarUrl,
+    isUploading,
     isCropperOpen,
     selectedRawImage,
     handleFileSelect,
@@ -174,7 +175,7 @@ export function EditProfileModal({
               onClick={() => fileInputRef.current?.click()}
               className="relative cursor-pointer group"
             >
-              <div className="w-24 h-24 rounded-full bg-slate-100 border-2 border-slate-200 overflow-hidden flex items-center justify-center text-slate-300 shadow-sm transition group-hover:border-blue-400">
+              <div className="relative w-24 h-24 rounded-full bg-slate-100 border-2 border-slate-200 overflow-hidden flex items-center justify-center text-slate-300 shadow-sm transition group-hover:border-blue-400">
                 {avatarUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
@@ -184,6 +185,11 @@ export function EditProfileModal({
                   />
                 ) : (
                   <User className="w-12 h-12 stroke-[1.25]" />
+                )}
+                {isUploading && (
+                  <div className="absolute inset-0 bg-black/45 flex items-center justify-center">
+                    <Spinner size="md" tone="white" label="Uploading avatar" />
+                  </div>
                 )}
               </div>
 
@@ -223,7 +229,7 @@ export function EditProfileModal({
                   isUsernameChanged && isValidFormat ? (
                     isChecking ? (
                       <span className="flex items-center gap-1 text-[11px] text-slate-400 bg-slate-50 px-2 py-0.5 rounded-full">
-                        <Loader2 className="w-3 h-3 animate-spin text-slate-400" />
+                        <Spinner size="xs" tone="muted" label="Checking username" />
                       </span>
                     ) : isAvailable === true ? (
                       <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200/60 animate-in fade-in">
@@ -305,16 +311,12 @@ export function EditProfileModal({
           <Button
             type="submit"
             form="edit-profile-form"
-            disabled={isSubmitting}
+            isLoading={isSubmitting}
+            loadingText="Saving..."
+            disabled={isUploading}
             className="h-10 px-5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold shadow-sm flex items-center gap-1.5"
           >
-            {isSubmitting ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" /> Saving...
-              </>
-            ) : (
-              'Save Changes'
-            )}
+            Save Changes
           </Button>
         </div>
       </div>

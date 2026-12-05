@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback, useId } from 'react';
 import { useRouter } from 'next/navigation';
+import Image from 'next/image';
 import {
   Search,
   X,
@@ -10,6 +11,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { useDebounce } from '@/hooks/use-debounce';
+import { useNavigation } from '@/providers/navigation-provider';
 import {
   SearchUser,
   RecentSearchItem,
@@ -35,6 +37,7 @@ export function SearchBar({
   className = '',
 }: SearchBarProps) {
   const router = useRouter();
+  const { startNavigation } = useNavigation();
   const listboxId = useId();
 
   // Component state
@@ -58,10 +61,30 @@ export function SearchBar({
     setRecent(getRecentSearches());
   }, []);
 
-  // Load suggested users on mount
+  // Defer loading suggested users and recent searches until browser is idle
   useEffect(() => {
-    getSuggestedUsers(5).then(setSuggested);
-    loadRecent();
+    let cancelled = false;
+    const load = () => {
+      if (cancelled) return;
+      getSuggestedUsers(5).then((users) => {
+        if (!cancelled) setSuggested(users);
+      });
+      loadRecent();
+    };
+
+    if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+      const id = window.requestIdleCallback(load, { timeout: 1500 });
+      return () => {
+        cancelled = true;
+        window.cancelIdleCallback(id);
+      };
+    }
+
+    const timer = setTimeout(load, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [loadRecent]);
 
   // Execute search when debouncedQuery changes
@@ -153,7 +176,9 @@ export function SearchBar({
     const updated = addRecentSearch({ type: 'user', user });
     setRecent(updated);
     handleClose();
-    router.push(`/profile/${user.username}`);
+    const target = `/profile/${user.username}`;
+    startNavigation(target);
+    router.push(target);
   };
 
   // Select a search query
@@ -164,7 +189,9 @@ export function SearchBar({
     if (onSearchSubmit) {
       onSearchSubmit(text);
     } else {
-      router.push(`/search?q=${encodeURIComponent(text)}`);
+      const target = `/search?q=${encodeURIComponent(text)}`;
+      startNavigation(target);
+      router.push(target);
     }
   };
 
@@ -361,10 +388,13 @@ export function SearchBar({
                         <div className="flex items-center gap-2.5 min-w-0 flex-1">
                           <Clock className="w-4 h-4 text-slate-400 shrink-0" />
                           <div className="w-8 h-8 rounded-full ring-2 ring-blue-500 overflow-hidden shrink-0 bg-slate-100">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
+                            <Image
                               src={item.user.avatarUrl}
                               alt={item.user.fullName}
+                              width={32}
+                              height={32}
+                              sizes="32px"
+                              quality={75}
                               className="w-full h-full object-cover"
                             />
                           </div>
@@ -464,10 +494,13 @@ export function SearchBar({
                     >
                       <div className="flex items-center gap-2.5 min-w-0 flex-1">
                         <div className="w-8 h-8 rounded-full ring-2 ring-blue-500 overflow-hidden shrink-0 bg-slate-100">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
+                          <Image
                             src={user.avatarUrl}
                             alt={user.fullName}
+                            width={32}
+                            height={32}
+                            sizes="32px"
+                            quality={75}
                             className="w-full h-full object-cover"
                           />
                         </div>
@@ -549,10 +582,13 @@ export function SearchBar({
                     >
                       <div className="flex items-center gap-2.5 min-w-0 flex-1">
                         <div className="w-8 h-8 rounded-full ring-2 ring-blue-500 overflow-hidden shrink-0 bg-slate-100">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
+                          <Image
                             src={user.avatarUrl}
                             alt={user.fullName}
+                            width={32}
+                            height={32}
+                            sizes="32px"
+                            quality={75}
                             className="w-full h-full object-cover"
                           />
                         </div>

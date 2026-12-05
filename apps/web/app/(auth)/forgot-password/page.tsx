@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Mail, Loader2, ArrowLeft, CheckCircle2 } from 'lucide-react';
+import { Mail, ArrowLeft, CheckCircle2 } from 'lucide-react';
 import { HeaderBrand } from '@/components/header-brand';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -112,16 +112,11 @@ export default function ForgotPasswordPage() {
             {/* Submit Button */}
             <Button
               type="submit"
-              disabled={isSubmitting}
+              isLoading={isSubmitting}
+              loadingText="Sending Link..."
               className="w-full h-12 bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-semibold rounded-xl text-sm transition-all shadow-md shadow-blue-500/20 mt-4"
             >
-              {isSubmitting ? (
-                <span className="flex items-center gap-2">
-                  <Loader2 className="w-4 h-4 animate-spin" /> Sending Link...
-                </span>
-              ) : (
-                'Send Reset Link'
-              )}
+              Send Reset Link
             </Button>
 
             <div className="pt-4 text-center">

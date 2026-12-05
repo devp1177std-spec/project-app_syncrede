@@ -21,6 +21,7 @@ import { AuthGuard } from '../common/guards/auth.guard';
 import { OptionalAuthGuard } from '../common/guards/optional-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { CreateStoryDto } from './dto/create-story.dto';
+import { VotePollDto } from './dto/vote-poll.dto';
 import {
   StoryItemResponseDto,
   UserStoryGroupResponseDto,
@@ -29,6 +30,7 @@ import {
 } from './dto/story-response.dto';
 import {
   StoryDto,
+  StoryPollDto,
   UserStoryGroupDto,
   StoryViewUserDto,
 } from '@social/types';
@@ -82,6 +84,24 @@ export class StoriesController {
     @Body() dto: CreateStoryDto
   ): Promise<StoryDto> {
     return this.storiesService.createStory(user.id, dto);
+  }
+
+  @Post(':id/poll/vote')
+  @UseGuards(AuthGuard)
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Vote on a story interactive poll' })
+  @ApiParam({ name: 'id', description: 'Story ID' })
+  @ApiResponse({
+    status: 200,
+    description: 'Vote recorded and updated tallies returned',
+  })
+  async votePoll(
+    @Param('id') storyId: string,
+    @CurrentUser() user: any,
+    @Body() dto: VotePollDto,
+  ): Promise<StoryPollDto> {
+    return this.storiesService.votePoll(storyId, user.id, dto.option);
   }
 
   @Post(':id/view')

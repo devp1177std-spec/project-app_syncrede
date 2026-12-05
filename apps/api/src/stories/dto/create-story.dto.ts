@@ -1,14 +1,66 @@
-import { IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUrl, Max, MaxLength, Min } from 'class-validator';
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
+import { ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  StoryTextOverlayDto,
+  StoryStickerDto,
+  StoryAudioDto,
+  StoryBackgroundDto,
+} from '@social/types';
+
+export class PollCreateInputDto {
+  @IsString()
+  @MaxLength(120)
+  question: string;
+
+  @IsString()
+  @MaxLength(40)
+  optionA: string;
+
+  @IsString()
+  @MaxLength(40)
+  optionB: string;
+}
 
 export class CreateStoryDto {
-  @ApiProperty({
-    description: 'Direct secure URL to uploaded story media (image or video)',
-    example: 'https://cdn.example.com/stories/story-rosy.jpg',
+  @ApiPropertyOptional({
+    description: 'Direct accessible URL to uploaded story media, or null for text-only stories',
+    example: 'http://localhost:4000/api/storage/files/stories/story-rosy.jpg',
   })
-  @IsNotEmpty()
-  @IsUrl()
-  mediaUrl: string;
+  @IsOptional()
+  @IsString()
+  mediaUrl?: string | null;
+
+  @ApiPropertyOptional({
+    description: 'Relative local storage path for disk cleanup upon story deletion/expiration',
+    example: 'stories/images/1731000-photo.jpg',
+  })
+  @IsOptional()
+  @IsString()
+  mediaPath?: string | null;
+
+  @ApiPropertyOptional({
+    description: 'File size in bytes',
+    example: 1048576,
+  })
+  @IsOptional()
+  @IsInt()
+  mediaSize?: number | null;
+
+  @ApiPropertyOptional({
+    description: 'MIME type of media',
+    example: 'image/jpeg',
+  })
+  @IsOptional()
+  @IsString()
+  mediaMimeType?: string | null;
 
   @ApiPropertyOptional({
     description: 'Type of media: IMAGE or VIDEO',
@@ -66,6 +118,36 @@ export class CreateStoryDto {
     example: 'https://example.com/blog/article-1',
   })
   @IsOptional()
-  @IsUrl()
+  @IsString()
   linkUrl?: string;
+
+  @ApiPropertyOptional({
+    description: 'Rich text overlays array',
+  })
+  @IsOptional()
+  textOverlays?: StoryTextOverlayDto[];
+
+  @ApiPropertyOptional({
+    description: 'Interactive stickers array',
+  })
+  @IsOptional()
+  stickers?: StoryStickerDto[];
+
+  @ApiPropertyOptional({
+    description: 'Background soundtrack metadata',
+  })
+  @IsOptional()
+  audio?: StoryAudioDto;
+
+  @ApiPropertyOptional({
+    description: 'Background gradient/solid color for text stories',
+  })
+  @IsOptional()
+  background?: StoryBackgroundDto;
+
+  @ApiPropertyOptional({
+    description: 'Interactive poll creation payload',
+  })
+  @IsOptional()
+  poll?: PollCreateInputDto;
 }

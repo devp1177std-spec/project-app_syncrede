@@ -1,9 +1,10 @@
 'use client';
 
 import React from 'react';
-import Link from 'next/link';
+import Link, { useLinkStatus } from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Home, Plus, ShoppingBag, User } from 'lucide-react';
+import { useNavigation } from '@/providers/navigation-provider';
 
 function SocialCommunityIcon({ className = 'w-5 h-5', isActive = false }: { className?: string; isActive?: boolean }) {
   if (isActive) {
@@ -35,13 +36,56 @@ function SocialCommunityIcon({ className = 'w-5 h-5', isActive = false }: { clas
   );
 }
 
+interface TabItemContentProps {
+  label: string;
+  isMatched: boolean;
+  icon: React.ComponentType<{ className?: string; isActive?: boolean }>;
+}
+
+function TabItemContent({ label, isMatched, icon: Icon }: TabItemContentProps) {
+  const { pending } = useLinkStatus();
+  const isActive = pending || isMatched;
+
+  return (
+    <span
+      className={`flex flex-col items-center justify-center w-full h-full py-1 text-[10px] font-medium transition-colors ${
+        isActive ? 'text-blue-600 font-semibold' : 'text-slate-400 hover:text-slate-600'
+      }`}
+    >
+      <Icon
+        className={`w-5 h-5 mb-0.5 ${isActive ? 'stroke-[2.2]' : 'stroke-[1.8]'}`}
+        {...(label === 'social' ? { isActive } : {})}
+      />
+      <span>{label}</span>
+    </span>
+  );
+}
+
+function CenterCreateButton({ isMatched }: { isMatched: boolean }) {
+  const { pending } = useLinkStatus();
+  const isActive = pending || isMatched;
+
+  return (
+    <span
+      className={`w-10 h-10 rounded-[14px] bg-blue-600 hover:bg-blue-700 active:scale-95 text-white flex items-center justify-center shadow-md shadow-blue-500/25 transition-all ${
+        isActive ? 'ring-2 ring-blue-300 ring-offset-1' : ''
+      }`}
+    >
+      <Plus className="w-5 h-5 stroke-[2.5]" />
+    </span>
+  );
+}
+
 export function BottomTabBar() {
   const pathname = usePathname();
+  const { pendingPath, startNavigation } = useNavigation();
+
+  const activePathname = (pendingPath ? pendingPath.split('?')[0] : null) ?? pathname;
 
   const tabs = [
     { label: 'home', href: '/', icon: Home, match: (path: string) => path === '/' },
     { label: 'social', href: '/social', icon: SocialCommunityIcon, match: (path: string) => path.startsWith('/social') },
-    { label: '', href: '/create', icon: Plus, isCenter: true },
+    { label: '', href: '/create', icon: Plus, isCenter: true, match: (path: string) => path.startsWith('/create') },
     { label: 'market', href: '/market', icon: ShoppingBag, match: (path: string) => path.startsWith('/market') },
     { label: 'profile', href: '/profile', icon: User, match: (path: string) => path === '/profile' },
   ];
@@ -49,36 +93,36 @@ export function BottomTabBar() {
   return (
     <nav className="w-full h-14 bg-white border-t border-slate-100 px-4 flex items-center justify-between shrink-0 relative z-40 select-none">
       {tabs.map((tab) => {
+        const isMatched = tab.match ? tab.match(activePathname) : false;
+
         if (tab.isCenter) {
           return (
             <div key="center-plus" className="flex items-center justify-center flex-1">
               <Link
-                href="/create"
-                className="w-10 h-10 rounded-[14px] bg-blue-600 hover:bg-blue-700 active:scale-95 text-white flex items-center justify-center shadow-md shadow-blue-500/25 transition-all"
+                href={tab.href}
+                onNavigate={() => startNavigation(tab.href)}
                 aria-label="Create new post"
+                aria-current={isMatched ? 'page' : undefined}
               >
-                <Plus className="w-5 h-5 stroke-[2.5]" />
+                <CenterCreateButton isMatched={isMatched} />
               </Link>
             </div>
           );
         }
 
-        const Icon = tab.icon;
-        const isActive = tab.match ? tab.match(pathname) : false;
-
         return (
           <Link
             key={tab.label}
             href={tab.href}
-            className={`flex flex-col items-center justify-center flex-1 h-full py-1 text-[10px] font-medium transition-colors ${
-              isActive ? 'text-blue-600 font-semibold' : 'text-slate-400 hover:text-slate-600'
-            }`}
+            onNavigate={() => startNavigation(tab.href)}
+            className="flex flex-col items-center justify-center flex-1 h-full"
+            aria-current={isMatched ? 'page' : undefined}
           >
-            <Icon
-              className={`w-5 h-5 mb-0.5 ${isActive ? 'stroke-[2.2]' : 'stroke-[1.8]'}`}
-              {...(tab.label === 'social' ? { isActive } : {})}
+            <TabItemContent
+              label={tab.label}
+              isMatched={isMatched}
+              icon={tab.icon}
             />
-            <span>{tab.label}</span>
           </Link>
         );
       })}

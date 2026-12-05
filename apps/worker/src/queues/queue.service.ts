@@ -89,6 +89,32 @@ export function setupWorkers() {
       if (job.name === 'story:cleanup_expired') {
         try {
           const { prisma } = await import('@social/database');
+          const fs = await import('fs');
+          const path = await import('path');
+
+          // Find expired stories to clean up their physical files on disk
+          const expiredStories = await prisma.story.findMany({
+            where: {
+              expiresAt: { lte: new Date() },
+            },
+            select: { id: true, mediaPath: true },
+          });
+
+          const baseUploadDir = path.resolve(process.cwd(), 'uploads');
+          for (const s of expiredStories) {
+            if (s.mediaPath) {
+              const fullPath = path.join(baseUploadDir, path.normalize(s.mediaPath).replace(/^(\.\.[\/\\])+/, ''));
+              try {
+                if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) {
+                  fs.unlinkSync(fullPath);
+                  console.log(`[Worker] Removed expired media file: ${fullPath}`);
+                }
+              } catch (e: any) {
+                console.warn(`[Worker] Failed removing file ${fullPath}: ${e.message}`);
+              }
+            }
+          }
+
           const result = await prisma.story.deleteMany({
             where: {
               expiresAt: { lte: new Date() },

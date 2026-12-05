@@ -2,6 +2,7 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import {
   Heart,
   MessageCircle,
@@ -15,6 +16,7 @@ import type { Post } from '@/types/post';
 
 interface PostCardProps {
   post: Post;
+  isPriority?: boolean;
   animatingHeart: boolean;
   onToggleLike: (postId: string) => void;
   onDoubleTap: (postId: string) => void;
@@ -29,6 +31,7 @@ interface PostCardProps {
 
 export const PostCard = React.memo(function PostCard({
   post,
+  isPriority = false,
   animatingHeart,
   onToggleLike,
   onDoubleTap,
@@ -134,10 +137,14 @@ export const PostCard = React.memo(function PostCard({
         >
           {/* Creator circle avatar */}
           <div className="w-8 h-8 rounded-full overflow-hidden border border-slate-100 group-hover:ring-2 group-hover:ring-blue-500/30 transition-all shrink-0">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
+            <Image
               src={post.author.avatarUrl}
               alt={post.author.displayName}
+              width={32}
+              height={32}
+              sizes="32px"
+              quality={75}
+              loading={isPriority ? 'eager' : 'lazy'}
               className="w-full h-full object-cover"
             />
           </div>
@@ -231,12 +238,16 @@ export const PostCard = React.memo(function PostCard({
         className="w-full relative overflow-hidden bg-slate-100 cursor-pointer"
         onDoubleClick={() => onDoubleTap(post.id)}
       >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
+        <Image
           src={post.mediaUrl}
           alt={post.mediaAlt}
+          width={post.mediaWidth ?? 800}
+          height={post.mediaHeight ?? 533}
+          sizes="(max-width: 640px) 100vw, 390px"
+          quality={isPriority ? 80 : 75}
+          priority={isPriority}
+          loading={isPriority ? 'eager' : 'lazy'}
           className="w-full h-auto max-h-[460px] object-cover block"
-          loading="lazy"
         />
 
         {/* Double Tap Floating Heart Animation */}

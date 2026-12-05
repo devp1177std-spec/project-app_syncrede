@@ -6,9 +6,12 @@ import {
 } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { StorageService } from '../storage/storage.service';
 import { CreateStoryDto } from './dto/create-story.dto';
 import {
   StoryDto,
+  StoryMediaType,
+  StoryPollDto,
   UserStoryGroupDto,
   StoryViewUserDto,
 } from '@social/types';
@@ -18,8 +21,57 @@ export class StoriesService {
   private readonly logger = new Logger(StoriesService.name);
   public readonly prisma: PrismaClient;
 
-  constructor(prismaService: PrismaService) {
+  constructor(
+    prismaService: PrismaService,
+    private readonly storageService: StorageService,
+  ) {
     this.prisma = prismaService.client;
+  }
+
+  private mapStoryToDto(s: any, currentUserId?: string): StoryDto {
+    const hasViewed = currentUserId ? s.views && s.views.length > 0 : false;
+
+    let pollDto: StoryPollDto | null = null;
+    if (s.poll) {
+      const totalVotes = s.poll.votesACount + s.poll.votesBCount;
+      const userVote =
+        s.poll.votes && s.poll.votes[0] ? (s.poll.votes[0].option as 'A' | 'B') : null;
+      pollDto = {
+        id: s.poll.id,
+        storyId: s.id,
+        question: s.poll.question,
+        optionA: s.poll.optionA,
+        optionB: s.poll.optionB,
+        votesACount: s.poll.votesACount,
+        votesBCount: s.poll.votesBCount,
+        totalVotes,
+        userVotedOption: userVote,
+      };
+    }
+
+    return {
+      id: s.id,
+      userId: s.userId,
+      mediaUrl: s.mediaUrl,
+      mediaPath: s.mediaPath,
+      mediaSize: s.mediaSize,
+      mediaMimeType: s.mediaMimeType,
+      mediaType: s.mediaType as StoryMediaType,
+      duration: s.duration,
+      caption: s.caption,
+      location: s.location,
+      linkText: s.linkText,
+      linkUrl: s.linkUrl,
+      textOverlays: s.textOverlays as any,
+      stickers: s.stickers as any,
+      audio: s.audio as any,
+      background: s.background as any,
+      poll: pollDto,
+      viewCount: s._count?.views || 0,
+      hasViewed: Boolean(hasViewed),
+      expiresAt: s.expiresAt.toISOString(),
+      createdAt: s.createdAt.toISOString(),
+    };
   }
 
   /**
@@ -32,22 +84,22 @@ export class StoriesService {
     let targetUserIds: string[] | undefined = undefined;
 
     if (currentUserId) {
-      // 1. Get followed creators
-      const follows = await this.prisma.follow.findMany({
-        where: { followerId: currentUserId },
-        select: { followingId: true },
-      });
-
-      // 2. Get blocked users to exclude
-      const blocks = await this.prisma.block.findMany({
-        where: {
-          OR: [{ blockerId: currentUserId }, { blockedId: currentUserId }],
-        },
-        select: { blockerId: true, blockedId: true },
-      });
+      // Fetch followed creators and blocked users in parallel
+      const [follows, blocks] = await Promise.all([
+        this.prisma.follow.findMany({
+          where: { followerId: currentUserId },
+          select: { followingId: true },
+        }),
+        this.prisma.block.findMany({
+          where: {
+            OR: [{ blockerId: currentUserId }, { blockedId: currentUserId }],
+          },
+          select: { blockerId: true, blockedId: true },
+        }),
+      ]);
 
       const blockedIds = new Set(
-        blocks.map((b) => (b.blockerId === currentUserId ? b.blockedId : b.blockerId))
+        blocks.map((b) => (b.blockerId === currentUserId ? b.blockedId : b.blockerId)),
       );
 
       // Target users: followed creators + self (excluding blocked users)
@@ -57,6 +109,31 @@ export class StoriesService {
       ];
     }
 
+    const storyInclude = {
+      user: {
+        select: {
+          id: true,
+          username: true,
+          displayUsername: true,
+          name: true,
+          image: true,
+          isVerified: true,
+        },
+      },
+      views: {
+        where: { viewerId: currentUserId || '' },
+        select: { id: true },
+      },
+      poll: {
+        include: {
+          votes: currentUserId ? { where: { userId: currentUserId } } : false,
+        },
+      },
+      _count: {
+        select: { views: true },
+      },
+    };
+
     // Query active stories (expiresAt > now)
     const stories = await this.prisma.story.findMany({
       where: {
@@ -65,30 +142,12 @@ export class StoriesService {
           ? { userId: { in: targetUserIds } }
           : { user: { isPrivate: false } }),
       },
-      include: {
-        user: {
-          select: {
-            id: true,
-            username: true,
-            displayUsername: true,
-            name: true,
-            image: true,
-            isVerified: true,
-          },
-        },
-        views: {
-          where: { viewerId: currentUserId || '' },
-          select: { id: true },
-        },
-        _count: {
-          select: { views: true },
-        },
-      },
+      include: storyInclude,
       orderBy: { createdAt: 'asc' },
     });
 
     // If followed accounts have no active stories and user is logged in,
-    // fetch all unexpired public stories for discovery/preview
+    // fetch unexpired public stories for discovery
     let activeStories = stories;
     if (activeStories.length === 0 && currentUserId) {
       activeStories = await this.prisma.story.findMany({
@@ -96,25 +155,7 @@ export class StoriesService {
           expiresAt: { gt: now },
           user: { isPrivate: false },
         },
-        include: {
-          user: {
-            select: {
-              id: true,
-              username: true,
-              displayUsername: true,
-              name: true,
-              image: true,
-              isVerified: true,
-            },
-          },
-          views: {
-            where: { viewerId: currentUserId },
-            select: { id: true },
-          },
-          _count: {
-            select: { views: true },
-          },
-        },
+        include: storyInclude,
         orderBy: { createdAt: 'asc' },
       });
     }
@@ -125,23 +166,9 @@ export class StoriesService {
     for (const s of activeStories) {
       const u = s.user;
       const username = u.username || `user_${u.id.slice(0, 6)}`;
-      const hasViewed = currentUserId ? (s.views && s.views.length > 0) : false;
-
-      const storyDto: StoryDto = {
-        id: s.id,
-        userId: s.userId,
-        mediaUrl: s.mediaUrl,
-        mediaType: s.mediaType as 'IMAGE' | 'VIDEO',
-        duration: s.duration,
-        caption: s.caption,
-        location: s.location,
-        linkText: s.linkText,
-        linkUrl: s.linkUrl,
-        viewCount: s._count.views,
-        hasViewed: Boolean(hasViewed),
-        expiresAt: s.expiresAt.toISOString(),
-        createdAt: s.createdAt.toISOString(),
-      };
+      const hasViewed = currentUserId ? s.views && s.views.length > 0 : false;
+      const storyDto = this.mapStoryToDto(s, currentUserId);
+      const thumbnailImage = s.mediaUrl || u.image || '/images/avatars/avatar-olivia.jpg';
 
       if (!groupsMap.has(u.id)) {
         groupsMap.set(u.id, {
@@ -151,7 +178,7 @@ export class StoriesService {
           displayName: u.displayUsername || u.name || username,
           avatarUrl: u.image || '/images/avatars/avatar-olivia.jpg',
           isVerified: u.isVerified,
-          image: s.mediaUrl,
+          image: thumbnailImage,
           hasUnseen: !hasViewed,
           stories: [storyDto],
         });
@@ -160,8 +187,9 @@ export class StoriesService {
         group.stories.push(storyDto);
         if (!hasViewed) {
           group.hasUnseen = true;
-          // Set preview image to the earliest unseen story
-          group.image = s.mediaUrl;
+          if (s.mediaUrl) {
+            group.image = s.mediaUrl;
+          }
         }
       }
     }
@@ -187,7 +215,7 @@ export class StoriesService {
    */
   async getUserStories(
     username: string,
-    currentUserId?: string
+    currentUserId?: string,
   ): Promise<UserStoryGroupDto> {
     const cleanUsername = username.toLowerCase().trim();
     const user = await this.prisma.user.findFirst({
@@ -239,6 +267,11 @@ export class StoriesService {
           where: { viewerId: currentUserId || '' },
           select: { id: true },
         },
+        poll: {
+          include: {
+            votes: currentUserId ? { where: { userId: currentUserId } } : false,
+          },
+        },
         _count: {
           select: { views: true },
         },
@@ -246,25 +279,7 @@ export class StoriesService {
       orderBy: { createdAt: 'asc' },
     });
 
-    const mappedStories: StoryDto[] = stories.map((s) => {
-      const hasViewed = currentUserId ? (s.views && s.views.length > 0) : false;
-      return {
-        id: s.id,
-        userId: s.userId,
-        mediaUrl: s.mediaUrl,
-        mediaType: s.mediaType as 'IMAGE' | 'VIDEO',
-        duration: s.duration,
-        caption: s.caption,
-        location: s.location,
-        linkText: s.linkText,
-        linkUrl: s.linkUrl,
-        viewCount: s._count.views,
-        hasViewed: Boolean(hasViewed),
-        expiresAt: s.expiresAt.toISOString(),
-        createdAt: s.createdAt.toISOString(),
-      };
-    });
-
+    const mappedStories: StoryDto[] = stories.map((s) => this.mapStoryToDto(s, currentUserId));
     const hasUnseen = mappedStories.some((s) => !s.hasViewed);
 
     return {
@@ -299,16 +314,35 @@ export class StoriesService {
     const story = await this.prisma.story.create({
       data: {
         userId,
-        mediaUrl: dto.mediaUrl,
+        mediaUrl: dto.mediaUrl || null,
+        mediaPath: dto.mediaPath || null,
+        mediaSize: dto.mediaSize || null,
+        mediaMimeType: dto.mediaMimeType || null,
         mediaType: dto.mediaType || 'IMAGE',
         duration: dto.duration || 5000,
-        caption: dto.caption,
-        location: dto.location,
-        linkText: dto.linkText,
-        linkUrl: dto.linkUrl,
+        caption: dto.caption || null,
+        location: dto.location || null,
+        linkText: dto.linkText || null,
+        linkUrl: dto.linkUrl || null,
+        textOverlays: (dto.textOverlays as any) || null,
+        stickers: (dto.stickers as any) || null,
+        audio: (dto.audio as any) || null,
+        background: (dto.background as any) || null,
         expiresAt,
+        ...(dto.poll
+          ? {
+              poll: {
+                create: {
+                  question: dto.poll.question,
+                  optionA: dto.poll.optionA,
+                  optionB: dto.poll.optionB,
+                },
+              },
+            }
+          : {}),
       },
       include: {
+        poll: true,
         _count: {
           select: { views: true },
         },
@@ -316,21 +350,112 @@ export class StoriesService {
     });
 
     this.logger.log(`Created story ${story.id} for user ${userId}, expires ${expiresAt.toISOString()}`);
+    return this.mapStoryToDto(story, userId);
+  }
 
+  /**
+   * Records a vote on a story's poll.
+   */
+  async votePoll(
+    storyId: string,
+    userId: string,
+    option: 'A' | 'B',
+  ): Promise<StoryPollDto> {
+    const story = await this.prisma.story.findUnique({
+      where: { id: storyId },
+      include: { poll: true },
+    });
+
+    if (!story || story.expiresAt <= new Date()) {
+      throw new NotFoundException('Story not found or expired');
+    }
+
+    if (!story.poll) {
+      throw new NotFoundException('Story does not have an active poll');
+    }
+
+    const pollId = story.poll.id;
+
+    const existingVote = await this.prisma.storyPollVote.findUnique({
+      where: {
+        pollId_userId: { pollId, userId },
+      },
+    });
+
+    if (existingVote) {
+      if (existingVote.option === option) {
+        const totalVotes = story.poll.votesACount + story.poll.votesBCount;
+        return {
+          id: story.poll.id,
+          storyId,
+          question: story.poll.question,
+          optionA: story.poll.optionA,
+          optionB: story.poll.optionB,
+          votesACount: story.poll.votesACount,
+          votesBCount: story.poll.votesBCount,
+          totalVotes,
+          userVotedOption: option,
+        };
+      }
+
+      // Switched vote
+      const [updatedPoll] = await this.prisma.$transaction([
+        this.prisma.storyPoll.update({
+          where: { id: pollId },
+          data: {
+            votesACount: option === 'A' ? { increment: 1 } : { decrement: 1 },
+            votesBCount: option === 'B' ? { increment: 1 } : { decrement: 1 },
+          },
+        }),
+        this.prisma.storyPollVote.update({
+          where: { pollId_userId: { pollId, userId } },
+          data: { option },
+        }),
+      ]);
+
+      const totalVotes = updatedPoll.votesACount + updatedPoll.votesBCount;
+      return {
+        id: updatedPoll.id,
+        storyId,
+        question: updatedPoll.question,
+        optionA: updatedPoll.optionA,
+        optionB: updatedPoll.optionB,
+        votesACount: updatedPoll.votesACount,
+        votesBCount: updatedPoll.votesBCount,
+        totalVotes,
+        userVotedOption: option,
+      };
+    }
+
+    // First-time vote
+    const [updatedPoll] = await this.prisma.$transaction([
+      this.prisma.storyPoll.update({
+        where: { id: pollId },
+        data: {
+          votesACount: option === 'A' ? { increment: 1 } : undefined,
+          votesBCount: option === 'B' ? { increment: 1 } : undefined,
+        },
+      }),
+      this.prisma.storyPollVote.create({
+        data: {
+          pollId,
+          userId,
+          option,
+        },
+      }),
+    ]);
+
+    const totalVotes = updatedPoll.votesACount + updatedPoll.votesBCount;
     return {
-      id: story.id,
-      userId: story.userId,
-      mediaUrl: story.mediaUrl,
-      mediaType: story.mediaType as 'IMAGE' | 'VIDEO',
-      duration: story.duration,
-      caption: story.caption,
-      location: story.location,
-      linkText: story.linkText,
-      linkUrl: story.linkUrl,
-      viewCount: story._count.views,
-      hasViewed: true,
-      expiresAt: story.expiresAt.toISOString(),
-      createdAt: story.createdAt.toISOString(),
+      id: updatedPoll.id,
+      storyId,
+      question: updatedPoll.question,
+      optionA: updatedPoll.optionA,
+      optionB: updatedPoll.optionB,
+      votesACount: updatedPoll.votesACount,
+      votesBCount: updatedPoll.votesBCount,
+      totalVotes,
+      userVotedOption: option,
     };
   }
 
@@ -339,7 +464,7 @@ export class StoriesService {
    */
   async recordStoryView(
     storyId: string,
-    viewerId: string
+    viewerId: string,
   ): Promise<{ viewed: boolean; storyId: string; viewedAt: string }> {
     const story = await this.prisma.story.findUnique({
       where: { id: storyId },
@@ -369,16 +494,16 @@ export class StoriesService {
   }
 
   /**
-   * Deletes a story (must be owned by the caller, or caller is admin).
+   * Deletes a story and its associated physical file on local disk.
    */
   async deleteStory(
     storyId: string,
     userId: string,
-    isAdmin = false
+    isAdmin = false,
   ): Promise<{ success: boolean; deletedStoryId: string }> {
     const story = await this.prisma.story.findUnique({
       where: { id: storyId },
-      select: { id: true, userId: true },
+      select: { id: true, userId: true, mediaPath: true },
     });
 
     if (!story) {
@@ -387,6 +512,14 @@ export class StoriesService {
 
     if (story.userId !== userId && !isAdmin) {
       throw new ForbiddenException('You do not have permission to delete this story');
+    }
+
+    if (story.mediaPath) {
+      try {
+        await this.storageService.deleteFile(story.mediaPath);
+      } catch (err: any) {
+        this.logger.warn(`Failed to delete local story file ${story.mediaPath}: ${err.message}`);
+      }
     }
 
     await this.prisma.story.delete({
@@ -406,7 +539,7 @@ export class StoriesService {
    */
   async getStoryViews(
     storyId: string,
-    userId: string
+    userId: string,
   ): Promise<StoryViewUserDto[]> {
     const story = await this.prisma.story.findUnique({
       where: { id: storyId },
@@ -444,19 +577,5 @@ export class StoriesService {
       avatarUrl: v.viewer.image,
       viewedAt: v.createdAt.toISOString(),
     }));
-  }
-
-  /**
-   * Purges expired stories from the database. Called by worker cleanup job.
-   */
-  async purgeExpiredStories(): Promise<{ purgedCount: number }> {
-    const result = await this.prisma.story.deleteMany({
-      where: {
-        expiresAt: { lte: new Date() },
-      },
-    });
-
-    this.logger.log(`Purged ${result.count} expired stories`);
-    return { purgedCount: result.count };
   }
 }

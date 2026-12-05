@@ -70,6 +70,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
   const isGoogleAuthInProgress = useRef(false);
   const inFlightSyncRef = useRef<{ token: string | null; promise: Promise<boolean> } | null>(null);
+  const hadAuthenticatedUserRef = useRef(false);
 
   // Synchronize server-side session cookie via Route Handler with in-flight deduplication
   const syncServerSession = useCallback(async (token: string | null): Promise<boolean> => {
@@ -129,6 +130,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setFirebaseUser(currentFirebaseUser);
 
       if (currentFirebaseUser) {
+        hadAuthenticatedUserRef.current = true;
         try {
           const idToken = await currentFirebaseUser.getIdToken();
           setAuthToken(idToken);
@@ -245,8 +247,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           }
         }
       } else {
+        const hadToken =
+          hadAuthenticatedUserRef.current ||
+          (typeof window !== 'undefined' && Boolean(localStorage.getItem('social_auth_token')));
+        hadAuthenticatedUserRef.current = false;
         setAuthToken(null);
-        await syncServerSession(null);
+        if (hadToken) {
+          await syncServerSession(null);
+        }
         setUser(null);
       }
 

@@ -3,6 +3,7 @@
 import React from 'react';
 import { usePathname } from 'next/navigation';
 import { Wifi, Battery } from 'lucide-react';
+import { NavigationOverlay, useNavigation } from '@/providers/navigation-provider';
 
 interface MobileShellProps {
   children: React.ReactNode;
@@ -11,6 +12,9 @@ interface MobileShellProps {
   hideHomeIndicator?: boolean;
   bgWhite?: boolean;
   statusBarWhite?: boolean;
+  homeIndicatorWhite?: boolean;
+  indicatorOverlay?: boolean;
+  showNavigationLoader?: boolean;
   onClick?: () => void;
 }
 
@@ -21,11 +25,17 @@ export function MobileShell({
   hideHomeIndicator = false,
   bgWhite = true,
   statusBarWhite,
+  homeIndicatorWhite = false,
+  indicatorOverlay = false,
+  showNavigationLoader = true,
   onClick,
 }: MobileShellProps) {
   const pathname = usePathname();
-  // Automatically use white status bar on profile screen to match gradient cover
-  const isWhiteStatus = statusBarWhite ?? pathname.startsWith('/profile');
+  const { isNavigating } = useNavigation();
+  // Automatically use white status bar on profile and create screens (unless white loading overlay is active)
+  const isWhiteStatus = isNavigating
+    ? false
+    : (statusBarWhite ?? (pathname.startsWith('/profile') || pathname.startsWith('/create')));
 
   return (
     <div
@@ -62,14 +72,29 @@ export function MobileShell({
         )}
 
         {/* Screen Content Container */}
-        <div className={`flex-1 flex flex-col overflow-y-auto no-scrollbar ${className}`}>
-          {children}
+        <div className="flex-1 relative flex flex-col min-h-0">
+          <div className={`flex-1 flex flex-col overflow-y-auto no-scrollbar ${className}`}>
+            {children}
+          </div>
+          {showNavigationLoader && <NavigationOverlay />}
         </div>
 
         {/* iOS Home Indicator */}
         {!hideHomeIndicator && (
-          <footer className="w-full py-2 shrink-0 flex justify-center items-center pointer-events-none bg-white">
-            <div className="w-32 h-1 bg-black rounded-full" />
+          <footer
+            className={`w-full py-2 shrink-0 flex justify-center items-center pointer-events-none transition-colors ${
+              indicatorOverlay
+                ? 'absolute bottom-0 left-0 right-0 z-40 bg-transparent'
+                : homeIndicatorWhite
+                ? 'bg-transparent'
+                : 'bg-white'
+            }`}
+          >
+            <div
+              className={`w-32 h-1 rounded-full transition-colors ${
+                homeIndicatorWhite ? 'bg-white' : 'bg-black'
+              }`}
+            />
           </footer>
         )}
       </div>

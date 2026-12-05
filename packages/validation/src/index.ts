@@ -173,19 +173,75 @@ export const reviewVerificationSchema = z.object({
   reason: z.string().max(500).optional(),
 });
 
+export const storyTextOverlaySchema = z.object({
+  id: z.string(),
+  text: z.string().min(1).max(500),
+  color: z.string().default('#ffffff'),
+  bgColor: z.string().default('rgba(0, 0, 0, 0.65)'),
+  alignment: z.enum(['left', 'center', 'right']).default('center'),
+  x: z.number().min(0).max(100).default(50),
+  y: z.number().min(0).max(100).default(42),
+  scale: z.number().optional().default(1),
+  rotation: z.number().optional().default(0),
+});
+
+export const storyStickerSchema = z.object({
+  id: z.string(),
+  type: z.enum(['message', 'location', 'link']),
+  prompt: z.string().max(100).optional(),
+  x: z.number().min(0).max(100).default(80),
+  y: z.number().min(0).max(100).default(75),
+  scale: z.number().optional().default(1),
+  data: z.record(z.any()).optional(),
+});
+
+export const storyAudioSchema = z.object({
+  trackId: z.string(),
+  title: z.string(),
+  artist: z.string(),
+  audioUrl: z.string(),
+  volume: z.number().min(0).max(100).default(100),
+  startOffset: z.number().min(0).optional().default(0),
+  duration: z.number().optional(),
+});
+
+export const storyBackgroundSchema = z.object({
+  type: z.enum(['solid', 'gradient']),
+  value: z.string().min(1),
+});
+
+export const storyPollInputSchema = z.object({
+  question: z.string().min(1, 'Question is required').max(120),
+  optionA: z.string().min(1, 'Option A is required').max(40),
+  optionB: z.string().min(1, 'Option B is required').max(40),
+});
+
+export const votePollSchema = z.object({
+  option: z.enum(['A', 'B']),
+});
+
 export const createStorySchema = z.object({
-  mediaUrl: z.string().url('Invalid media URL'),
+  mediaUrl: z.string().url('Invalid media URL').optional().nullable(),
+  mediaPath: z.string().optional().nullable(),
+  mediaSize: z.number().positive().optional().nullable(),
+  mediaMimeType: z.string().optional().nullable(),
   mediaType: z.enum(['IMAGE', 'VIDEO']).default('IMAGE'),
   duration: z.coerce.number().min(1000).max(60000).default(5000),
   caption: z.string().max(300, 'Caption cannot exceed 300 characters').optional(),
   location: z.string().max(100).optional(),
   linkText: z.string().max(50).optional(),
   linkUrl: z.string().url('Invalid link URL').optional().or(z.literal('')),
+  textOverlays: z.array(storyTextOverlaySchema).optional(),
+  stickers: z.array(storyStickerSchema).optional(),
+  audio: storyAudioSchema.optional(),
+  background: storyBackgroundSchema.optional(),
+  poll: storyPollInputSchema.optional(),
 });
 
 export type UserPostsQueryInput = z.infer<typeof userPostsQuerySchema>;
 export type CreateVerificationInput = z.infer<typeof createVerificationSchema>;
 export type ReviewVerificationInput = z.infer<typeof reviewVerificationSchema>;
 export type CreateStoryInput = z.infer<typeof createStorySchema>;
+export type VotePollInput = z.infer<typeof votePollSchema>;
 
 

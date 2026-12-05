@@ -9,7 +9,13 @@ dotenv.config({ path: path.resolve(__dirname, '../../.env.local') });
 const nextConfig: NextConfig = {
   transpilePackages: ['@social/types', '@social/validation', '@social/shared'],
   serverExternalPackages: ['firebase-admin', 'ws'],
+  compress: true,
+  poweredByHeader: false,
+  experimental: {
+    optimizePackageImports: ['lucide-react'],
+  },
   images: {
+    formats: ['image/avif', 'image/webp'],
     remotePatterns: [
       {
         protocol: 'https',

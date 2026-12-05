@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import Image from 'next/image';
 import { ChevronLeft, Share2, MoreVertical, Check } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { UserProfileResponse } from '@social/types';
@@ -66,10 +67,14 @@ export function ProfileHeader({
         <div className="relative">
           <div className="w-24 h-24 rounded-full border-4 border-white shadow-md overflow-hidden bg-slate-100 flex items-center justify-center">
             {profile.avatar ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
+              <Image
                 src={profile.avatar}
                 alt={profile.displayName || profile.username}
+                width={96}
+                height={96}
+                sizes="96px"
+                quality={80}
+                priority
                 className="w-full h-full object-cover"
               />
             ) : (

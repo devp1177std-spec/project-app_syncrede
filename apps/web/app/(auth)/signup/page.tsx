@@ -29,7 +29,7 @@ import { useUsernameCheck } from '@/hooks/use-username-check';
 function SignUpForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { signUp, loginWithGoogle, loginWithApple, user, isLoading } = useAuth();
+  const { signUp, loginWithGoogle, user, isLoading } = useAuth();
   const redirectTarget = searchParams.get('redirect') || '/';
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -97,22 +97,6 @@ function SignUpForm() {
           router.push('/create-profile');
         }
       } else if (res.error) {
-        setFormError(res.error);
-      }
-    } finally {
-      isActionPending.current = false;
-      setIsSocialLoading(false);
-    }
-  };
-
-  const handleAppleLogin = async () => {
-    if (isActionPending.current || isSocialLoading || isSubmitting) return;
-    isActionPending.current = true;
-    setFormError(null);
-    setIsSocialLoading(true);
-    try {
-      const res = await loginWithApple();
-      if (!res.success && res.error) {
         setFormError(res.error);
       }
     } finally {
@@ -333,19 +317,6 @@ function SignUpForm() {
               </svg>
             )}
             Continue with Google
-          </button>
-
-          {/* Continue with Apple */}
-          <button
-            type="button"
-            onClick={handleAppleLogin}
-            disabled={isSocialLoading || isSubmitting}
-            className="w-full h-11 px-4 border border-slate-200 hover:bg-slate-50/80 active:scale-[0.99] disabled:opacity-60 rounded-xl flex items-center justify-center gap-2.5 text-xs font-semibold text-slate-700 transition-colors"
-          >
-            <svg className="w-4 h-4 fill-current text-slate-900" viewBox="0 0 170 170">
-              <path d="M150.37 130.25c-2.45 5.66-5.35 10.87-8.71 15.66-4.58 6.53-8.33 11.05-11.22 13.56-4.48 4.12-9.28 6.23-14.42 6.35-3.69 0-8.14-1.05-13.32-3.18-5.19-2.12-9.97-3.17-14.34-3.17-4.58 0-9.49 1.05-14.75 3.17-5.26 2.13-9.5 3.24-12.74 3.35-4.35.13-9.16-1.9-14.42-6.08-3.69-3.04-7.67-7.81-11.96-14.34-5.7-8.71-10.22-18.73-13.56-30.06-3.34-11.34-5.01-22.14-5.01-32.4 0-14.34 3.48-26.04 10.45-35.09 6.97-9.05 15.63-13.67 25.99-13.88 4.93 0 10.37 1.25 16.32 3.75 5.96 2.51 9.94 3.76 11.96 3.76 1.63 0 5.69-1.25 12.18-3.76 6.49-2.5 11.83-3.75 16.03-3.75 8.71.21 16.09 2.97 22.14 8.27 6.06 5.3 10.37 11.83 12.95 19.58-7.73 4.69-11.75 11.12-12.06 19.29-.32 7.08 2.29 13.4 7.82 18.96 5.53 5.55 12.18 8.87 19.95 9.95-1.96 5.99-4.3 11.77-7.03 17.34zM119.22 32.55c0-6.97 2.45-13.72 7.36-20.25 4.9-6.53 11.05-10.74 18.44-12.63.11 1.09.16 1.96.16 2.61 0 7.08-2.67 14.05-8.01 20.91-5.34 6.86-11.97 10.87-19.89 12.03-.43-.87-.65-1.5-.65-2.67z" />
-            </svg>
-            Continue with Apple
           </button>
         </div>
       </div>

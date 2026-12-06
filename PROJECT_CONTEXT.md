@@ -31,7 +31,7 @@ This repository is a TypeScript full-stack monorepo managed with **Turborepo** a
 | **Object & Local Storage** | AWS SDK S3 + Local Disk | `@aws-sdk/client-s3 ^3.1146.0`, `@aws-sdk/s3-request-presigner ^3.1146.0` | MinIO/R2/S3 presigned URLs + `LocalStorageProvider` (`uploads/`) |
 | **Logging & API Docs** | Pino & Swagger | `nestjs-pino ^5.3.1`, `pino ^10.4.0`, `@nestjs/swagger ^11.4.7` | Structured logs with `x-request-id`, OpenAPI at `/api/docs` |
 | **Realtime (Client/Deps)** | Socket.IO | `socket.io ^4.8.1`, `socket.io-client ^4.8.1` | Client lazy-loads on `/chat` & `/social`; no NestJS gateway registered yet |
-| **Testing** | Jest / Node Test / Playwright | `jest ^29.7.0`, `ts-jest ^29.2.6`, Node `--test`, Playwright CLI | 71 API unit tests (8 suites), 15 web unit tests (2 files), E2E scripts |
+| **Testing** | Vitest / Playwright | `vitest`, `unplugin-swc`, `@playwright/test` | 71 API unit tests (8 suites), 17 web unit tests (3 files), Playwright E2E |
 
 ---
 
@@ -59,9 +59,9 @@ gg-ag-1-pr/
 │   │   │   ├── users/                      # UsersController, AdminVerificationsController, UsersService + specs
 │   │   │   ├── app.module.ts
 │   │   │   └── main.ts
-│   │   ├── jest.config.js
 │   │   ├── nest-cli.json
-│   │   └── package.json
+│   │   ├── package.json
+│   │   └── vitest.config.mts
 │   │
 │   ├── web/                                # @social/web - Next.js 15 App Router frontend (Port 3000)
 │   │   ├── app/
@@ -224,7 +224,7 @@ gg-ag-1-pr/
 
 ## 7. Database Schema & Relationships (`packages/database/prisma/schema.prisma`)
 
-Provider: **PostgreSQL** (`DATABASE_URL`, port `5433` in Docker). Legacy Better Auth tables have been removed.
+Provider: **PostgreSQL** (`DATABASE_URL`, port `5433` in Docker).
 
 ```mermaid
 erDiagram
@@ -407,7 +407,9 @@ npm run dev --workspace=@social/worker
 
 # Verification commands:
 npm run typecheck   # Typechecks all 8 workspace packages
-npm run test        # Runs Jest (apps/api: 71 tests) & Node test runner (apps/web: 15 tests)
+npm run test        # Runs Vitest across workspaces (apps/api: 71 tests, apps/web: 17 tests)
+npm run test:watch  # Runs Vitest in watch mode across workspaces
+npm run test:e2e    # Runs Playwright E2E tests (@social/web)
 npm run build       # Production build via Turborepo
 ```
 

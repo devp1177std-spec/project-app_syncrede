@@ -1,4 +1,4 @@
-import { chromium } from 'C:/Users/AFIZ/AppData/Roaming/npm/node_modules/@playwright/cli/node_modules/playwright-core/index.mjs';
+import { chromium } from '@playwright/test';
 import path from 'path';
 import fs from 'fs';
 

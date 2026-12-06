@@ -1,8 +1,9 @@
-﻿import { Test, TestingModule } from '@nestjs/testing';
+import { describe, it, expect, beforeEach, vi, type Mock } from 'vitest';
+import { Test, TestingModule } from '@nestjs/testing';
 import { GlobalExceptionFilter } from './global-exception.filter';
 import { HttpException, HttpStatus, ArgumentsHost } from '@nestjs/common';
 
-function makeHost(json: jest.Mock): ArgumentsHost {
+function makeHost(json: Mock): ArgumentsHost {
   return {
     switchToHttp: () => ({
       getResponse: () => ({
@@ -28,7 +29,7 @@ describe('GlobalExceptionFilter', () => {
   });
 
   it('should handle HttpException and return proper error shape', () => {
-    const json = jest.fn();
+    const json = vi.fn();
     const host = makeHost(json);
     filter.catch(new HttpException('Not found', HttpStatus.NOT_FOUND), host);
     expect(json).toHaveBeenCalledWith(
@@ -41,7 +42,7 @@ describe('GlobalExceptionFilter', () => {
   });
 
   it('should handle validation errors (array message) and use VALIDATION_ERROR code', () => {
-    const json = jest.fn();
+    const json = vi.fn();
     const host = makeHost(json);
     const exception = new HttpException(
       { message: ['field must be a string'], error: 'Bad Request' },
@@ -54,7 +55,7 @@ describe('GlobalExceptionFilter', () => {
   });
 
   it('should handle unknown errors gracefully', () => {
-    const json = jest.fn();
+    const json = vi.fn();
     const host = makeHost(json);
     filter.catch(new Error('something broke'), host);
     const payload = json.mock.calls[0][0];

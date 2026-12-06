@@ -1,5 +1,4 @@
-import test from 'node:test';
-import assert from 'node:assert';
+import { describe, it, expect } from 'vitest';
 
 export function computeOnboardingStatus(user: {
   onboardingCompletedAt?: Date | string | null;
@@ -10,53 +9,54 @@ export function computeOnboardingStatus(user: {
   return 'NOT_COMPLETED';
 }
 
-test('computeOnboardingStatus returns COMPLETED when onboardingCompletedAt is set', () => {
-  const status = computeOnboardingStatus({
-    onboardingCompletedAt: '2026-11-06T10:00:00.000Z',
-    onboardingSkipped: false,
+describe('computeOnboardingStatus', () => {
+  it('returns COMPLETED when onboardingCompletedAt is set', () => {
+    const status = computeOnboardingStatus({
+      onboardingCompletedAt: '2026-11-06T10:00:00.000Z',
+      onboardingSkipped: false,
+    });
+    expect(status).toBe('COMPLETED');
   });
-  assert.strictEqual(status, 'COMPLETED');
-});
 
-test('computeOnboardingStatus returns SKIPPED when onboardingSkipped is true and not completed', () => {
-  const status = computeOnboardingStatus({
-    onboardingCompletedAt: null,
-    onboardingSkipped: true,
+  it('returns SKIPPED when onboardingSkipped is true and not completed', () => {
+    const status = computeOnboardingStatus({
+      onboardingCompletedAt: null,
+      onboardingSkipped: true,
+    });
+    expect(status).toBe('SKIPPED');
   });
-  assert.strictEqual(status, 'SKIPPED');
-});
 
-test('computeOnboardingStatus returns NOT_COMPLETED for newly registered users', () => {
-  const status = computeOnboardingStatus({
-    onboardingCompletedAt: null,
-    onboardingSkipped: false,
+  it('returns NOT_COMPLETED for newly registered users', () => {
+    const status = computeOnboardingStatus({
+      onboardingCompletedAt: null,
+      onboardingSkipped: false,
+    });
+    expect(status).toBe('NOT_COMPLETED');
   });
-  assert.strictEqual(status, 'NOT_COMPLETED');
-});
 
-test('computeOnboardingStatus returns COMPLETED when completing profile after previously skipping', () => {
-  // User had skipped previously, but now completes profile
-  const status = computeOnboardingStatus({
-    onboardingCompletedAt: new Date().toISOString(),
-    onboardingSkipped: false,
+  it('returns COMPLETED when completing profile after previously skipping', () => {
+    // User had skipped previously, but now completes profile
+    const status = computeOnboardingStatus({
+      onboardingCompletedAt: new Date().toISOString(),
+      onboardingSkipped: false,
+    });
+    expect(status).toBe('COMPLETED');
   });
-  assert.strictEqual(status, 'COMPLETED');
+
+  it('evaluates isOnboarded flag correctly across statuses', () => {
+    const isCompletedOnboarded = ['COMPLETED', 'SKIPPED'].includes(
+      computeOnboardingStatus({ onboardingCompletedAt: '2026-11-06', onboardingSkipped: false }),
+    );
+    expect(isCompletedOnboarded).toBe(true);
+
+    const isSkippedOnboarded = ['COMPLETED', 'SKIPPED'].includes(
+      computeOnboardingStatus({ onboardingCompletedAt: null, onboardingSkipped: true }),
+    );
+    expect(isSkippedOnboarded).toBe(true);
+
+    const isPendingOnboarded = ['COMPLETED', 'SKIPPED'].includes(
+      computeOnboardingStatus({ onboardingCompletedAt: null, onboardingSkipped: false }),
+    );
+    expect(isPendingOnboarded).toBe(false);
+  });
 });
-
-test('isOnboarded flag evaluates correctly across statuses', () => {
-  const isCompletedOnboarded = ['COMPLETED', 'SKIPPED'].includes(
-    computeOnboardingStatus({ onboardingCompletedAt: '2026-11-06', onboardingSkipped: false }),
-  );
-  assert.strictEqual(isCompletedOnboarded, true);
-
-  const isSkippedOnboarded = ['COMPLETED', 'SKIPPED'].includes(
-    computeOnboardingStatus({ onboardingCompletedAt: null, onboardingSkipped: true }),
-  );
-  assert.strictEqual(isSkippedOnboarded, true);
-
-  const isPendingOnboarded = ['COMPLETED', 'SKIPPED'].includes(
-    computeOnboardingStatus({ onboardingCompletedAt: null, onboardingSkipped: false }),
-  );
-  assert.strictEqual(isPendingOnboarded, false);
-});
-

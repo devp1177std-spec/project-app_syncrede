@@ -1,4 +1,4 @@
-const { chromium } = require('C:/Users/AFIZ/AppData/Roaming/npm/node_modules/@playwright/cli/node_modules/playwright-core');
+const { chromium } = require('@playwright/test');
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
 
 (async () => {

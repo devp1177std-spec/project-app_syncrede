@@ -31,7 +31,7 @@ enum VerificationStatus {
   REJECTED
 }
 
-// User Model (Integrated with Better Auth & App Profile)
+// User Model (Integrated with Firebase Auth & App Profile)
 model User {
   id                    String    @id @default(cuid())
   name                  String

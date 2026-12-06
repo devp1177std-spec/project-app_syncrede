@@ -1,3 +1,4 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { Test, TestingModule } from '@nestjs/testing';
 import { UsersService, getOnboardingStatus } from './users.service';
 import { REDIS_CLIENT } from '../redis/redis.constants';
@@ -13,21 +14,21 @@ describe('UsersService', () => {
 
   beforeEach(async () => {
     mockRedis = {
-      get: jest.fn(),
-      set: jest.fn(),
-      exists: jest.fn(),
-      zrevrange: jest.fn(),
-      pipeline: jest.fn().mockReturnValue({
-        zadd: jest.fn(),
-        expire: jest.fn(),
-        exec: jest.fn().mockResolvedValue([]),
+      get: vi.fn(),
+      set: vi.fn(),
+      exists: vi.fn(),
+      zrevrange: vi.fn(),
+      pipeline: vi.fn().mockReturnValue({
+        zadd: vi.fn(),
+        expire: vi.fn(),
+        exec: vi.fn().mockResolvedValue([]),
       }),
-      sadd: jest.fn().mockResolvedValue(1),
-      srem: jest.fn().mockResolvedValue(1),
+      sadd: vi.fn().mockResolvedValue(1),
+      srem: vi.fn().mockResolvedValue(1),
     };
 
     mockQueue = {
-      add: jest.fn().mockResolvedValue({ id: 'job_123' }),
+      add: vi.fn().mockResolvedValue({ id: 'job_123' }),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -43,47 +44,47 @@ describe('UsersService', () => {
     // Mock internal prisma client
     mockPrisma = {
       user: {
-        findFirst: jest.fn(),
-        findUnique: jest.fn(),
-        update: jest.fn(),
+        findFirst: vi.fn(),
+        findUnique: vi.fn(),
+        update: vi.fn(),
       },
       follow: {
-        findUnique: jest.fn(),
-        findMany: jest.fn(),
-        create: jest.fn(),
-        delete: jest.fn(),
-        upsert: jest.fn(),
+        findUnique: vi.fn(),
+        findMany: vi.fn(),
+        create: vi.fn(),
+        delete: vi.fn(),
+        upsert: vi.fn(),
       },
       followRequest: {
-        findFirst: jest.fn(),
-        findUnique: jest.fn(),
-        findMany: jest.fn(),
-        create: jest.fn(),
-        update: jest.fn(),
-        upsert: jest.fn(),
-        deleteMany: jest.fn(),
+        findFirst: vi.fn(),
+        findUnique: vi.fn(),
+        findMany: vi.fn(),
+        create: vi.fn(),
+        update: vi.fn(),
+        upsert: vi.fn(),
+        deleteMany: vi.fn(),
       },
       block: {
-        findFirst: jest.fn(),
-        findUnique: jest.fn(),
-        upsert: jest.fn(),
-        deleteMany: jest.fn(),
+        findFirst: vi.fn(),
+        findUnique: vi.fn(),
+        upsert: vi.fn(),
+        deleteMany: vi.fn(),
       },
       mute: {
-        findUnique: jest.fn(),
-        upsert: jest.fn(),
-        deleteMany: jest.fn(),
+        findUnique: vi.fn(),
+        upsert: vi.fn(),
+        deleteMany: vi.fn(),
       },
       post: {
-        findMany: jest.fn(),
+        findMany: vi.fn(),
       },
       verificationRequest: {
-        findFirst: jest.fn(),
-        findUnique: jest.fn(),
-        create: jest.fn(),
-        update: jest.fn(),
+        findFirst: vi.fn(),
+        findUnique: vi.fn(),
+        create: vi.fn(),
+        update: vi.fn(),
       },
-      $transaction: jest.fn().mockImplementation((ops) => {
+      $transaction: vi.fn().mockImplementation((ops) => {
         if (Array.isArray(ops)) {
           return Promise.all(ops);
         }

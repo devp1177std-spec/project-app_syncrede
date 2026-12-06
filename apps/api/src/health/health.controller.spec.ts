@@ -1,3 +1,4 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { Test, TestingModule } from '@nestjs/testing';
 import { HealthCheckService } from '@nestjs/terminus';
 import { HealthController } from './health.controller';
@@ -9,7 +10,7 @@ describe('HealthController', () => {
   let controller: HealthController;
 
   const mockHealthService = {
-    check: jest.fn().mockImplementation(() => {
+    check: vi.fn().mockImplementation(() => {
       return Promise.resolve({
         status: 'ok',
         info: { database: { status: 'up' }, redis: { status: 'up' }, storage: { status: 'up' } },
@@ -21,16 +22,16 @@ describe('HealthController', () => {
 
   const mockPrismaService = {
     client: {
-      $queryRawUnsafe: jest.fn().mockResolvedValue([{ 1: 1 }]),
+      $queryRawUnsafe: vi.fn().mockResolvedValue([{ 1: 1 }]),
     },
   };
 
   const mockRedisService = {
-    ping: jest.fn().mockResolvedValue(true),
+    ping: vi.fn().mockResolvedValue(true),
   };
 
   const mockStorageService = {
-    checkHealth: jest.fn().mockResolvedValue(true),
+    checkHealth: vi.fn().mockResolvedValue(true),
   };
 
   beforeEach(async () => {

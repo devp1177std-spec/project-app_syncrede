@@ -1,3 +1,4 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { Test, TestingModule } from '@nestjs/testing';
 import { UsersController } from './users.controller';
 import { UsersService } from './users.service';
@@ -10,23 +11,23 @@ describe('UsersController', () => {
   let service: UsersService;
 
   const mockUsersService = {
-    updateProfile: jest.fn(),
-    checkUsername: jest.fn(),
-    getProfileByUsername: jest.fn(),
-    getUserPosts: jest.fn(),
-    getFollowing: jest.fn(),
-    getFollowers: jest.fn(),
-    followUser: jest.fn(),
-    unfollowUser: jest.fn(),
-    getPendingFollowRequests: jest.fn(),
-    acceptFollowRequest: jest.fn(),
-    rejectFollowRequest: jest.fn(),
-    blockUser: jest.fn(),
-    unblockUser: jest.fn(),
-    muteUser: jest.fn(),
-    unmuteUser: jest.fn(),
-    submitVerificationRequest: jest.fn(),
-    getVerificationStatus: jest.fn(),
+    updateProfile: vi.fn(),
+    checkUsername: vi.fn(),
+    getProfileByUsername: vi.fn(),
+    getUserPosts: vi.fn(),
+    getFollowing: vi.fn(),
+    getFollowers: vi.fn(),
+    followUser: vi.fn(),
+    unfollowUser: vi.fn(),
+    getPendingFollowRequests: vi.fn(),
+    acceptFollowRequest: vi.fn(),
+    rejectFollowRequest: vi.fn(),
+    blockUser: vi.fn(),
+    unblockUser: vi.fn(),
+    muteUser: vi.fn(),
+    unmuteUser: vi.fn(),
+    submitVerificationRequest: vi.fn(),
+    getVerificationStatus: vi.fn(),
   };
 
   beforeEach(async () => {

@@ -1,3 +1,4 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { Test, TestingModule } from '@nestjs/testing';
 import { StoriesController } from './stories.controller';
 import { StoriesService } from './stories.service';
@@ -9,14 +10,14 @@ describe('StoriesController', () => {
   let service: StoriesService;
 
   const mockStoriesService = {
-    getStoriesFeed: jest.fn(),
-    getUserStories: jest.fn(),
-    createStory: jest.fn(),
-    recordStoryView: jest.fn(),
-    deleteStory: jest.fn(),
-    getStoryViews: jest.fn(),
-    votePoll: jest.fn(),
-    purgeExpiredStories: jest.fn(),
+    getStoriesFeed: vi.fn(),
+    getUserStories: vi.fn(),
+    createStory: vi.fn(),
+    recordStoryView: vi.fn(),
+    deleteStory: vi.fn(),
+    getStoryViews: vi.fn(),
+    votePoll: vi.fn(),
+    purgeExpiredStories: vi.fn(),
   };
 
   beforeEach(async () => {
@@ -37,7 +38,7 @@ describe('StoriesController', () => {
   });
 
   afterEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   it('should be defined', () => {

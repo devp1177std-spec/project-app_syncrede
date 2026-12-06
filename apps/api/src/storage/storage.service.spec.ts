@@ -1,3 +1,4 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { StorageService } from './storage.service';
 import { LocalStorageProvider } from './providers/local-storage.provider';
 import { ConfigService } from '@nestjs/config';
@@ -8,7 +9,7 @@ describe('StorageService', () => {
   let localProvider: LocalStorageProvider;
 
   const mockConfigService = {
-    get: jest.fn((key: string, fallback?: any) => {
+    get: vi.fn((key: string, fallback?: any) => {
       const config: Record<string, any> = {
         STORAGE_ENDPOINT: 'http://localhost:9000',
         STORAGE_REGION: 'us-east-1',

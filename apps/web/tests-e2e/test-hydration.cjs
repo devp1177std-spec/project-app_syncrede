@@ -1,4 +1,4 @@
-const { chromium } = require('C:/Users/AFIZ/AppData/Roaming/npm/node_modules/@playwright/cli/node_modules/playwright-core');
+const { chromium } = require('@playwright/test');
 
 (async () => {
   const browser = await chromium.launch({ headless: true });

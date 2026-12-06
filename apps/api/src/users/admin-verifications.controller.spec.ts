@@ -1,3 +1,4 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { Test, TestingModule } from '@nestjs/testing';
 import { AdminVerificationsController } from './admin-verifications.controller';
 import { UsersService } from './users.service';
@@ -9,8 +10,8 @@ describe('AdminVerificationsController', () => {
   let service: UsersService;
 
   const mockUsersService = {
-    adminApproveVerification: jest.fn(),
-    adminRejectVerification: jest.fn(),
+    adminApproveVerification: vi.fn(),
+    adminRejectVerification: vi.fn(),
   };
 
   beforeEach(async () => {

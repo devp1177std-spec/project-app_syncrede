@@ -1,3 +1,4 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { AuthService } from './auth.service';
@@ -12,14 +13,14 @@ describe('AuthService', () => {
     mockPrismaService = {
       client: {
         user: {
-          findFirst: jest.fn(),
-          create: jest.fn(),
+          findFirst: vi.fn(),
+          create: vi.fn(),
         },
       },
     };
 
     mockConfigService = {
-      get: jest.fn(),
+      get: vi.fn(),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -59,7 +60,7 @@ describe('AuthService', () => {
     };
 
     service.adminAuth = {
-      verifyIdToken: jest.fn().mockResolvedValue(mockDecodedToken),
+      verifyIdToken: vi.fn().mockResolvedValue(mockDecodedToken),
     } as any;
 
     mockPrismaService.client.user.findFirst.mockResolvedValue({
@@ -81,7 +82,7 @@ describe('AuthService', () => {
 
   it('should return null when verifyIdToken throws an error', async () => {
     service.adminAuth = {
-      verifyIdToken: jest.fn().mockRejectedValue(new Error('Invalid token')),
+      verifyIdToken: vi.fn().mockRejectedValue(new Error('Invalid token')),
     } as any;
 
     const result = await service.validateRequest({

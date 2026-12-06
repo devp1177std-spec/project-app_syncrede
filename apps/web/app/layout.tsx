@@ -3,8 +3,8 @@ import './globals.css';
 import { AppProviders } from '@/providers/app-providers';
 
 export const metadata: Metadata = {
-  title: 'SocialFeed Market',
-  description: 'Mobile-first social and marketplace application',
+  title: 'SocialFeed',
+  description: 'Mobile-first social media application',
   icons: {
     icon: '/images/logo.png',
     apple: '/images/logo.png',

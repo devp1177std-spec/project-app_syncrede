@@ -3,7 +3,7 @@
 import React from 'react';
 import Link, { useLinkStatus } from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Home, Plus, ShoppingBag, User } from 'lucide-react';
+import { Home, Plus, User } from 'lucide-react';
 import { useNavigation } from '@/providers/navigation-provider';
 
 function SocialCommunityIcon({ className = 'w-5 h-5', isActive = false }: { className?: string; isActive?: boolean }) {
@@ -86,7 +86,6 @@ export function BottomTabBar() {
     { label: 'home', href: '/', icon: Home, match: (path: string) => path === '/' },
     { label: 'social', href: '/social', icon: SocialCommunityIcon, match: (path: string) => path.startsWith('/social') },
     { label: '', href: '/create', icon: Plus, isCenter: true, match: (path: string) => path.startsWith('/create') },
-    { label: 'market', href: '/market', icon: ShoppingBag, match: (path: string) => path.startsWith('/market') },
     { label: 'profile', href: '/profile', icon: User, match: (path: string) => path === '/profile' },
   ];
 

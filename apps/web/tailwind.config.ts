@@ -61,10 +61,6 @@ const config: Config = {
           light: '#38BDF8',
           cyan: '#06B6D4',
         },
-        market: {
-          DEFAULT: '#3B82F6',
-          foreground: '#FFFFFF',
-        },
         success: {
           DEFAULT: '#10B981',
           subtle: '#ECFDF5',

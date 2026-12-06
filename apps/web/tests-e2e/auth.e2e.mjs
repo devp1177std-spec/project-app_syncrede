@@ -42,7 +42,6 @@ async function runTestSuite() {
         { path: '/profile', expectedRedirect: '/login?from=%2Fprofile' },
         { path: '/create-profile', expectedRedirect: '/login?from=%2Fcreate-profile' },
         { path: '/chat', expectedRedirect: '/login?from=%2Fchat' },
-        { path: '/market', expectedRedirect: '/login?from=%2Fmarket' },
         { path: '/social', expectedRedirect: '/login?from=%2Fsocial' },
         { path: '/stories', expectedRedirect: '/login?from=%2Fstories' },
       ];

@@ -6,11 +6,11 @@
 
 ## 1. Project Overview
 
-This repository is a TypeScript full-stack monorepo managed with **Turborepo** and **npm workspaces** (`npm@11.8.0`). It is structured as a mobile-first social media and community marketplace platform featuring:
+This repository is a TypeScript full-stack monorepo managed with **Turborepo** and **npm workspaces** (`npm@11.8.0`). It is structured as a mobile-first social media platform featuring:
 
 - **Implemented full-stack:** Firebase Authentication (email/password, Google Sign-In, password reset, server session cookies, Edge route guard), user profiles & social graph (follow, private follow requests, block, mute, identity verification requests, online presence, 3D stats flip card, edit profile modal), Instagram-style 24-hour user stories (camera capture, text overlays, audio waveform selector, poll & message stickers, interactive poll voting, view receipts, BullMQ expiration cleanup), and dual media storage (S3/R2/MinIO presigned URLs + local disk multipart upload & HTTP Range streaming).
 - **Interactive UI prototypes (mock/client state):** Home feed (`/`), social hub (`/social`), user search (`/search`), and 1:1/group chat (`/chat`, `/chat/[id]`).
-- **Stub / Planned:** Marketplace (`/market`), Posts CRUD & Likes/Comments backend, Activity Feed fan-out, NestJS WebSocket Gateway for real-time chat/presence, FFmpeg video transcoding, Web Push/FCM delivery, and OpenSearch full-text indexing.
+- **Stub / Planned:** Posts CRUD & Likes/Comments backend, Activity Feed fan-out, NestJS WebSocket Gateway for real-time chat/presence, FFmpeg video transcoding, Web Push/FCM delivery, and OpenSearch full-text indexing.
 
 ---
 
@@ -66,7 +66,6 @@ gg-ag-1-pr/
 │   ├── web/                                # @social/web - Next.js 15 App Router frontend (Port 3000)
 │   │   ├── app/
 │   │   │   ├── (app)/                      # Authenticated/app shell routes
-│   │   │   │   ├── market/page.tsx         # Marketplace stub
 │   │   │   │   ├── profile/page.tsx        # Current user profile
 │   │   │   │   ├── profile/[username]/page.tsx # Target user profile
 │   │   │   │   ├── search/page.tsx         # User search prototype
@@ -149,7 +148,6 @@ gg-ag-1-pr/
 | **Home Feed (`/`)** | Partially Implemented (UI Prototype + Live Stories) | Server Component reads `__session`, passes mock `INITIAL_POSTS` and `USER_STORIES` to `HomeFeedClient`; fetches live stories from `/api/stories/feed` via `requestIdleCallback`; interactive double-tap likes, comments drawer, "Not Interested" dismissal, `ReportBottomSheet` are client-side state only. |
 | **Search (`/search`) & Social (`/social`)** | Partially Implemented (UI Prototype) | `/search` filters client-side `MOCK_SEARCH_USERS`; `/social` renders hardcoded mock chats, communities, bots, and feed. |
 | **Chat (`/chat`, `/chat/[id]`)** | Partially Implemented (UI Prototype) | Renders `ChatView` with hardcoded conversations and simulated `setTimeout` replies. `SocketProvider` attempts connection on `/chat` and `/social`, but no NestJS WebSocket gateway exists yet. |
-| **Marketplace (`/market`)** | Stub / Planned | Static placeholder view. |
 | **Posts CRUD, Likes, Comments, Feed** | Planned (DB models `Post`, `PostMedia` exist) | No `PostsModule` or Likes/Comments tables or endpoints exist yet. |
 | **Video Processing, Push, OpenSearch** | Planned / Stubbed | `video-processing` worker is a stub; `notifications` worker logs to stdout; OpenSearch container is defined in Docker but has no backend client/indexing pipeline. |
 
@@ -164,7 +162,7 @@ gg-ag-1-pr/
   3. `SocketProvider` (`apps/web/providers/socket-provider.tsx`): Conditionally lazy-loads `socket.io-client` **only** when `pathname.startsWith('/chat') || pathname.startsWith('/social')` and connects to `NEXT_PUBLIC_SOCKET_URL || 'http://localhost:4000'`.
 - **Edge Middleware (`apps/web/middleware.ts`)**:
   - Public routes: `/`, `/login`, `/signup`, `/forgot-password`, `/splash`, plus `/_next`, `/images`, `/api/auth`, static files.
-  - Protected routes (all other paths, including `/profile`, `/create`, `/create-profile`, `/chat`, `/market`, `/social`, `/stories`, `/search`): Redirects to `/login?redirect={pathname}` if `__session` cookie is absent.
+  - Protected routes (all other paths, including `/profile`, `/create`, `/create-profile`, `/chat`, `/social`, `/stories`, `/search`): Redirects to `/login?redirect={pathname}` if `__session` cookie is absent.
   - Authenticated redirect away from `/login` and `/signup` is handled client-side in page `useEffect` hooks to avoid redirect loops on stale cookies.
 - **API Client (`apps/web/lib/api-client.ts`)**:
   - `fetchApi<T>()` waits for `auth.authStateReady()`, attaches `Authorization: Bearer <idToken>`, and retries once on `401` after force-refreshing the Firebase ID token (`getIdToken(true)`).
@@ -189,7 +187,6 @@ gg-ag-1-pr/
 | `/social` | `app/(app)/social/page.tsx` | Prototype | Hardcoded mock chats, communities, bots, feed |
 | `/search` | `app/(app)/search/page.tsx` | Prototype | Client-side filtering of `MOCK_SEARCH_USERS` |
 | `/chat`, `/chat/[id]` | `app/chat/page.tsx`, `app/chat/[id]/page.tsx` | Prototype | Hardcoded conversations & simulated `setTimeout` replies |
-| `/market` | `app/(app)/market/page.tsx` | Stub | Static placeholder view |
 | `/api/auth/session` | `app/api/auth/session/route.ts` | Implemented | CSRF-checked `POST` creating 5-day `__session` cookie |
 | `/api/auth/logout` | `app/api/auth/logout/route.ts` | Implemented | `POST` & `GET` clearing `__session` cookie |
 
@@ -430,7 +427,7 @@ npm run build       # Production build via Turborepo
 
 ## 16. Future AI Assistant Instructions
 
-1. **Verify Before Assuming**: Never assume a backend endpoint or Prisma model is wired just because a UI route or Docker service exists (e.g., `/chat`, `/search`, `/market`, `Post`, OpenSearch).
+1. **Verify Before Assuming**: Never assume a backend endpoint or Prisma model is wired just because a UI route or Docker service exists (e.g., `/chat`, `/search`, `Post`, OpenSearch).
 2. **Preserve `AGENTS.md` Turborepo Block**: Keep the managed `<!-- BEGIN:turborepo-agent-rules -->` block in `AGENTS.md` intact.
 3. **Check `packages/types` & `packages/validation` First**: Add or update shared DTOs and Zod schemas in the shared packages before modifying `apps/api` or `apps/web`.
 4. **Route Ordering & Middleware**: Keep static NestJS routes above parameterized routes (`:username`), and remember `/` is public in `apps/web/middleware.ts` while `/login` & `/signup` redirect authenticated users client-side.

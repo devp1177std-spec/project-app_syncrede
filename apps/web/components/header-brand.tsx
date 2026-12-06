@@ -61,11 +61,6 @@ export function HeaderBrand({
         <span className="font-bold text-slate-900 tracking-tight text-base">
           SocialFeed
         </span>
-
-        {/* MARKET pill badge */}
-        <span className="text-[10px] font-extrabold uppercase tracking-wide bg-blue-500 text-white px-1.5 py-0.5 rounded shadow-xs">
-          MARKET
-        </span>
       </div>
 
       {/* Right Element (Help icon or Step 2 of 2 pill) */}

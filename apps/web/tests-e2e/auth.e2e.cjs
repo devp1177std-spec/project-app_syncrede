@@ -62,7 +62,6 @@ async function runTestSuite() {
         { path: '/profile', expectedRedirect: '/login?redirect=%2Fprofile' },
         { path: '/create-profile', expectedRedirect: '/login?redirect=%2Fcreate-profile' },
         { path: '/chat', expectedRedirect: '/login?redirect=%2Fchat' },
-        { path: '/market', expectedRedirect: '/login?redirect=%2Fmarket' },
         { path: '/social', expectedRedirect: '/login?redirect=%2Fsocial' },
         { path: '/stories', expectedRedirect: '/login?redirect=%2Fstories' },
       ];

@@ -20,7 +20,6 @@ const routesToTest = [
   { path: '/', name: 'home-feed', auth: true },
   { path: '/profile', name: 'profile', auth: true },
   { path: '/social', name: 'social', auth: true },
-  { path: '/market', name: 'market', auth: true },
   { path: '/chat', name: 'chat', auth: true },
   { path: '/stories', name: 'stories', auth: true },
   { path: '/create-profile', name: 'create-profile', auth: true }

@@ -3,7 +3,7 @@
     "providers": {
       "emailPassword": true,
       "googleSignIn": {
-        "oAuthBrandDisplayName": "SocialFeed Market",
+        "oAuthBrandDisplayName": "SocialFeed",
         "supportEmail": "support@example.com",
         "authorizedRedirectUris": [
           "http://localhost"

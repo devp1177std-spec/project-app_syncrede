@@ -33,14 +33,6 @@
   },
   {
     "category": "Route Protection",
-    "testName": "Guard route /market",
-    "status": "PASSED",
-    "timestamp": "2026-11-06T12:00:13.769Z",
-    "url": "http://localhost:3000/login?redirect=%2Fmarket",
-    "note": "Properly redirected unauthenticated request to http://localhost:3000/login?redirect=%2Fmarket"
-  },
-  {
-    "category": "Route Protection",
     "testName": "Guard route /social",
     "status": "PASSED",
     "timestamp": "2026-11-06T12:00:13.824Z",

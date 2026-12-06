@@ -123,28 +123,6 @@
   },
   {
     "viewport": "desktop",
-    "route": "/market",
-    "name": "market",
-    "httpStatus": 200,
-    "finalUrl": "http://localhost:3000/market",
-    "isStyled": true,
-    "styleMetrics": {
-      "styleSheetsCount": 2,
-      "totalRules": 768,
-      "bodyBg": "rgb(18, 18, 20)",
-      "bodyFont": "ui-sans-serif, system-ui, sans-serif, \"Apple Color Emoji\", \"Segoe UI Emoji\", \"Segoe UI Symbol\", \"Noto Color Emoji\"",
-      "headerFontSize": "12px",
-      "buttonBorderRadius": "14px",
-      "buttonBg": "rgb(37, 99, 235)"
-    },
-    "failedRequestsCount": 0,
-    "failedRequests": [],
-    "consoleErrorsCount": 0,
-    "consoleErrors": [],
-    "screenshot": "desktop-market.png"
-  },
-  {
-    "viewport": "desktop",
     "route": "/chat",
     "name": "chat",
     "httpStatus": 200,
@@ -337,28 +315,6 @@
     "consoleErrorsCount": 0,
     "consoleErrors": [],
     "screenshot": "mobile-social.png"
-  },
-  {
-    "viewport": "mobile",
-    "route": "/market",
-    "name": "market",
-    "httpStatus": 200,
-    "finalUrl": "http://localhost:3000/market",
-    "isStyled": true,
-    "styleMetrics": {
-      "styleSheetsCount": 2,
-      "totalRules": 768,
-      "bodyBg": "rgb(18, 18, 20)",
-      "bodyFont": "ui-sans-serif, system-ui, sans-serif, \"Apple Color Emoji\", \"Segoe UI Emoji\", \"Segoe UI Symbol\", \"Noto Color Emoji\"",
-      "headerFontSize": "12px",
-      "buttonBorderRadius": "14px",
-      "buttonBg": "rgb(37, 99, 235)"
-    },
-    "failedRequestsCount": 0,
-    "failedRequests": [],
-    "consoleErrorsCount": 0,
-    "consoleErrors": [],
-    "screenshot": "mobile-market.png"
   },
   {
     "viewport": "mobile",

@@ -59,20 +59,15 @@ export function ProfileActions({
           <Button
             type="button"
             onClick={onFollowToggle}
-            disabled={isFollowPending}
+            isLoading={isFollowPending}
+            loadingText="Updating..."
             className={`flex-1 h-10 rounded-full text-xs font-semibold tracking-wide transition-all shadow-xs ${
               isFollowing
                 ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200/90 shadow-none'
                 : 'bg-blue-600 hover:bg-blue-700 text-white shadow-md shadow-blue-500/20 active:scale-98'
             }`}
           >
-            {isFollowPending ? (
-              <span className="animate-pulse">Updating...</span>
-            ) : isFollowing ? (
-              'Following'
-            ) : (
-              'Follow'
-            )}
+            {isFollowing ? 'Following' : 'Follow'}
           </Button>
 
           {/* Message Button */}

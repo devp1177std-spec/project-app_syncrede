@@ -1,4 +1,5 @@
 import { UserProfileResponse, UserGridPostItem } from '@social/types';
+import { INITIAL_POSTS } from '@/lib/feed-data';
 
 export const MOCK_OWN_PROFILE: UserProfileResponse = {
   id: 'user_own',
@@ -248,6 +249,28 @@ export const MOCK_PROFILES_DATABASE: Record<string, UserProfileResponse> = {
   },
 };
 
+export function hasMockProfile(identifier?: string): boolean {
+  if (!identifier) return false;
+  const clean = identifier.trim().toLowerCase();
+
+  if (MOCK_PROFILES_DATABASE[clean]) return true;
+
+  const inDb = Object.values(MOCK_PROFILES_DATABASE).some(
+    (p) =>
+      p.id.toLowerCase() === clean ||
+      p.username.toLowerCase() === clean ||
+      p.username.toLowerCase().replace(/_/g, '-') === clean.replace(/_/g, '-') ||
+      p.displayName?.toLowerCase() === clean
+  );
+  if (inDb) return true;
+
+  return INITIAL_POSTS.some(
+    (p) =>
+      p.author.username.toLowerCase() === clean ||
+      p.author.displayName.toLowerCase() === clean
+  );
+}
+
 export function getMockProfile(identifier?: string, isOwn = false): UserProfileResponse {
   if (isOwn) {
     return MOCK_OWN_PROFILE;
@@ -283,6 +306,39 @@ export function getMockProfile(identifier?: string, isOwn = false): UserProfileR
     (p) => p.displayName?.toLowerCase() === clean
   );
   if (byName) return byName;
+
+  // 4b. Feed author match from INITIAL_POSTS
+  const feedPost = INITIAL_POSTS.find(
+    (p) =>
+      p.author.username.toLowerCase() === clean ||
+      p.author.displayName.toLowerCase() === clean
+  );
+  if (feedPost) {
+    const { author } = feedPost;
+    return {
+      id: `user_${author.username}`,
+      displayName: author.displayName,
+      username: author.username,
+      bio: `${author.displayName} • ${author.location}. Sharing moments & creations on SocialFeed.`,
+      avatar: author.avatarUrl,
+      cover: 'linear-gradient(135deg, #38BDF8 0%, #2563EB 50%, #1D4ED8 100%)',
+      location: author.location,
+      verified: author.isVerified,
+      isOnline: true,
+      isPrivate: false,
+      followerCount: Math.max(1200, feedPost.likeCount * 3),
+      followingCount: 340,
+      postCount: INITIAL_POSTS.filter((p) => p.author.username === author.username).length,
+      relationship: {
+        isFollowing: author.isFollowing,
+        isFollowedBy: false,
+        isBlocked: false,
+        isBlocking: false,
+        isMuted: false,
+        requested: false,
+      },
+    };
+  }
 
   // 5. Dynamically construct a personalized profile for any unseeded ID
   const readableName = identifier
@@ -495,8 +551,21 @@ export function getMockUserPosts(identifier?: string, sort = 'latest'): UserGrid
   } else {
     // Check if matching any profile key
     const profile = getMockProfile(identifier);
+    const feedPosts = INITIAL_POSTS.filter(
+      (p) => p.author.username.toLowerCase() === clean
+    );
     if (USER_SPECIFIC_POSTS[profile.id]) {
       posts = [...USER_SPECIFIC_POSTS[profile.id]];
+    } else if (feedPosts.length > 0) {
+      posts = feedPosts.map((p) => ({
+        id: p.id,
+        thumbUrl: p.mediaUrl,
+        type: 'IMAGE' as const,
+        mediaCount: 1,
+        likeCount: p.likeCount,
+        commentCount: p.commentCount,
+        createdAt: new Date().toISOString(),
+      }));
     } else {
       posts = [...MOCK_GRID_POSTS];
     }

@@ -13,9 +13,11 @@ import {
 } from 'lucide-react';
 import { SearchBar } from '@/components/search-bar';
 import { MOCK_SEARCH_USERS, formatFollowersCount } from '@/lib/search-service';
+import { useNavigation } from '@/providers/navigation-provider';
 
 function SearchResultsContent() {
   const router = useRouter();
+  const { startNavigation } = useNavigation();
   const searchParams = useSearchParams();
   const query = searchParams.get('q') || '';
 
@@ -36,7 +38,10 @@ function SearchResultsContent() {
       <div className="w-full h-12 px-4 flex items-center gap-3 border-b border-slate-100 bg-white sticky top-0 z-30">
         <button
           type="button"
-          onClick={() => router.push('/')}
+          onClick={() => {
+            startNavigation('/');
+            router.push('/');
+          }}
           className="p-1 -ml-1 text-slate-700 hover:bg-slate-100 rounded-full transition"
           aria-label="Back to home"
         >
@@ -52,7 +57,11 @@ function SearchResultsContent() {
       <div className="px-4 pt-3 pb-2">
         <SearchBar
           placeholder="Search creators and topics..."
-          onSearchSubmit={(q) => router.push(`/search?q=${encodeURIComponent(q)}`)}
+          onSearchSubmit={(q) => {
+            const target = `/search?q=${encodeURIComponent(q)}`;
+            startNavigation(target);
+            router.push(target);
+          }}
         />
       </div>
 

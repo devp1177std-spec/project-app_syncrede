@@ -22,6 +22,7 @@ export function middleware(request: NextRequest) {
 
   const isPublicRoute =
     pathname === '/' ||
+    (pathname.startsWith('/profile/') && pathname !== '/profile/') ||
     PUBLIC_ROUTES.some(
       (route) => pathname === route || pathname.startsWith(`${route}/`),
     );
@@ -33,11 +34,6 @@ export function middleware(request: NextRequest) {
       loginUrl.searchParams.set('redirect', pathname);
     }
     return NextResponse.redirect(loginUrl);
-  }
-
-  // 3. Redirect authenticated users away from login/signup to home
-  if (isAuthenticated && (pathname === '/login' || pathname === '/signup')) {
-    return NextResponse.redirect(new URL('/', request.url));
   }
 
   return NextResponse.next();

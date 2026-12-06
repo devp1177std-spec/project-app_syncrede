@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { useRouter } from 'next/navigation';
+import Image from 'next/image';
 import { ArrowLeft, HelpCircle } from 'lucide-react';
 
 interface HeaderBrandProps {
@@ -45,10 +46,14 @@ export function HeaderBrand({
       <div className="flex items-center gap-1.5 justify-center">
         {/* Brand Logo Image */}
         <div className="w-6 h-6 rounded-full overflow-hidden flex items-center justify-center shrink-0">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
+          <Image
             src="/images/logo.png"
             alt="SocialFeed Logo"
+            width={24}
+            height={24}
+            sizes="24px"
+            quality={75}
+            priority
             className="w-full h-full object-contain"
           />
         </div>

@@ -1,24 +1,35 @@
 'use client';
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { AtSign, Lock, Eye, EyeOff, Loader2 } from 'lucide-react';
+import { AtSign, Lock, Eye, EyeOff } from 'lucide-react';
 import { loginFormSchema, LoginFormInput } from '@social/shared';
 import { HeaderBrand } from '@/components/header-brand';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
+import { PageLoader } from '@/components/ui/loader';
 import { useAuth } from '@/providers/auth-provider';
 
-export default function LoginPage() {
+function LoginForm() {
   const router = useRouter();
-  const { loginWithCredentials, loginWithGoogle, loginWithApple, isOnboarded } = useAuth();
+  const searchParams = useSearchParams();
+  const { loginWithCredentials, loginWithGoogle, loginWithApple, isOnboarded, user, isLoading } = useAuth();
+  const redirectTarget = searchParams.get('redirect') || '/';
   const [showPassword, setShowPassword] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [isSocialLoading, setIsSocialLoading] = useState(false);
   const isActionPending = useRef(false);
+
+  // If user is already authenticated on the client, redirect to intended target
+  useEffect(() => {
+    if (!isLoading && user) {
+      router.replace(redirectTarget);
+    }
+  }, [user, isLoading, router, redirectTarget]);
 
   const {
     register,
@@ -37,7 +48,7 @@ export default function LoginPage() {
     const res = await loginWithCredentials(data.identifier, data.password);
     if (res.success) {
       if (res.onboardingStatus === 'COMPLETED' || res.onboardingStatus === 'SKIPPED' || res.isOnboarded) {
-        router.push('/');
+        router.push(redirectTarget);
       } else {
         router.push('/create-profile');
       }
@@ -55,7 +66,7 @@ export default function LoginPage() {
       const res = await loginWithGoogle();
       if (res.success) {
         if (res.onboardingStatus === 'COMPLETED' || res.onboardingStatus === 'SKIPPED' || res.isOnboarded) {
-          router.push('/');
+          router.push(redirectTarget);
         } else {
           router.push('/create-profile');
         }
@@ -70,10 +81,17 @@ export default function LoginPage() {
 
   const handleAppleLogin = async () => {
     if (isActionPending.current || isSocialLoading || isSubmitting) return;
+    isActionPending.current = true;
     setFormError(null);
-    const res = await loginWithApple();
-    if (!res.success && res.error) {
-      setFormError(res.error);
+    setIsSocialLoading(true);
+    try {
+      const res = await loginWithApple();
+      if (!res.success && res.error) {
+        setFormError(res.error);
+      }
+    } finally {
+      isActionPending.current = false;
+      setIsSocialLoading(false);
     }
   };
 
@@ -151,16 +169,12 @@ export default function LoginPage() {
           {/* Primary Submit Button */}
           <Button
             type="submit"
-            disabled={isSubmitting}
+            isLoading={isSubmitting}
+            loadingText="Logging In..."
+            disabled={isSocialLoading}
             className="w-full h-12 bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-semibold rounded-xl text-sm transition-all shadow-md shadow-blue-500/20 mt-2"
           >
-            {isSubmitting ? (
-              <span className="flex items-center gap-2">
-                <Loader2 className="w-4 h-4 animate-spin" /> Logging In...
-              </span>
-            ) : (
-              'Log In'
-            )}
+            Log In
           </Button>
         </form>
 
@@ -186,7 +200,7 @@ export default function LoginPage() {
             className="w-full h-11 px-4 border border-slate-200 hover:bg-slate-50/80 active:scale-[0.99] disabled:opacity-60 rounded-xl flex items-center justify-center gap-2.5 text-xs font-semibold text-slate-700 transition-colors"
           >
             {isSocialLoading ? (
-              <Loader2 className="w-4 h-4 animate-spin text-slate-500" />
+              <Spinner size="sm" tone="muted" label="Signing in with Google" />
             ) : (
               <svg className="w-4 h-4" viewBox="0 0 24 24">
                 <path
@@ -239,5 +253,13 @@ export default function LoginPage() {
         </p>
       </div>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <React.Suspense fallback={<PageLoader label="Loading..." />}>
+      <LoginForm />
+    </React.Suspense>
   );
 }

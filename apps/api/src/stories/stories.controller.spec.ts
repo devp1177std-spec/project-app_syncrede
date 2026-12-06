@@ -15,6 +15,7 @@ describe('StoriesController', () => {
     recordStoryView: jest.fn(),
     deleteStory: jest.fn(),
     getStoryViews: jest.fn(),
+    votePoll: jest.fn(),
     purgeExpiredStories: jest.fn(),
   };
 
@@ -145,6 +146,27 @@ describe('StoriesController', () => {
       const result = await controller.recordView('s1', { id: 'viewer_1' });
       expect(result).toEqual(mockResult);
       expect(mockStoriesService.recordStoryView).toHaveBeenCalledWith('s1', 'viewer_1');
+    });
+  });
+
+  describe('votePoll', () => {
+    it('should record a vote on a story poll', async () => {
+      const mockPollResult = {
+        id: 'poll_1',
+        storyId: 's1',
+        question: 'Which design?',
+        optionA: 'Design A',
+        optionB: 'Design B',
+        votesACount: 5,
+        votesBCount: 3,
+        totalVotes: 8,
+        userVotedOption: 'A',
+      };
+      mockStoriesService.votePoll.mockResolvedValue(mockPollResult);
+
+      const result = await controller.votePoll('s1', { id: 'viewer_1' }, { option: 'A' });
+      expect(result).toEqual(mockPollResult);
+      expect(mockStoriesService.votePoll).toHaveBeenCalledWith('s1', 'viewer_1', 'A');
     });
   });
 

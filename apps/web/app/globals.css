@@ -111,15 +111,13 @@
 }
 
 html,
-body,
-* {
+body {
   scrollbar-width: none !important;
   -ms-overflow-style: none !important;
 }
 
 html::-webkit-scrollbar,
-body::-webkit-scrollbar,
-*::-webkit-scrollbar {
+body::-webkit-scrollbar {
   display: none !important;
   width: 0px !important;
   height: 0px !important;

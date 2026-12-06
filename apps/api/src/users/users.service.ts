@@ -23,6 +23,7 @@ import {
 } from '@social/types';
 import { REDIS_CLIENT } from '../redis/redis.constants';
 import { NOTIFICATIONS_QUEUE_TOKEN, NOTIFICATION_JOBS } from '../bullmq/bullmq.constants';
+import { PrismaService } from '../prisma/prisma.service';
 import { Queue } from 'bullmq';
 import Redis from 'ioredis';
 import { GetUserPostsDto } from './dto/get-user-posts.dto';
@@ -52,8 +53,9 @@ export class UsersService {
   constructor(
     @Inject(REDIS_CLIENT) private readonly redisClient: Redis,
     @Optional() @Inject(NOTIFICATIONS_QUEUE_TOKEN) private readonly notificationsQueue?: Queue,
+    @Optional() prismaService?: PrismaService,
   ) {
-    this.prisma = new PrismaClient();
+    this.prisma = prismaService?.client ?? new PrismaClient();
   }
 
   // ==========================================
@@ -74,10 +76,8 @@ export class UsersService {
       throw new NotFoundException(`User @${username} not found`);
     }
 
-    // Check Redis presence key: user:presence:${userId}
+    // Check Redis presence key in parallel with viewer relationship queries
     const presenceKey = `user:presence:${user.id}`;
-    const presenceVal = await this.redisClient.get(presenceKey);
-    const isOnline = !!presenceVal;
 
     let relationship: UserRelationship = {
       isFollowing: false,
@@ -88,33 +88,44 @@ export class UsersService {
       requested: false,
     };
 
-    if (viewerId && viewerId !== user.id) {
-      const [followingRel, followedByRel, blockedRel, blockingRel, mutedRel, pendingRequest] =
-        await Promise.all([
-          this.prisma.follow.findUnique({
-            where: { followerId_followingId: { followerId: viewerId, followingId: user.id } },
-          }),
-          this.prisma.follow.findUnique({
-            where: { followerId_followingId: { followerId: user.id, followingId: viewerId } },
-          }),
-          this.prisma.block.findUnique({
-            where: { blockerId_blockedId: { blockerId: user.id, blockedId: viewerId } },
-          }),
-          this.prisma.block.findUnique({
-            where: { blockerId_blockedId: { blockerId: viewerId, blockedId: user.id } },
-          }),
-          this.prisma.mute.findUnique({
-            where: { muterId_mutedId: { muterId: viewerId, mutedId: user.id } },
-          }),
-          this.prisma.followRequest.findFirst({
-            where: {
-              senderId: viewerId,
-              receiverId: user.id,
-              status: FollowRequestStatus.PENDING,
-            },
-          }),
-        ]);
+    let presenceVal: string | null = null;
 
+    if (viewerId && viewerId !== user.id) {
+      const [
+        presenceResult,
+        followingRel,
+        followedByRel,
+        blockedRel,
+        blockingRel,
+        mutedRel,
+        pendingRequest,
+      ] = await Promise.all([
+        this.redisClient.get(presenceKey),
+        this.prisma.follow.findUnique({
+          where: { followerId_followingId: { followerId: viewerId, followingId: user.id } },
+        }),
+        this.prisma.follow.findUnique({
+          where: { followerId_followingId: { followerId: user.id, followingId: viewerId } },
+        }),
+        this.prisma.block.findUnique({
+          where: { blockerId_blockedId: { blockerId: user.id, blockedId: viewerId } },
+        }),
+        this.prisma.block.findUnique({
+          where: { blockerId_blockedId: { blockerId: viewerId, blockedId: user.id } },
+        }),
+        this.prisma.mute.findUnique({
+          where: { muterId_mutedId: { muterId: viewerId, mutedId: user.id } },
+        }),
+        this.prisma.followRequest.findFirst({
+          where: {
+            senderId: viewerId,
+            receiverId: user.id,
+            status: FollowRequestStatus.PENDING,
+          },
+        }),
+      ]);
+
+      presenceVal = presenceResult;
       relationship = {
         isFollowing: !!followingRel,
         isFollowedBy: !!followedByRel,
@@ -123,7 +134,11 @@ export class UsersService {
         isMuted: !!mutedRel,
         requested: !!pendingRequest,
       };
+    } else {
+      presenceVal = await this.redisClient.get(presenceKey);
     }
+
+    const isOnline = !!presenceVal;
 
     return {
       id: user.id,

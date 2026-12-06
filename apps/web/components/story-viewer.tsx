@@ -20,11 +20,11 @@ import {
   MapPin,
   Sparkles,
 } from 'lucide-react';
+import { Spinner } from '@/components/ui/spinner';
 import {
   USER_STORIES,
   UserStoryGroup,
   StoryItem,
-  getStoryGroupByUsername,
 } from '@/lib/stories-data';
 import { api } from '@/lib/api-client';
 
@@ -42,12 +42,29 @@ interface FloatingReaction {
 
 const QUICK_REACTIONS = ['❤️', '🔥', '😂', '😮', '👏', '😍'];
 
+function formatTimeAgo(dateString?: string): string {
+  if (!dateString) return 'Just now';
+  const date = new Date(dateString);
+  const now = new Date();
+  const diffSec = Math.floor((now.getTime() - date.getTime()) / 1000);
+  if (diffSec < 60) return 'Just now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHour = Math.floor(diffMin / 60);
+  if (diffHour < 24) return `${diffHour}h ago`;
+  const diffDay = Math.floor(diffHour / 24);
+  return `${diffDay}d ago`;
+}
+
 export function StoryViewer({
   initialUsername,
   initialStoryId,
   onClose,
 }: StoryViewerProps) {
   const router = useRouter();
+
+  // Active story groups state (defaults to mock USER_STORIES, enriched via API)
+  const [storyGroups, setStoryGroups] = useState<UserStoryGroup[]>(USER_STORIES);
 
   // Find initial user index
   const initialIndex = initialUsername
@@ -56,8 +73,10 @@ export function StoryViewer({
       )
     : 0;
 
-  // Track if user was explicitly not found
-  const isInvalidUser = initialUsername && initialIndex === -1;
+  // Track if user was explicitly not found (checked against both mock & backend API)
+  const [isInvalidUser, setIsInvalidUser] = useState(
+    Boolean(initialUsername && initialIndex === -1)
+  );
 
   // Active state
   const [currentUserIndex, setCurrentUserIndex] = useState(
@@ -82,8 +101,10 @@ export function StoryViewer({
   const [replyText, setReplyText] = useState('');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [floatingReactions, setFloatingReactions] = useState<FloatingReaction[]>([]);
+  const [isVotingPoll, setIsVotingPoll] = useState(false);
   const hasInAppHistoryRef = useRef(false);
 
+  // Check navigation history
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const isInternalReferrer = Boolean(
@@ -102,19 +123,157 @@ export function StoryViewer({
     }
   }, []);
 
-  // Refs for timers & touch
+  // Fetch live stories from backend API and combine with fallback mock groups
+  useEffect(() => {
+    let isCancelled = false;
+
+    async function loadStories() {
+      try {
+        const feedRes = await api.stories.getFeed();
+        let apiGroups: UserStoryGroup[] = [];
+
+        if (feedRes.success && feedRes.data && feedRes.data.length > 0) {
+          apiGroups = feedRes.data.map((g) => ({
+            id: g.id,
+            username: g.username,
+            displayName: g.displayName,
+            avatarUrl: g.avatarUrl || '/images/default-avatar.png',
+            isVerified: g.isVerified,
+            image: g.image || g.stories[0]?.mediaUrl || '/images/default-avatar.png',
+            hasUnseen: g.hasUnseen,
+            stories: g.stories.map((s) => ({
+              id: s.id,
+              mediaUrl: s.mediaUrl || '',
+              mediaType: (s.mediaType.toLowerCase() as 'image' | 'video') || 'image',
+              duration: s.duration || 5000,
+              timestamp: formatTimeAgo(s.createdAt),
+              caption: s.caption || undefined,
+              location: s.location || undefined,
+              linkText: s.linkText || undefined,
+              linkUrl: s.linkUrl || undefined,
+              textOverlays: s.textOverlays as any[],
+              stickers: s.stickers as any[],
+              audio: s.audio,
+              background: s.background,
+              poll: s.poll,
+            })),
+          }));
+        }
+
+        // Check if initialUsername was requested and fetch user group directly if not in feed
+        if (initialUsername) {
+          const matchInApi = apiGroups.find(
+            (g) => g.username.toLowerCase() === initialUsername.toLowerCase().trim()
+          );
+          if (!matchInApi) {
+            try {
+              const userRes = await api.stories.getByUsername(initialUsername);
+              if (userRes.success && userRes.data && userRes.data.stories.length > 0) {
+                const uGroup = userRes.data;
+                const mappedGroup: UserStoryGroup = {
+                  id: uGroup.id,
+                  username: uGroup.username,
+                  displayName: uGroup.displayName,
+                  avatarUrl: uGroup.avatarUrl || '/images/default-avatar.png',
+                  isVerified: uGroup.isVerified,
+                  image: uGroup.image || uGroup.stories[0]?.mediaUrl || '/images/default-avatar.png',
+                  hasUnseen: uGroup.hasUnseen,
+                  stories: uGroup.stories.map((s) => ({
+                    id: s.id,
+                    mediaUrl: s.mediaUrl || '',
+                    mediaType: (s.mediaType.toLowerCase() as 'image' | 'video') || 'image',
+                    duration: s.duration || 5000,
+                    timestamp: formatTimeAgo(s.createdAt),
+                    caption: s.caption || undefined,
+                    location: s.location || undefined,
+                    linkText: s.linkText || undefined,
+                    linkUrl: s.linkUrl || undefined,
+                    textOverlays: s.textOverlays as any[],
+                    stickers: s.stickers as any[],
+                    audio: s.audio,
+                    background: s.background,
+                    poll: s.poll,
+                  })),
+                };
+                apiGroups.unshift(mappedGroup);
+              }
+            } catch {
+              // Ignore single user fetch error
+            }
+          }
+        }
+
+        if (isCancelled) return;
+
+        if (apiGroups.length > 0) {
+          const combined = [
+            ...apiGroups,
+            ...USER_STORIES.filter(
+              (m) => !apiGroups.some((a) => a.username.toLowerCase() === m.username.toLowerCase())
+            ),
+          ];
+          setStoryGroups(combined);
+
+          if (initialUsername) {
+            const idx = combined.findIndex(
+              (g) => g.username.toLowerCase() === initialUsername.toLowerCase().trim()
+            );
+            if (idx !== -1) {
+              setCurrentUserIndex(idx);
+              setIsInvalidUser(false);
+              if (initialStoryId) {
+                const sIdx = combined[idx].stories.findIndex((s) => s.id === initialStoryId);
+                if (sIdx !== -1) setCurrentStoryIndex(sIdx);
+              }
+            } else {
+              setIsInvalidUser(true);
+            }
+          }
+        } else if (initialUsername) {
+          const idx = USER_STORIES.findIndex(
+            (g) => g.username.toLowerCase() === initialUsername.toLowerCase().trim()
+          );
+          if (idx === -1) {
+            setIsInvalidUser(true);
+          } else {
+            setCurrentUserIndex(idx);
+            setIsInvalidUser(false);
+          }
+        }
+      } catch (err) {
+        console.warn('Failed to load stories feed from API, falling back to mock data:', err);
+      }
+    }
+
+    loadStories();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [initialUsername, initialStoryId]);
+
+  // Refs for timers & touch & media
   const animFrameRef = useRef<number | null>(null);
   const lastTimeRef = useRef<number | null>(null);
   const progressRef = useRef(0);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const bgAudioRef = useRef<HTMLAudioElement | null>(null);
   const holdTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const pointerStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
   const toastTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
-  const currentUserGroup: UserStoryGroup | undefined = USER_STORIES[currentUserIndex];
+  const currentUserGroup: UserStoryGroup | undefined = storyGroups[currentUserIndex];
   const currentStory: StoryItem | undefined = currentUserGroup?.stories[currentStoryIndex];
   const storyDuration = currentStory?.duration || 5000;
   const isCurrentLiked = currentStory ? !!likedStories[currentStory.id] : false;
+
+  // Immediate completion of loading for text-only stories without media
+  useEffect(() => {
+    if (!currentStory?.mediaUrl) {
+      setMediaLoading(false);
+      setMediaError(false);
+    }
+  }, [currentStory?.id, currentStory?.mediaUrl]);
 
   const showToast = useCallback((msg: string) => {
     if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
@@ -149,7 +308,6 @@ export function StoryViewer({
         onClose();
         return;
       }
-      // Navigate back to previous page; fallback to home ('/') if history is unavailable
       if (hasInAppHistoryRef.current && typeof window !== 'undefined' && window.history.length > 1) {
         router.back();
         setTimeout(() => {
@@ -180,27 +338,25 @@ export function StoryViewer({
       setMediaError(false);
     } else {
       // Current user's stories are finished
-      if (currentUserIndex < USER_STORIES.length - 1) {
+      if (currentUserIndex < storyGroups.length - 1) {
         // Go to next user's first story
-        const nextUser = USER_STORIES[currentUserIndex + 1];
+        const nextUser = storyGroups[currentUserIndex + 1];
         setCurrentUserIndex((prev) => prev + 1);
         setCurrentStoryIndex(0);
         setProgress(0);
         progressRef.current = 0;
         setMediaLoading(true);
         setMediaError(false);
-        // Update URL to match new user
         window.history.replaceState(null, '', `/stories/${nextUser.username}`);
       } else {
         // Finished all stories from all users -> return to feed
         handleClose();
       }
     }
-  }, [currentUserGroup, currentStoryIndex, currentUserIndex, handleClose]);
+  }, [currentUserGroup, currentStoryIndex, currentUserIndex, storyGroups, handleClose]);
 
   // Navigate to previous story / previous user
   const handlePrevStory = useCallback(() => {
-    // If user has watched more than 20% of the current story, restart it from 0%
     if (progressRef.current > 20) {
       setProgress(0);
       progressRef.current = 0;
@@ -211,16 +367,14 @@ export function StoryViewer({
     }
 
     if (currentStoryIndex > 0) {
-      // Go to previous story for this user
       setCurrentStoryIndex((prev) => prev - 1);
       setProgress(0);
       progressRef.current = 0;
       setMediaLoading(true);
       setMediaError(false);
     } else {
-      // On first story of current user -> go to previous user's last story
       if (currentUserIndex > 0) {
-        const prevUser = USER_STORIES[currentUserIndex - 1];
+        const prevUser = storyGroups[currentUserIndex - 1];
         setCurrentUserIndex((prev) => prev - 1);
         setCurrentStoryIndex(prevUser.stories.length - 1);
         setProgress(0);
@@ -229,7 +383,6 @@ export function StoryViewer({
         setMediaError(false);
         window.history.replaceState(null, '', `/stories/${prevUser.username}`);
       } else {
-        // At the very first story of the first user -> restart it
         setProgress(0);
         progressRef.current = 0;
         if (videoRef.current) {
@@ -237,12 +390,12 @@ export function StoryViewer({
         }
       }
     }
-  }, [currentStoryIndex, currentUserIndex]);
+  }, [currentStoryIndex, currentUserIndex, storyGroups]);
 
   // Direct next/prev user buttons (desktop side chevrons / gestures)
   const handleNextUser = useCallback(() => {
-    if (currentUserIndex < USER_STORIES.length - 1) {
-      const nextUser = USER_STORIES[currentUserIndex + 1];
+    if (currentUserIndex < storyGroups.length - 1) {
+      const nextUser = storyGroups[currentUserIndex + 1];
       setCurrentUserIndex((prev) => prev + 1);
       setCurrentStoryIndex(0);
       setProgress(0);
@@ -253,11 +406,11 @@ export function StoryViewer({
     } else {
       handleClose();
     }
-  }, [currentUserIndex, handleClose]);
+  }, [currentUserIndex, storyGroups, handleClose]);
 
   const handlePrevUser = useCallback(() => {
     if (currentUserIndex > 0) {
-      const prevUser = USER_STORIES[currentUserIndex - 1];
+      const prevUser = storyGroups[currentUserIndex - 1];
       setCurrentUserIndex((prev) => prev - 1);
       setCurrentStoryIndex(0);
       setProgress(0);
@@ -266,13 +419,12 @@ export function StoryViewer({
       setMediaError(false);
       window.history.replaceState(null, '', `/stories/${prevUser.username}`);
     }
-  }, [currentUserIndex]);
+  }, [currentUserIndex, storyGroups]);
 
   // Main story progress timer animation loop
   useEffect(() => {
     if (isInvalidUser || !currentStory) return;
 
-    // Reset timestamp when paused state changes
     lastTimeRef.current = null;
 
     if (isPaused || mediaLoading) {
@@ -290,7 +442,6 @@ export function StoryViewer({
       const deltaTime = timestamp - lastTimeRef.current;
       lastTimeRef.current = timestamp;
 
-      // Increment progress percentage based on duration
       const increment = (deltaTime / storyDuration) * 100;
       progressRef.current = Math.min(100, progressRef.current + increment);
       setProgress(progressRef.current);
@@ -318,10 +469,9 @@ export function StoryViewer({
     api.stories.recordView(currentStory.id).catch(() => {});
   }, [currentStory?.id]);
 
-  // Keyboard controls: Escape (close), ArrowLeft (prev), ArrowRight (next), Space (pause/resume)
+  // Keyboard controls
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't intercept if user is typing in the reply input
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         if (e.key === 'Escape') {
           e.target.blur();
@@ -358,9 +508,95 @@ export function StoryViewer({
     }
   }, [isPaused, mediaLoading]);
 
+  // Background Audio synchronization
+  useEffect(() => {
+    if (!bgAudioRef.current) return;
+    if (!currentStory?.audio?.audioUrl) {
+      bgAudioRef.current.pause();
+      return;
+    }
+
+    bgAudioRef.current.src = currentStory.audio.audioUrl;
+    bgAudioRef.current.volume = (currentStory.audio.volume ?? 100) / 100;
+
+    if (isPaused || mediaLoading || isMuted) {
+      bgAudioRef.current.pause();
+    } else {
+      bgAudioRef.current.play().catch(() => {});
+    }
+  }, [currentStory?.audio, isPaused, mediaLoading, isMuted]);
+
+  // Interactive Poll Vote Action
+  const handleVotePoll = async (option: 'A' | 'B') => {
+    if (!currentStory?.poll || isVotingPoll) return;
+    setIsVotingPoll(true);
+    const prevPoll = currentStory.poll;
+    const hadVoted = prevPoll.userVotedOption;
+
+    let newVotesA = prevPoll.votesACount || 0;
+    let newVotesB = prevPoll.votesBCount || 0;
+
+    if (!hadVoted) {
+      if (option === 'A') newVotesA += 1;
+      else newVotesB += 1;
+    } else if (hadVoted !== option) {
+      if (option === 'A') {
+        newVotesA += 1;
+        newVotesB = Math.max(0, newVotesB - 1);
+      } else {
+        newVotesB += 1;
+        newVotesA = Math.max(0, newVotesA - 1);
+      }
+    }
+
+    const newTotal = newVotesA + newVotesB;
+    const updatedPoll = {
+      ...prevPoll,
+      votesACount: newVotesA,
+      votesBCount: newVotesB,
+      totalVotes: newTotal,
+      userVotedOption: option,
+    };
+
+    // Optimistically update story groups
+    setStoryGroups((prevGroups) =>
+      prevGroups.map((g, gIdx) =>
+        gIdx === currentUserIndex
+          ? {
+              ...g,
+              stories: g.stories.map((s, sIdx) =>
+                sIdx === currentStoryIndex ? { ...s, poll: updatedPoll } : s
+              ),
+            }
+          : g
+      )
+    );
+
+    try {
+      const res = await api.stories.votePoll(currentStory.id, option);
+      if (res.success && res.data) {
+        setStoryGroups((prevGroups) =>
+          prevGroups.map((g, gIdx) =>
+            gIdx === currentUserIndex
+              ? {
+                  ...g,
+                  stories: g.stories.map((s, sIdx) =>
+                    sIdx === currentStoryIndex ? { ...s, poll: res.data } : s
+                  ),
+                }
+              : g
+          )
+        );
+      }
+    } catch (e) {
+      console.warn('Failed to submit poll vote:', e);
+    } finally {
+      setIsVotingPoll(false);
+    }
+  };
+
   // Pointer down (start press & hold)
   const handlePointerDown = (e: React.PointerEvent) => {
-    // Ignore clicks on header/footer buttons or interactive inputs
     const target = e.target as HTMLElement;
     if (target.closest('button') || target.closest('input') || target.closest('a')) {
       return;
@@ -372,7 +608,6 @@ export function StoryViewer({
       time: Date.now(),
     };
 
-    // If held for > 200ms, pause the story and hide UI chrome (Instagram style)
     holdTimeoutRef.current = setTimeout(() => {
       setIsHolding(true);
       setIsPaused(true);
@@ -402,37 +637,31 @@ export function StoryViewer({
     const deltaTime = Date.now() - pointerStartRef.current.time;
     pointerStartRef.current = null;
 
-    // Check for swipe gestures
     const absX = Math.abs(deltaX);
     const absY = Math.abs(deltaY);
 
     if (absY > 75 && absY > absX && deltaY > 0) {
-      // Swipe down -> Close story viewer
       handleClose();
       return;
     }
 
     if (absX > 60 && absX > absY) {
       if (deltaX < 0) {
-        // Swipe left -> Next user
         handleNextUser();
       } else {
-        // Swipe right -> Previous user
         handlePrevUser();
       }
       return;
     }
 
-    // It was a quick tap (< 300ms, minimal movement)
+    // Quick tap (< 300ms, minimal movement)
     if (deltaTime < 300 && Math.hypot(deltaX, deltaY) < 20) {
       const containerRect = e.currentTarget.getBoundingClientRect();
       const clickXPercent = (e.clientX - containerRect.left) / containerRect.width;
 
       if (clickXPercent < 0.35) {
-        // Left side tap (< 35%) -> Previous story
         handlePrevStory();
       } else {
-        // Right side tap (>= 35%) -> Next story
         handleNextStory();
       }
     }
@@ -460,7 +689,6 @@ export function StoryViewer({
     }));
 
     if (nextState) {
-      // Trigger floating heart reaction
       triggerReaction('❤️');
       showToast('Liked story');
     }
@@ -509,7 +737,6 @@ export function StoryViewer({
   if (isInvalidUser || !currentUserGroup || !currentStory) {
     return (
       <div className="fixed inset-0 z-50 bg-[#0a0a0c] text-white flex flex-col items-center justify-center p-6 select-none">
-        {/* Back Button */}
         <button
           type="button"
           onClick={handleBack}
@@ -535,7 +762,7 @@ export function StoryViewer({
             : 'No active stories available right now.'}
         </p>
         <div className="flex flex-col sm:flex-row items-center gap-3 w-full max-w-xs">
-          {USER_STORIES.length > 0 && (
+          {storyGroups.length > 0 && (
             <button
               type="button"
               onClick={() => {
@@ -544,7 +771,7 @@ export function StoryViewer({
                 setProgress(0);
                 progressRef.current = 0;
                 setMediaLoading(true);
-                router.replace(`/stories/${USER_STORIES[0].username}`);
+                router.replace(`/stories/${storyGroups[0].username}`);
               }}
               className="w-full py-3 px-5 rounded-2xl bg-blue-600 hover:bg-blue-500 font-semibold text-sm text-white shadow-lg shadow-blue-600/30 active:scale-98 transition flex items-center justify-center gap-2"
             >
@@ -565,16 +792,30 @@ export function StoryViewer({
     );
   }
 
-  const prevUser = currentUserIndex > 0 ? USER_STORIES[currentUserIndex - 1] : undefined;
-  const nextUser = currentUserIndex < USER_STORIES.length - 1 ? USER_STORIES[currentUserIndex + 1] : undefined;
+  const prevUser = currentUserIndex > 0 ? storyGroups[currentUserIndex - 1] : undefined;
+  const nextUser = currentUserIndex < storyGroups.length - 1 ? storyGroups[currentUserIndex + 1] : undefined;
+
+  const fallbackBg = currentStory.background?.value || '#1e293b';
+  const isFallbackBgImage =
+    typeof fallbackBg === 'string' &&
+    (fallbackBg.includes('gradient(') || fallbackBg.includes('url('));
 
   return (
     <div className="fixed inset-0 z-50 bg-[#060608] flex items-center justify-center overflow-hidden select-none">
+      {/* Hidden audio element for background soundtrack */}
+      <audio ref={bgAudioRef} playsInline loop />
+
       {/* Dynamic Ambient Background Blur (Desktop Glow) */}
       <div
         className="hidden md:block absolute inset-0 pointer-events-none opacity-25 filter blur-3xl scale-125 transition-all duration-700"
         style={{
-          backgroundImage: `url(${currentStory.mediaUrl})`,
+          backgroundImage: currentStory.mediaUrl
+            ? `url(${currentStory.mediaUrl})`
+            : isFallbackBgImage
+              ? fallbackBg
+              : undefined,
+          backgroundColor:
+            !currentStory.mediaUrl && !isFallbackBgImage ? fallbackBg : undefined,
           backgroundPosition: 'center',
           backgroundSize: 'cover',
         }}
@@ -634,72 +875,76 @@ export function StoryViewer({
         </button>
       )}
 
-      {/* Main Story Container: Full-screen on mobile, centered mobile-aspect on desktop */}
+      {/* Main Story Container */}
       <div
         onPointerDown={handlePointerDown}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerCancel}
         className="w-full h-full sm:h-[92vh] sm:max-h-[860px] sm:max-w-[420px] bg-black sm:rounded-[36px] overflow-hidden relative flex flex-col justify-between shadow-2xl sm:border sm:border-slate-800/80 cursor-pointer"
       >
-        {/* Visual Story Media (Image or Video) */}
+        {/* Visual Story Media (Image, Video, or Text-Only Canvas) */}
         <div className="absolute inset-0 z-0 bg-black flex items-center justify-center overflow-hidden">
-          {/* Ambient subtle image back-glow within container */}
-          {currentStory.mediaType === 'image' && (
-            <div
-              className="absolute inset-0 opacity-30 filter blur-xl scale-110 pointer-events-none"
-              style={{
-                backgroundImage: `url(${currentStory.mediaUrl})`,
-                backgroundPosition: 'center',
-                backgroundSize: 'cover',
-              }}
-            />
-          )}
-
-          {currentStory.mediaType === 'video' ? (
-            <video
-              ref={videoRef}
-              src={currentStory.mediaUrl}
-              autoPlay
-              playsInline
-              muted={isMuted}
-              onLoadedData={() => {
-                setMediaLoading(false);
-                setMediaError(false);
-              }}
-              onError={() => {
-                setMediaLoading(false);
-                setMediaError(true);
-              }}
-              className="w-full h-full object-cover relative z-10"
-            />
-          ) : (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              key={currentStory.id}
-              src={currentStory.mediaUrl}
-              alt={currentStory.caption || `@${currentUserGroup.username}'s story`}
-              ref={(img) => {
-                if (img && img.complete && img.naturalWidth > 0 && mediaLoading) {
+          {currentStory.mediaUrl ? (
+            currentStory.mediaType === 'video' ? (
+              <video
+                ref={videoRef}
+                src={currentStory.mediaUrl}
+                autoPlay
+                playsInline
+                muted={isMuted}
+                onLoadedData={() => {
                   setMediaLoading(false);
                   setMediaError(false);
-                }
+                }}
+                onError={() => {
+                  setMediaLoading(false);
+                  setMediaError(true);
+                }}
+                className="w-full h-full object-cover relative z-10"
+              />
+            ) : (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                key={currentStory.id}
+                src={currentStory.mediaUrl}
+                alt={currentStory.caption || `@${currentUserGroup.username}'s story`}
+                ref={(img) => {
+                  if (img && img.complete && img.naturalWidth > 0 && mediaLoading) {
+                    setMediaLoading(false);
+                    setMediaError(false);
+                  }
+                }}
+                onLoad={() => {
+                  setMediaLoading(false);
+                  setMediaError(false);
+                }}
+                onError={() => {
+                  setMediaLoading(false);
+                  setMediaError(true);
+                }}
+                className="w-full h-full object-cover relative z-10 animate-in fade-in duration-200"
+              />
+            )
+          ) : (
+            /* Text-Only Story Background */
+            <div
+              className="w-full h-full relative z-10 flex flex-col items-center justify-center p-8 text-center"
+              style={{
+                background: currentStory.background?.value || 'linear-gradient(135deg, #1e293b, #0f172a)',
               }}
-              onLoad={() => {
-                setMediaLoading(false);
-                setMediaError(false);
-              }}
-              onError={() => {
-                setMediaLoading(false);
-                setMediaError(true);
-              }}
-              className="w-full h-full object-cover relative z-10 animate-in fade-in duration-200"
-            />
+            >
+              {currentStory.caption && (!currentStory.textOverlays || currentStory.textOverlays.length === 0) && (
+                <p className="text-2xl sm:text-3xl font-extrabold text-white leading-relaxed drop-shadow-md select-none max-w-sm">
+                  {currentStory.caption}
+                </p>
+              )}
+            </div>
           )}
 
           {/* Loading Spinner */}
-          {mediaLoading && (
+          {mediaLoading && currentStory.mediaUrl && (
             <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/40 backdrop-blur-xs">
-              <div className="w-8 h-8 rounded-full border-2 border-white/20 border-t-white animate-spin" />
+              <Spinner size="lg" tone="white" label="Loading story media" />
             </div>
           )}
 
@@ -715,6 +960,169 @@ export function StoryViewer({
           <div className="absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-black/80 via-black/40 to-transparent pointer-events-none z-10" />
           <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/85 via-black/45 to-transparent pointer-events-none z-10" />
         </div>
+
+        {/* Text Overlays Layer */}
+        {currentStory.textOverlays?.map((overlay: any) => (
+          <div
+            key={overlay.id}
+            style={{
+              position: 'absolute',
+              left: `${overlay.x ?? 50}%`,
+              top: `${overlay.y ?? 42}%`,
+              transform: `translate(-50%, -50%) scale(${overlay.scale ?? 1}) rotate(${overlay.rotation ?? 0}deg)`,
+              backgroundColor: overlay.bgColor,
+              color: overlay.color,
+              textAlign: overlay.alignment ?? 'center',
+              pointerEvents: 'none',
+              zIndex: 25,
+            }}
+            className="px-4 py-2 rounded-2xl font-bold text-base shadow-xl backdrop-blur-xs max-w-[85%] whitespace-pre-wrap select-none leading-snug"
+          >
+            {overlay.text}
+          </div>
+        ))}
+
+        {/* Interactive Stickers Layer */}
+        {currentStory.stickers?.map((sticker: any) => {
+          if (sticker.type === 'message') {
+            return (
+              <div
+                key={sticker.id}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const inputEl = document.querySelector<HTMLInputElement>('input[placeholder^="Reply to"]');
+                  if (inputEl) {
+                    inputEl.focus();
+                    setIsPaused(true);
+                  }
+                }}
+                onPointerDown={(e) => e.stopPropagation()}
+                onPointerUp={(e) => e.stopPropagation()}
+                style={{
+                  position: 'absolute',
+                  left: `${sticker.x ?? 50}%`,
+                  top: `${sticker.y ?? 70}%`,
+                  transform: 'translate(-50%, -50%)',
+                  zIndex: 25,
+                }}
+                className="w-[220px] bg-white/95 text-slate-900 rounded-2xl p-3 shadow-2xl backdrop-blur-md border border-white/40 cursor-pointer select-none active:scale-95 transition"
+              >
+                <div className="flex items-center gap-1.5 mb-1">
+                  <span className="text-sm">💬</span>
+                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                    Ask a question
+                  </span>
+                </div>
+                <p className="text-xs font-semibold text-slate-900 line-clamp-2">
+                  {sticker.prompt || 'Send me a message...'}
+                </p>
+                <div className="mt-2 text-[10px] text-slate-400 bg-slate-100 rounded-lg py-1 px-2 text-center font-medium">
+                  Tap to reply
+                </div>
+              </div>
+            );
+          }
+          return null;
+        })}
+
+        {/* Interactive Poll Sticker Layer */}
+        {currentStory.poll && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
+            onPointerUp={(e) => e.stopPropagation()}
+            style={{
+              position: 'absolute',
+              left: '50%',
+              top: '55%',
+              transform: 'translate(-50%, -50%)',
+              zIndex: 25,
+            }}
+            className="w-[280px] bg-black/60 backdrop-blur-md rounded-2xl p-4 border border-white/20 shadow-2xl text-white select-none transition-all"
+          >
+            <h3 className="text-sm font-bold text-center text-white mb-3 drop-shadow">
+              {currentStory.poll.question}
+            </h3>
+
+            <div className="flex flex-col gap-2">
+              {(() => {
+                const poll = currentStory.poll;
+                const total = poll.totalVotes || 0;
+                const pctA = total > 0 ? Math.round((poll.votesACount / total) * 100) : 50;
+                const pctB = total > 0 ? 100 - pctA : 50;
+                const hasVoted = Boolean(poll.userVotedOption);
+
+                return (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleVotePoll('A')}
+                      disabled={isVotingPoll}
+                      className={`relative overflow-hidden w-full py-2.5 px-3 rounded-xl border transition-all text-xs font-semibold flex items-center justify-between ${
+                        poll.userVotedOption === 'A'
+                          ? 'border-blue-400 bg-blue-500/20 text-white shadow-sm'
+                          : 'border-white/20 bg-white/10 hover:bg-white/20 text-white'
+                      }`}
+                    >
+                      {hasVoted && (
+                        <div
+                          className="absolute inset-y-0 left-0 bg-blue-500/40 rounded-xl transition-all duration-500"
+                          style={{ width: `${pctA}%` }}
+                        />
+                      )}
+                      <span className="relative z-10 flex items-center gap-1.5 truncate">
+                        {poll.userVotedOption === 'A' && (
+                          <Check className="w-3.5 h-3.5 text-blue-400 shrink-0 stroke-[3]" />
+                        )}
+                        <span className="truncate">{poll.optionA}</span>
+                      </span>
+                      {hasVoted && (
+                        <span className="relative z-10 font-bold ml-2 text-blue-200">
+                          {pctA}%
+                        </span>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleVotePoll('B')}
+                      disabled={isVotingPoll}
+                      className={`relative overflow-hidden w-full py-2.5 px-3 rounded-xl border transition-all text-xs font-semibold flex items-center justify-between ${
+                        poll.userVotedOption === 'B'
+                          ? 'border-purple-400 bg-purple-500/20 text-white shadow-sm'
+                          : 'border-white/20 bg-white/10 hover:bg-white/20 text-white'
+                      }`}
+                    >
+                      {hasVoted && (
+                        <div
+                          className="absolute inset-y-0 left-0 bg-purple-500/40 rounded-xl transition-all duration-500"
+                          style={{ width: `${pctB}%` }}
+                        />
+                      )}
+                      <span className="relative z-10 flex items-center gap-1.5 truncate">
+                        {poll.userVotedOption === 'B' && (
+                          <Check className="w-3.5 h-3.5 text-purple-400 shrink-0 stroke-[3]" />
+                        )}
+                        <span className="truncate">{poll.optionB}</span>
+                      </span>
+                      {hasVoted && (
+                        <span className="relative z-10 font-bold ml-2 text-purple-200">
+                          {pctB}%
+                        </span>
+                      )}
+                    </button>
+                  </>
+                );
+              })()}
+            </div>
+
+            {currentStory.poll.totalVotes > 0 && (
+              <p className="text-[10px] text-center text-white/60 mt-2 font-medium">
+                {currentStory.poll.totalVotes} {currentStory.poll.totalVotes === 1 ? 'vote' : 'votes'}
+              </p>
+            )}
+          </div>
+        )}
 
         {/* Floating Heart / Emoji Burst Layer */}
         <div className="absolute inset-0 pointer-events-none z-30 overflow-hidden">
@@ -768,7 +1176,6 @@ export function StoryViewer({
           <div className="flex items-center justify-between px-1">
             {/* Left: Back Button + Avatar + Username + Time + Location */}
             <div className="flex items-center gap-2 min-w-0">
-              {/* Back Button */}
               <button
                 type="button"
                 onClick={(e) => {
@@ -827,6 +1234,13 @@ export function StoryViewer({
                     <span className="truncate">{currentStory.location}</span>
                   </div>
                 )}
+
+                {currentStory.audio && (
+                  <div className="flex items-center gap-1 text-[10px] text-white/90 font-medium mt-0.5 truncate max-w-[180px]">
+                    <span className="animate-pulse">🎵</span>
+                    <span className="truncate">{currentStory.audio.title} • {currentStory.audio.artist}</span>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -849,8 +1263,8 @@ export function StoryViewer({
                 )}
               </button>
 
-              {/* Mute / Unmute for Video */}
-              {currentStory.mediaType === 'video' && (
+              {/* Mute / Unmute for Video or Audio */}
+              {(currentStory.mediaType === 'video' || currentStory.audio) && (
                 <button
                   type="button"
                   onClick={(e) => {
@@ -858,7 +1272,7 @@ export function StoryViewer({
                     setIsMuted((prev) => !prev);
                   }}
                   className="p-1.5 rounded-full hover:bg-white/20 active:scale-90 transition text-white/90 hover:text-white"
-                  aria-label={isMuted ? 'Unmute video' : 'Mute video'}
+                  aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
                 >
                   {isMuted ? (
                     <VolumeX className="w-4 h-4" />
@@ -898,8 +1312,8 @@ export function StoryViewer({
             isHolding ? 'opacity-0' : 'opacity-100'
           }`}
         >
-          {/* Story Caption (if provided) */}
-          {currentStory.caption && (
+          {/* Story Caption (if provided and media is present) */}
+          {currentStory.caption && currentStory.mediaUrl && (
             <div className="px-2 py-1.5 rounded-xl bg-black/40 backdrop-blur-md text-white text-xs leading-relaxed max-w-full">
               <p className="line-clamp-3">{currentStory.caption}</p>
             </div>

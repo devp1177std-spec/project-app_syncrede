@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Share2,
   Copy,
@@ -12,6 +12,7 @@ import {
   X,
   Check,
 } from 'lucide-react';
+import { Spinner } from '@/components/ui/spinner';
 
 interface ProfileMoreSheetProps {
   isOpen: boolean;
@@ -23,7 +24,7 @@ interface ProfileMoreSheetProps {
   onMute?: () => void;
   onBlock?: () => void;
   onEditProfile?: () => void;
-  onLogout?: () => void;
+  onLogout?: () => Promise<void> | void;
   copied?: boolean;
 }
 
@@ -40,7 +41,20 @@ export function ProfileMoreSheet({
   onLogout,
   copied = false,
 }: ProfileMoreSheetProps) {
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+
   if (!isOpen) return null;
+
+  const handleLogoutClick = async () => {
+    if (isLoggingOut || !onLogout) return;
+    setIsLoggingOut(true);
+    try {
+      await onLogout();
+      onClose();
+    } finally {
+      setIsLoggingOut(false);
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-200">
@@ -109,14 +123,16 @@ export function ProfileMoreSheet({
 
               <button
                 type="button"
-                onClick={() => {
-                  onLogout?.();
-                  onClose();
-                }}
-                className="flex items-center gap-3 w-full py-2.5 px-3 rounded-xl hover:bg-red-50 text-red-600 font-medium transition-colors"
+                disabled={isLoggingOut}
+                onClick={handleLogoutClick}
+                className="flex items-center gap-3 w-full py-2.5 px-3 rounded-xl hover:bg-red-50 disabled:opacity-60 text-red-600 font-medium transition-colors"
               >
-                <LogOut className="w-4 h-4 text-red-500" />
-                <span>Log Out</span>
+                {isLoggingOut ? (
+                  <Spinner size="sm" tone="default" label="Logging out" />
+                ) : (
+                  <LogOut className="w-4 h-4 text-red-500" />
+                )}
+                <span>{isLoggingOut ? 'Logging Out...' : 'Log Out'}</span>
               </button>
             </>
           ) : (

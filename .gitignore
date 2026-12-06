@@ -39,5 +39,9 @@ Thumbs.db
 # Coverage
 coverage/
 *.lcov
+
+# Local uploads
+uploads/
+
 # Playwright CLI output (may contain credentials)
 .playwright-cli/

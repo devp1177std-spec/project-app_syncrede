@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
@@ -14,7 +14,6 @@ import {
   EyeOff,
   Check,
   CheckCircle2,
-  Loader2,
   ArrowRight,
 } from 'lucide-react';
 import { clientSignUpSchema, ClientSignUpInput } from '@social/shared';
@@ -22,17 +21,28 @@ import { HeaderBrand } from '@/components/header-brand';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
+import { PageLoader } from '@/components/ui/loader';
 import { useAuth } from '@/providers/auth-provider';
 import { useUsernameCheck } from '@/hooks/use-username-check';
 
-export default function SignUpPage() {
+function SignUpForm() {
   const router = useRouter();
-  const { signUp, loginWithGoogle, loginWithApple } = useAuth();
+  const searchParams = useSearchParams();
+  const { signUp, loginWithGoogle, loginWithApple, user, isLoading } = useAuth();
+  const redirectTarget = searchParams.get('redirect') || '/';
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [isSocialLoading, setIsSocialLoading] = useState(false);
   const isActionPending = useRef(false);
+
+  // If user is already authenticated on the client, redirect away from signup
+  useEffect(() => {
+    if (!isLoading && user) {
+      router.replace(redirectTarget);
+    }
+  }, [user, isLoading, router, redirectTarget]);
 
   const {
     register,
@@ -97,10 +107,17 @@ export default function SignUpPage() {
 
   const handleAppleLogin = async () => {
     if (isActionPending.current || isSocialLoading || isSubmitting) return;
+    isActionPending.current = true;
     setFormError(null);
-    const res = await loginWithApple();
-    if (!res.success && res.error) {
-      setFormError(res.error);
+    setIsSocialLoading(true);
+    try {
+      const res = await loginWithApple();
+      if (!res.success && res.error) {
+        setFormError(res.error);
+      }
+    } finally {
+      isActionPending.current = false;
+      setIsSocialLoading(false);
     }
   };
 
@@ -160,7 +177,7 @@ export default function SignUpPage() {
                 isValidFormat ? (
                   isChecking ? (
                     <span className="flex items-center gap-1 text-[11px] text-slate-400 bg-slate-50 px-2 py-0.5 rounded-full">
-                      <Loader2 className="w-3 h-3 animate-spin text-slate-400" />
+                      <Spinner size="xs" tone="muted" label="Checking username" />
                     </span>
                   ) : isAvailable === true ? (
                     <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200/60 animate-in fade-in">
@@ -263,18 +280,12 @@ export default function SignUpPage() {
           {/* Create Account Primary Button */}
           <Button
             type="submit"
-            disabled={isSubmitting}
+            isLoading={isSubmitting}
+            loadingText="Creating Account..."
+            disabled={isSocialLoading}
             className="w-full h-12 bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-semibold rounded-xl text-sm transition-all shadow-md shadow-blue-500/20 flex items-center justify-center gap-1.5 mt-2"
           >
-            {isSubmitting ? (
-              <span className="flex items-center gap-2">
-                <Loader2 className="w-4 h-4 animate-spin" /> Creating Account...
-              </span>
-            ) : (
-              <>
-                Create Account <ArrowRight className="w-4 h-4" />
-              </>
-            )}
+            Create Account <ArrowRight className="w-4 h-4" />
           </Button>
         </form>
 
@@ -300,7 +311,7 @@ export default function SignUpPage() {
             className="w-full h-11 px-4 border border-slate-200 hover:bg-slate-50/80 active:scale-[0.99] disabled:opacity-60 rounded-xl flex items-center justify-center gap-2.5 text-xs font-semibold text-slate-700 transition-colors"
           >
             {isSocialLoading ? (
-              <Loader2 className="w-4 h-4 animate-spin text-slate-500" />
+              <Spinner size="sm" tone="muted" label="Signing up with Google" />
             ) : (
               <svg className="w-4 h-4" viewBox="0 0 24 24">
                 <path
@@ -352,5 +363,13 @@ export default function SignUpPage() {
         </p>
       </div>
     </div>
+  );
+}
+
+export default function SignUpPage() {
+  return (
+    <React.Suspense fallback={<PageLoader label="Loading..." />}>
+      <SignUpForm />
+    </React.Suspense>
   );
 }

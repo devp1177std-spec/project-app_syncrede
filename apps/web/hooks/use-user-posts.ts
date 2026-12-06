@@ -3,7 +3,7 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { apiClient } from '@/lib/api-client';
 import { UserGridPostsResponse } from '@social/types';
-import { getMockUserPosts } from '@/lib/profile-mock-data';
+import { getMockUserPosts, hasMockProfile } from '@/lib/profile-mock-data';
 
 interface UseUserPostsOptions {
   username?: string;
@@ -34,9 +34,8 @@ export function useUserPosts({
           return res.data;
         }
       } catch (err) {
-        // Only fall back to architectural mock posts for demo user
-        if (username === 'oliviamartinez') {
-          console.warn('API getUserPosts call failed, using mock architectural posts:', err);
+        if (hasMockProfile(username)) {
+          console.warn('API getUserPosts call failed, using mock posts:', err);
           const cursorOffset = pageParam ? parseInt(atob(pageParam as string), 10) : 0;
           const sorted = getMockUserPosts(username, sort);
           const pagedItems = sorted.slice(cursorOffset, cursorOffset + 9);
@@ -52,7 +51,7 @@ export function useUserPosts({
         throw err;
       }
 
-      if (username === 'oliviamartinez') {
+      if (hasMockProfile(username)) {
         const cursorOffset = pageParam ? parseInt(atob(pageParam as string), 10) : 0;
         const sorted = getMockUserPosts(username, sort);
         const pagedItems = sorted.slice(cursorOffset, cursorOffset + 9);

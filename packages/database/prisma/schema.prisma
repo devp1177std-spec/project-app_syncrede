@@ -74,6 +74,7 @@ model User {
   verificationRequests  VerificationRequest[]
   stories               Story[]
   storyViews            StoryView[]
+  pollVotes             StoryPollVote[]
 
   @@map("users")
 }
@@ -208,21 +209,32 @@ model VerificationRequest {
 
 // Story Model (24-hour disappearing content)
 model Story {
-  id          String      @id @default(cuid())
-  userId      String
-  mediaUrl    String
-  mediaType   MediaType   @default(IMAGE)
-  duration    Int         @default(5000) // in milliseconds
-  caption     String?
-  location    String?
-  linkText    String?
-  linkUrl     String?
-  expiresAt   DateTime
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
+  id            String         @id @default(cuid())
+  userId        String
+  mediaUrl      String?        // Nullable to support text-only stories
+  mediaPath     String?        // Local disk relative path for physical file cleanup
+  mediaType     MediaType      @default(IMAGE)
+  mediaSize     Int?           // File size in bytes
+  mediaMimeType String?        // MIME type (e.g. image/jpeg, video/mp4)
+  duration      Int            @default(5000) // in milliseconds
+  caption       String?
+  location      String?
+  linkText      String?
+  linkUrl       String?
 
-  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  views       StoryView[]
+  // Rich visual, interactive & audio metadata (JSON format for agility & zero join overhead)
+  textOverlays  Json?          // Array of { id, text, color, bgColor, alignment, x, y, scale, rotation }
+  stickers      Json?          // Array of { id, type, prompt, x, y, scale }
+  audio         Json?          // Object { trackId, title, artist, audioUrl, volume, startOffset }
+  background    Json?          // Object { type: 'gradient'|'solid', value: string } for text stories
+
+  expiresAt     DateTime
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  views         StoryView[]
+  poll          StoryPoll?
 
   @@index([userId, expiresAt])
   @@index([expiresAt])
@@ -243,5 +255,40 @@ model StoryView {
   @@index([viewerId])
   @@index([storyId])
   @@map("story_views")
+}
+
+// Story Poll Model (Interactive voting)
+model StoryPoll {
+  id          String          @id @default(cuid())
+  storyId     String          @unique
+  question    String
+  optionA     String
+  optionB     String
+  votesACount Int             @default(0)
+  votesBCount Int             @default(0)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  story       Story           @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  votes       StoryPollVote[]
+
+  @@map("story_polls")
+}
+
+// Story Poll Vote Model (Unique voter receipt and choice)
+model StoryPollVote {
+  id        String    @id @default(cuid())
+  pollId    String
+  userId    String
+  option    String    // "A" | "B"
+  createdAt DateTime  @default(now())
+
+  poll      StoryPoll @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([pollId, userId]) // Enforces 1 vote per user per poll
+  @@index([pollId])
+  @@index([userId])
+  @@map("story_poll_votes")
 }
 

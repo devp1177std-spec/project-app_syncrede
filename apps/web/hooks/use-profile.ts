@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '@/lib/api-client';
 import { UserProfileResponse } from '@social/types';
-import { getMockProfile } from '@/lib/profile-mock-data';
+import { getMockProfile, hasMockProfile } from '@/lib/profile-mock-data';
 
 interface UseProfileOptions {
   username?: string;
@@ -33,13 +33,13 @@ export function useProfile({ username, isOwnProfile = false }: UseProfileOptions
             return res.data;
           }
         } catch (err) {
-          if (username === 'oliviamartinez') {
+          if (hasMockProfile(username)) {
             return getMockProfile(username, false);
           }
           throw err;
         }
 
-        if (username === 'oliviamartinez') {
+        if (hasMockProfile(username)) {
           return getMockProfile(username, false);
         }
 

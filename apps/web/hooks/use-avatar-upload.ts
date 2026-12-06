@@ -28,25 +28,16 @@ export function useAvatarUpload() {
 
     try {
       const filename = `avatar-${Date.now()}.jpg`;
-      const presignedRes = await apiClient.storage.getPresignedUrl(
+      const uploadResult = await apiClient.storage.uploadFile(
+        croppedBlob,
         filename,
         'image/jpeg',
       );
 
-      if (presignedRes.success && presignedRes.data) {
-        const { uploadUrl, publicUrl } = presignedRes.data;
-        const uploaded = await apiClient.storage.uploadToPresignedUrl(
-          uploadUrl,
-          croppedBlob,
-          'image/jpeg',
-        );
-
-        if (uploaded) {
-          setAvatarUrl(publicUrl);
-        } else {
-          // Keep local previewUrl as fallback so user is not blocked
-          console.warn('Presigned upload failed, using local preview');
-        }
+      if (uploadResult.success && uploadResult.publicUrl) {
+        setAvatarUrl(uploadResult.publicUrl);
+      } else {
+        console.warn('Avatar upload failed, using local preview');
       }
     } catch (e: any) {
       console.warn('Avatar upload network error, using local preview:', e);

@@ -8,6 +8,11 @@ export interface StoryItem {
   location?: string;
   linkText?: string;
   linkUrl?: string;
+  textOverlays?: any[];
+  stickers?: any[];
+  audio?: any;
+  background?: any;
+  poll?: any;
 }
 
 export interface UserStoryGroup {

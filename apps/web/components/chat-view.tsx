@@ -23,6 +23,7 @@ import {
   Maximize2,
 } from 'lucide-react';
 import { MobileShell } from '@/components/mobile-shell';
+import { useNavigation } from '@/providers/navigation-provider';
 
 interface ChatMessage {
   id: string;
@@ -535,6 +536,7 @@ const REPLIES_BY_CONTACT: Record<string, string> = {
 
 export function ChatView({ chatId = 'mohan-vit' }: { chatId?: string }) {
   const router = useRouter();
+  const { startNavigation } = useNavigation();
   const contactKey = (chatId || 'mohan-vit').toLowerCase();
   const contact: ChatContact =
     CONTACTS[contactKey] ||
@@ -625,7 +627,10 @@ export function ChatView({ chatId = 'mohan-vit' }: { chatId?: string }) {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => router.push('/social')}
+              onClick={() => {
+                startNavigation('/social');
+                router.push('/social');
+              }}
               className="p-1 -ml-1 text-slate-700 hover:text-slate-900 active:scale-95 rounded-full transition"
               aria-label="Back to Social"
             >

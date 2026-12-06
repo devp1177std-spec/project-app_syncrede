@@ -10,6 +10,7 @@ import {
   UserStoryGroupDto,
   StoryDto,
   CreateStoryDto,
+  StoryPollDto,
   StoryViewUserDto,
 } from '@social/types';
 import { OnboardingProfileInput } from '@social/validation';
@@ -227,10 +228,148 @@ export const apiClient = {
           body: fileBlob,
         });
         return res.ok;
-      } catch (e) {
-        console.error('Upload to presigned URL failed:', e);
+      } catch (e: any) {
+        console.warn('[Storage] Presigned URL upload unreachable, attempting direct fallback:', e?.message || e);
         return false;
       }
+    },
+
+    async uploadDirect(
+      fileBlob: Blob,
+      filename: string,
+    ): Promise<ApiResponse<{ publicUrl: string; fileKey: string }>> {
+      const formData = new FormData();
+      formData.append('file', fileBlob, filename);
+
+      const cleanBase = API_BASE_URL.replace(/\/$/, '');
+      const url = `${cleanBase}/api/storage/upload`;
+
+      try {
+        let token: string | null = null;
+        if (typeof window !== 'undefined' && auth.currentUser) {
+          try {
+            token = await auth.currentUser.getIdToken(false);
+          } catch {
+            token = null;
+          }
+        }
+
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: {
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: formData,
+          credentials: 'include',
+        });
+
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          return {
+            success: false,
+            error: {
+              code: 'UPLOAD_FAILED',
+              message: errData?.error?.message || 'Direct upload failed',
+            },
+          };
+        }
+
+        const json = await res.json();
+        return json;
+      } catch (err: any) {
+        return {
+          success: false,
+          error: {
+            code: 'NETWORK_ERROR',
+            message: err?.message || 'Direct upload network failure',
+          },
+        };
+      }
+    },
+
+    async uploadFile(
+      fileBlob: Blob,
+      filename: string,
+      contentType: string,
+      onProgress?: (percentage: number) => void,
+    ): Promise<{
+      success: boolean;
+      publicUrl?: string;
+      fileKey?: string;
+      filePath?: string;
+      size?: number;
+      mimetype?: string;
+      error?: string;
+    }> {
+      const formData = new FormData();
+      formData.append('file', fileBlob, filename);
+
+      const cleanBase = API_BASE_URL.replace(/\/$/, '');
+      const url = `${cleanBase}/api/storage/upload`;
+
+      return new Promise((resolve) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', url, true);
+        xhr.withCredentials = true;
+
+        if (xhr.upload && onProgress) {
+          xhr.upload.onprogress = (event) => {
+            if (event.lengthComputable) {
+              const percent = Math.round((event.loaded / event.total) * 100);
+              onProgress(percent);
+            }
+          };
+        }
+
+        xhr.onload = () => {
+          try {
+            const json = JSON.parse(xhr.responseText);
+            if (xhr.status >= 200 && xhr.status < 300 && json.success && json.data) {
+              resolve({
+                success: true,
+                publicUrl: json.data.publicUrl,
+                fileKey: json.data.fileKey,
+                filePath: json.data.filePath,
+                size: json.data.size,
+                mimetype: json.data.mimetype,
+              });
+            } else {
+              resolve({
+                success: false,
+                error: json?.error?.message || 'Upload failed',
+              });
+            }
+          } catch {
+            resolve({
+              success: false,
+              error: 'Invalid response from storage service',
+            });
+          }
+        };
+
+        xhr.onerror = () => {
+          resolve({
+            success: false,
+            error: 'Network connection failure during upload',
+          });
+        };
+
+        if (typeof window !== 'undefined' && auth.currentUser) {
+          auth.currentUser
+            .getIdToken(false)
+            .then((token) => {
+              if (token) {
+                xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+              }
+              xhr.send(formData);
+            })
+            .catch(() => {
+              xhr.send(formData);
+            });
+        } else {
+          xhr.send(formData);
+        }
+      });
     },
   },
 
@@ -253,6 +392,13 @@ export const apiClient = {
       return fetchApi<StoryDto>('api/stories', {
         method: 'POST',
         body: JSON.stringify(dto),
+      });
+    },
+
+    async votePoll(storyId: string, option: 'A' | 'B'): Promise<ApiResponse<StoryPollDto>> {
+      return fetchApi<StoryPollDto>(`api/stories/${encodeURIComponent(storyId)}/poll/vote`, {
+        method: 'POST',
+        body: JSON.stringify({ option }),
       });
     },
 

@@ -16,8 +16,10 @@ import { ProfileSkeleton } from './profile-skeleton';
 import { ProfileMoreSheet } from './profile-more-sheet';
 import { ProfileModeToggle } from './profile-mode-toggle';
 import { EditProfileModal } from './edit-profile-modal';
+import { Button } from '@/components/ui/button';
 
 import { useAuth } from '@/providers/auth-provider';
+import { useNavigation } from '@/providers/navigation-provider';
 
 interface ProfileScreenProps {
   initialUsername?: string;
@@ -31,6 +33,7 @@ export function ProfileScreen({
   showModeToggle = false,
 }: ProfileScreenProps) {
   const router = useRouter();
+  const { startNavigation } = useNavigation();
   const queryClient = useQueryClient();
   const { user, logout, isLoading: isAuthLoading } = useAuth();
   const [isOwnProfile, setIsOwnProfile] = useState(initialOwnProfile);
@@ -43,6 +46,7 @@ export function ProfileScreen({
   const {
     data: profile,
     isLoading: isProfileLoading,
+    isFetching: isProfileFetching,
     isError: isProfileError,
     refetch: refetchProfile,
   } = useProfile({
@@ -81,13 +85,15 @@ export function ProfileScreen({
         <p className="text-sm font-semibold text-slate-800">
           User profile not available
         </p>
-        <button
+        <Button
           type="button"
           onClick={() => refetchProfile()}
+          isLoading={isProfileFetching}
+          loadingText="Retrying..."
           className="mt-3 px-4 py-2 rounded-full bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 transition"
         >
           Try Again
-        </button>
+        </Button>
       </div>
     );
   }
@@ -108,7 +114,9 @@ export function ProfileScreen({
   };
 
   const handleMessage = () => {
-    router.push(`/chat/${profile.id}`);
+    const target = `/chat/${profile.id}`;
+    startNavigation(target);
+    router.push(target);
   };
 
   const handleProfileUpdated = () => {

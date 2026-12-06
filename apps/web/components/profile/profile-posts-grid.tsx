@@ -3,6 +3,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Layers, Video, ImageOff, RefreshCw } from 'lucide-react';
 import { UserGridPostItem } from '@social/types';
+import { ComponentLoader } from '@/components/ui/loader';
 
 interface ProfilePostsGridProps {
   items: UserGridPostItem[];
@@ -157,12 +158,9 @@ export function ProfilePostsGrid({
       </div>
 
       {/* Sentinel Element for Infinite Scroll */}
-      <div ref={observerRef} className="w-full h-4 mt-2 flex justify-center items-center">
+      <div ref={observerRef} className="w-full min-h-[24px] mt-2 flex justify-center items-center">
         {isFetchingNextPage && (
-          <div className="flex items-center gap-1.5 text-xs text-slate-400 py-3">
-            <span className="w-2 h-2 rounded-full bg-blue-600 animate-ping" />
-            <span>Loading more posts...</span>
-          </div>
+          <ComponentLoader size="xs" tone="primary" label="Loading more posts..." />
         )}
       </div>
     </div>

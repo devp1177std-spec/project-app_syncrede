@@ -19,6 +19,8 @@ export interface Post {
   author: PostAuthor;
   mediaUrl: string;
   mediaAlt: string;
+  mediaWidth?: number;
+  mediaHeight?: number;
   caption: string;
   tags?: string[];
   likeCount: number;

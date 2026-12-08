@@ -1,11 +1,22 @@
-import { StorageService } from './storage.service';
+import { Global, Module } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import {
+  StorageService,
+  detectImageMimeFromBuffer,
+  detectVideoMimeFromBuffer,
+} from './storage.service';
+import { StorageController } from './storage.controller';
+import { StorageModule } from './storage.module';
 import { LocalStorageProvider } from './providers/local-storage.provider';
 import { ConfigService } from '@nestjs/config';
 import { S3Client } from '@aws-sdk/client-s3';
+import { AuthGuard } from '../common/guards/auth.guard';
+import { PrismaService } from '../prisma/prisma.service';
 
 describe('StorageService', () => {
   let service: StorageService;
   let localProvider: LocalStorageProvider;
+  let controller: StorageController;
 
   const mockConfigService = {
     get: jest.fn((key: string, fallback?: any) => {
@@ -26,6 +37,7 @@ describe('StorageService', () => {
   beforeEach(() => {
     localProvider = new LocalStorageProvider(mockConfigService as any as ConfigService);
     service = new StorageService(mockConfigService as any as ConfigService, localProvider);
+    controller = new StorageController(service);
   });
 
   it('should be defined', () => {
@@ -43,5 +55,106 @@ describe('StorageService', () => {
   it('should generate a unique file key with prefix and sanitised name', () => {
     const key = service.generateFileKey('My Photo.jpg', 'avatars');
     expect(key).toMatch(/^avatars\/\d+-[a-f0-9]+-My_Photo\.jpg$/);
+  });
+
+  it('requires AuthGuard on storage upload and presigned URL endpoints', () => {
+    const uploadGuards = Reflect.getMetadata('__guards__', StorageController.prototype.uploadDirect);
+    const presignGuards = Reflect.getMetadata(
+      '__guards__',
+      StorageController.prototype.generatePresignedUploadUrl,
+    );
+    expect(uploadGuards).toContain(AuthGuard);
+    expect(presignGuards).toContain(AuthGuard);
+  });
+
+  it('stores uploaded story photos and videos under the authenticated user ID', async () => {
+    const jpegHeader = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(24)]);
+    const res = await controller.uploadDirect(
+      { id: 'user_abc' },
+      { originalname: 'photo.jpg', mimetype: 'image/jpeg', buffer: jpegHeader },
+      'story',
+    );
+    expect(res.success).toBe(true);
+    expect(res.data?.fileKey).toMatch(/^users\/user_abc\/stories\/images\//);
+    if (res.data?.fileKey) {
+      await service.deleteFile(res.data.fileKey);
+    }
+  });
+
+  it('rejects unsupported file types and spoofed file content on upload', async () => {
+    const svgRes = await controller.uploadDirect(
+      { id: 'user_abc' },
+      {
+        originalname: 'xss.svg',
+        mimetype: 'image/svg+xml',
+        buffer: Buffer.from('<svg></svg>'),
+      },
+    );
+    expect(svgRes.success).toBe(false);
+    expect(svgRes.error?.code).toBe('UNSUPPORTED_MIME_TYPE');
+
+    const spoofedJpg = await controller.uploadDirect(
+      { id: 'user_abc' },
+      {
+        originalname: 'fake.jpg',
+        mimetype: 'image/jpeg',
+        buffer: Buffer.from('not a real jpeg file'),
+      },
+    );
+    expect(spoofedJpg.success).toBe(false);
+    expect(spoofedJpg.error?.code).toBe('INVALID_IMAGE_CONTENT');
+  });
+
+  it('detects valid JPEG/PNG/WebP/GIF images and MP4/WebM videos from magic bytes', () => {
+    expect(detectImageMimeFromBuffer(Buffer.from('GIF89a000000', 'ascii'), true)).toBe('image/gif');
+    expect(detectVideoMimeFromBuffer(Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32]))).toBe('video/mp4');
+    expect(detectVideoMimeFromBuffer(Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]))).toBe('video/webm');
+  });
+
+  it('verifies story media ownership and rejects cross-user or oversized files', async () => {
+    const crossUser = await service.verifyOwnedStoryMediaFile({
+      mediaUrl: 'http://localhost:4000/api/storage/files/users/other_user/stories/images/a.jpg',
+      mediaType: 'IMAGE',
+      userId: 'user_abc',
+    });
+    expect(crossUser.valid).toBe(false);
+
+    const tooLargePhoto = await service.verifyOwnedStoryMediaFile({
+      mediaUrl: 'http://localhost:4000/api/storage/files/users/user_abc/stories/images/a.jpg',
+      mediaType: 'IMAGE',
+      mediaSize: 15 * 1024 * 1024,
+      userId: 'user_abc',
+    });
+    expect(tooLargePhoto.valid).toBe(false);
+
+    const validVideo = await service.verifyOwnedStoryMediaFile({
+      mediaUrl: 'http://localhost:4000/api/storage/files/users/user_abc/stories/videos/clip.mp4',
+      mediaPath: 'users/user_abc/stories/videos/clip.mp4',
+      mediaType: 'VIDEO',
+      mediaMimeType: 'video/mp4',
+      mediaSize: 20 * 1024 * 1024,
+      userId: 'user_abc',
+    });
+    expect(validVideo.valid).toBe(true);
+  });
+
+  it('compiles StorageModule with AuthGuard dependencies resolved via AuthModule', async () => {
+    @Global()
+    @Module({
+      providers: [
+        { provide: ConfigService, useValue: mockConfigService },
+        { provide: PrismaService, useValue: {} },
+      ],
+      exports: [ConfigService, PrismaService],
+    })
+    class MockGlobalModule {}
+
+    const moduleRef = await Test.createTestingModule({
+      imports: [MockGlobalModule, StorageModule],
+    }).compile();
+
+    expect(moduleRef.get(StorageController)).toBeInstanceOf(StorageController);
+    expect(moduleRef.get(AuthGuard)).toBeInstanceOf(AuthGuard);
+    await moduleRef.close();
   });
 });

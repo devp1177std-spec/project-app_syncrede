@@ -385,8 +385,22 @@ export function CreateCameraView() {
 
       // 1. Upload media to local storage if photo/video exists
       if (capturedMedia) {
-        const filename = `story-${Date.now()}.${capturedMedia.mediaType === 'video' ? 'mp4' : 'jpg'}`;
-        const contentType = capturedMedia.mediaType === 'video' ? 'video/mp4' : 'image/jpeg';
+        const rawMime = capturedMedia.blob.type?.split(';')[0]?.trim().toLowerCase() || '';
+        const isVideo = capturedMedia.mediaType === 'video';
+        const contentType = rawMime || (isVideo ? 'video/mp4' : 'image/jpeg');
+        const ext =
+          contentType === 'video/webm'
+            ? 'webm'
+            : contentType === 'video/quicktime'
+              ? 'mov'
+              : isVideo
+                ? 'mp4'
+                : contentType === 'image/png'
+                  ? 'png'
+                  : contentType === 'image/webp'
+                    ? 'webp'
+                    : 'jpg';
+        const filename = `story-${Date.now()}.${ext}`;
 
         const uploadResult = await apiClient.storage.uploadFile(
           capturedMedia.blob,
@@ -395,6 +409,7 @@ export function CreateCameraView() {
           (percent) => {
             setUploadProgress(percent);
           },
+          'story',
         );
 
         if (!uploadResult.success || !uploadResult.publicUrl) {

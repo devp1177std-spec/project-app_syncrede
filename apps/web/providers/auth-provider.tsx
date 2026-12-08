@@ -206,6 +206,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 name: live.displayName || currentProfile.name,
                 username: live.username || currentProfile.username,
                 avatarUrl: live.avatar || currentProfile.avatarUrl,
+                coverImage: live.cover !== undefined ? live.cover : currentProfile.coverImage,
+                avatarCrop: live.avatarCrop !== undefined ? live.avatarCrop : currentProfile.avatarCrop,
+                coverFocal: live.coverFocal !== undefined ? live.coverFocal : currentProfile.coverFocal,
+                accountType: live.accountType || currentProfile.accountType,
+                onboardingStep: live.onboardingStep ?? currentProfile.onboardingStep,
+                links: live.links ?? currentProfile.links,
+                businessDetails:
+                  live.businessDetails !== undefined
+                    ? live.businessDetails
+                    : currentProfile.businessDetails,
+                completeness: live.completeness ?? currentProfile.completeness,
                 bio: live.bio ?? currentProfile.bio,
                 location: live.location !== undefined ? live.location : currentProfile.location,
                 website: live.website !== undefined ? live.website : currentProfile.website,
@@ -588,6 +599,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const live = res.data;
         const status = live.onboardingStatus || computeOnboardingStatus(live);
         const merged: UserProfile = {
+          ...(user || {}),
           ...live,
           onboardingStatus: status,
         };
@@ -598,7 +610,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return { success: true };
       }
 
-      // Update local state when backend is offline
+      if (res.error && res.error.code !== 'NETWORK_ERROR') {
+        return { success: false, error: res.error.message || 'Failed to update profile' };
+      }
+
+      // Update local state only when backend is offline (NETWORK_ERROR)
       if (user) {
         let nextCompletedAt = user.onboardingCompletedAt;
         let nextSkipped = user.onboardingSkipped;
@@ -606,7 +622,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (data.skip) {
           nextSkipped = true;
           nextCompletedAt = null;
-        } else if (data.completeOnboarding !== false) {
+        } else if (data.completeOnboarding === true) {
+          nextCompletedAt = new Date().toISOString();
+          nextSkipped = false;
+        } else if (data.completeOnboarding === undefined && data.onboardingStep === undefined) {
           nextCompletedAt = new Date().toISOString();
           nextSkipped = false;
         }
@@ -621,9 +640,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           name: data.name || user.name,
           username: data.username || user.username,
           bio: data.bio ?? user.bio,
-          location: data.location ?? user.location,
-          website: data.website ?? user.website,
-          avatarUrl: data.avatarUrl ?? user.avatarUrl,
+          location: data.location !== undefined ? data.location : user.location,
+          website: data.website !== undefined ? data.website : user.website,
+          avatarUrl: data.avatarUrl !== undefined ? data.avatarUrl : user.avatarUrl,
+          coverImage: data.coverImage !== undefined ? data.coverImage : user.coverImage,
+          avatarCrop: data.avatarCrop !== undefined ? data.avatarCrop : user.avatarCrop,
+          coverFocal: data.coverFocal !== undefined ? data.coverFocal : user.coverFocal,
+          accountType: data.accountType ?? user.accountType,
+          onboardingStep:
+            data.onboardingStep !== undefined
+              ? Math.max(user.onboardingStep ?? 1, data.onboardingStep)
+              : user.onboardingStep,
           onboardingCompletedAt: nextCompletedAt,
           onboardingSkipped: Boolean(nextSkipped),
           onboardingStatus: nextStatus,

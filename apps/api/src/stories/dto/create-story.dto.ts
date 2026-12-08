@@ -151,3 +151,76 @@ export class CreateStoryDto {
   @IsOptional()
   poll?: PollCreateInputDto;
 }
+
+export class UpdateStoryDto {
+  @ApiPropertyOptional({ description: 'Updated direct accessible URL to uploaded story media' })
+  @IsOptional()
+  @IsString()
+  mediaUrl?: string | null;
+
+  @ApiPropertyOptional({ description: 'Updated relative local storage path scoped under user ID' })
+  @IsOptional()
+  @IsString()
+  mediaPath?: string | null;
+
+  @ApiPropertyOptional({ description: 'Updated file size in bytes' })
+  @IsOptional()
+  @IsInt()
+  mediaSize?: number | null;
+
+  @ApiPropertyOptional({ description: 'Updated MIME type of media' })
+  @IsOptional()
+  @IsString()
+  mediaMimeType?: string | null;
+
+  @ApiPropertyOptional({ enum: ['IMAGE', 'VIDEO'] })
+  @IsOptional()
+  @IsIn(['IMAGE', 'VIDEO'])
+  mediaType?: 'IMAGE' | 'VIDEO';
+
+  @ApiPropertyOptional({ minimum: 1000, maximum: 60000 })
+  @IsOptional()
+  @IsInt()
+  @Min(1000)
+  @Max(60000)
+  duration?: number;
+
+  @ApiPropertyOptional({ maxLength: 300 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  caption?: string | null;
+
+  @ApiPropertyOptional({ maxLength: 100 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  location?: string | null;
+
+  @ApiPropertyOptional({ maxLength: 50 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  linkText?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  linkUrl?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  textOverlays?: StoryTextOverlayDto[] | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  stickers?: StoryStickerDto[] | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  audio?: StoryAudioDto | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  background?: StoryBackgroundDto | null;
+}

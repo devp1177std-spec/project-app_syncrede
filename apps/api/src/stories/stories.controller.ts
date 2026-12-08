@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Post,
+  Patch,
   Delete,
   Param,
   Body,
@@ -20,7 +21,7 @@ import { StoriesService } from './stories.service';
 import { AuthGuard } from '../common/guards/auth.guard';
 import { OptionalAuthGuard } from '../common/guards/optional-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { CreateStoryDto } from './dto/create-story.dto';
+import { CreateStoryDto, UpdateStoryDto } from './dto/create-story.dto';
 import { VotePollDto } from './dto/vote-poll.dto';
 import {
   StoryItemResponseDto,
@@ -122,10 +123,28 @@ export class StoriesController {
     return this.storiesService.recordStoryView(storyId, user.id);
   }
 
+  @Patch(':id')
+  @UseGuards(AuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Modify an existing story (creator only)' })
+  @ApiParam({ name: 'id', description: 'Story ID' })
+  @ApiResponse({
+    status: 200,
+    description: 'Story updated successfully',
+    type: StoryItemResponseDto,
+  })
+  async updateStory(
+    @Param('id') storyId: string,
+    @CurrentUser() user: any,
+    @Body() dto: UpdateStoryDto,
+  ): Promise<StoryDto> {
+    return this.storiesService.updateStory(storyId, user.id, dto);
+  }
+
   @Delete(':id')
   @UseGuards(AuthGuard)
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Delete a story by ID' })
+  @ApiOperation({ summary: 'Delete a story by ID (creator only)' })
   @ApiParam({ name: 'id', description: 'Story ID' })
   @ApiResponse({
     status: 200,
@@ -135,8 +154,7 @@ export class StoriesController {
     @Param('id') storyId: string,
     @CurrentUser() user: any
   ): Promise<{ success: boolean; deletedStoryId: string }> {
-    const isAdmin = user.role === 'admin';
-    return this.storiesService.deleteStory(storyId, user.id, isAdmin);
+    return this.storiesService.deleteStory(storyId, user.id);
   }
 
   @Get(':id/views')

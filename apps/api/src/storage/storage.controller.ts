@@ -6,6 +6,7 @@ import {
   HttpCode,
   HttpStatus,
   Post,
+  Query,
   Req,
   Res,
   UploadedFile,
@@ -21,8 +22,16 @@ import { ApiResponse, PresignedUrlResponse, UploadedMediaResponse } from '@socia
 import * as fs from 'fs';
 import * as path from 'path';
 import { CreatePresignedUrlDto } from './dto/create-presigned-url.dto';
-import { StorageService } from './storage.service';
+import {
+  StorageService,
+  ALLOWED_STORY_IMAGE_MIMES,
+  ALLOWED_STORY_VIDEO_MIMES,
+  detectImageMimeFromBuffer,
+  detectVideoMimeFromBuffer,
+  normalizeMimeType,
+} from './storage.service';
 import { AuthGuard } from '../common/guards/auth.guard';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
 
 const ALLOWED_MIME_TYPES = new Set([
   'image/jpeg',
@@ -50,12 +59,18 @@ const EXTENSION_MIME_MAP: Record<string, string> = {
   '.wav': 'audio/wav',
 };
 
+const PROFILE_IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const MAX_PROFILE_IMAGE_SIZE = 10 * 1024 * 1024;
+const MAX_STORY_IMAGE_SIZE = 10 * 1024 * 1024;
+const MAX_STORY_VIDEO_SIZE = 50 * 1024 * 1024;
+
 @ApiTags('storage')
 @Controller('storage')
 export class StorageController {
   constructor(private readonly storageService: StorageService) {}
 
   @Post('presigned-url')
+  @UseGuards(AuthGuard)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Generate a presigned upload URL' })
   @SwaggerResponse({
@@ -64,11 +79,38 @@ export class StorageController {
   })
   @UsePipes(new ValidationPipe({ transform: true, whitelist: true }))
   async generatePresignedUploadUrl(
+    @CurrentUser() user: any,
     @Body() dto: CreatePresignedUrlDto,
   ): Promise<ApiResponse<PresignedUrlResponse>> {
+    const normalizedMime = normalizeMimeType(dto.contentType);
+    if (!ALLOWED_MIME_TYPES.has(normalizedMime)) {
+      return {
+        success: false,
+        error: {
+          code: 'UNSUPPORTED_MIME_TYPE',
+          message: `Unsupported content type: ${dto.contentType}`,
+        },
+      };
+    }
+
+    const maxAllowed = normalizedMime.startsWith('image/')
+      ? MAX_STORY_IMAGE_SIZE
+      : MAX_STORY_VIDEO_SIZE;
+    if (dto.fileSize && dto.fileSize > maxAllowed) {
+      return {
+        success: false,
+        error: {
+          code: 'FILE_TOO_LARGE',
+          message: `File exceeds maximum allowed size of ${Math.round(maxAllowed / (1024 * 1024))} MB`,
+        },
+      };
+    }
+
     const result = await this.storageService.createPresignedUploadUrl(
       dto.filename,
-      dto.contentType,
+      normalizedMime,
+      3600,
+      `users/${user.id}`,
     );
 
     return {
@@ -81,12 +123,15 @@ export class StorageController {
   }
 
   @Post('upload')
+  @UseGuards(AuthGuard)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Upload media directly to persistent local storage' })
   @ApiConsumes('multipart/form-data')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 50 * 1024 * 1024 } }))
   async uploadDirect(
+    @CurrentUser() user: any,
     @UploadedFile() file: any,
+    @Query('purpose') purpose?: string,
   ): Promise<ApiResponse<UploadedMediaResponse>> {
     if (!file || !file.buffer) {
       return {
@@ -98,18 +143,104 @@ export class StorageController {
       };
     }
 
-    const mime = file.mimetype || 'application/octet-stream';
-    if (!ALLOWED_MIME_TYPES.has(mime) && !mime.startsWith('image/') && !mime.startsWith('video/')) {
-      return {
-        success: false,
-        error: {
-          code: 'UNSUPPORTED_MIME_TYPE',
-          message: `File format ${mime} is not supported. Please upload an image (JPG, PNG, WebP) or video (MP4, WebM).`,
-        },
-      };
+    const mime = normalizeMimeType(file.mimetype);
+    const isProfilePurpose = purpose === 'avatar' || purpose === 'cover';
+
+    if (isProfilePurpose) {
+      if (!PROFILE_IMAGE_MIME_TYPES.has(mime)) {
+        return {
+          success: false,
+          error: {
+            code: 'UNSUPPORTED_MIME_TYPE',
+            message: 'Profile images must be JPEG, PNG, or WebP.',
+          },
+        };
+      }
+      if (file.buffer.length === 0 || file.buffer.length > MAX_PROFILE_IMAGE_SIZE) {
+        return {
+          success: false,
+          error: {
+            code: 'FILE_TOO_LARGE',
+            message: 'Profile images must be between 1 byte and 10 MB.',
+          },
+        };
+      }
+      if (!detectImageMimeFromBuffer(file.buffer)) {
+        return {
+          success: false,
+          error: {
+            code: 'INVALID_IMAGE_CONTENT',
+            message: 'Uploaded file is not a valid JPEG, PNG, or WebP image.',
+          },
+        };
+      }
+    } else {
+      const isAllowedImage = ALLOWED_STORY_IMAGE_MIMES.has(mime);
+      const isAllowedVideo = ALLOWED_STORY_VIDEO_MIMES.has(mime);
+      const isAllowedAudio = mime === 'audio/mpeg' || mime === 'audio/mp3' || mime === 'audio/wav';
+
+      if (!isAllowedImage && !isAllowedVideo && !isAllowedAudio) {
+        return {
+          success: false,
+          error: {
+            code: 'UNSUPPORTED_MIME_TYPE',
+            message:
+              'Unsupported file type. Upload a photo (JPEG, PNG, WebP, GIF) or video (MP4, WebM, MOV).',
+          },
+        };
+      }
+
+      if (isAllowedImage) {
+        if (file.buffer.length === 0 || file.buffer.length > MAX_STORY_IMAGE_SIZE) {
+          return {
+            success: false,
+            error: {
+              code: 'FILE_TOO_LARGE',
+              message: 'Story photos must be 10 MB or smaller.',
+            },
+          };
+        }
+        if (!detectImageMimeFromBuffer(file.buffer, true)) {
+          return {
+            success: false,
+            error: {
+              code: 'INVALID_IMAGE_CONTENT',
+              message: 'Uploaded file content is not a valid JPEG, PNG, WebP, or GIF image.',
+            },
+          };
+        }
+      }
+
+      if (isAllowedVideo) {
+        if (file.buffer.length === 0 || file.buffer.length > MAX_STORY_VIDEO_SIZE) {
+          return {
+            success: false,
+            error: {
+              code: 'FILE_TOO_LARGE',
+              message: 'Story videos must be 50 MB or smaller.',
+            },
+          };
+        }
+        if (!detectVideoMimeFromBuffer(file.buffer)) {
+          return {
+            success: false,
+            error: {
+              code: 'INVALID_VIDEO_CONTENT',
+              message: 'Uploaded file content is not a valid MP4, WebM, or MOV video.',
+            },
+          };
+        }
+      }
     }
 
-    const subfolder = mime.startsWith('video/') ? 'stories/videos' : 'stories/images';
+    const subfolder =
+      purpose === 'avatar'
+        ? `users/${user.id}/avatars`
+        : purpose === 'cover'
+          ? `users/${user.id}/covers`
+          : ALLOWED_STORY_VIDEO_MIMES.has(mime)
+            ? `users/${user.id}/stories/videos`
+            : `users/${user.id}/stories/images`;
 
     const result = await this.storageService.uploadBuffer(
       file.originalname || 'upload.jpg',
@@ -201,11 +332,14 @@ export class StorageController {
   @Delete('files/*')
   @UseGuards(AuthGuard)
   @ApiOperation({ summary: 'Delete uploaded media file from local storage' })
-  async deleteFile(@Req() req: any, @Res() res: any) {
+  async deleteFile(@CurrentUser() user: any, @Req() req: any, @Res() res: any) {
     const urlParts = req.url.split('/api/storage/files/');
     const fileKey = urlParts[1] ? decodeURIComponent(urlParts[1].split('?')[0]) : '';
     if (!fileKey) {
       return res.status(HttpStatus.BAD_REQUEST).json({ success: false, message: 'Missing fileKey' });
+    }
+    if (fileKey.startsWith('users/') && !fileKey.startsWith(`users/${user.id}/`)) {
+      return res.status(HttpStatus.FORBIDDEN).json({ success: false, message: 'Forbidden' });
     }
 
     const deleted = await this.storageService.deleteFile(fileKey);

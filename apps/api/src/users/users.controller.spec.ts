@@ -12,6 +12,11 @@ describe('UsersController', () => {
   const mockUsersService = {
     updateProfile: jest.fn(),
     checkUsername: jest.fn(),
+    getOnboardingState: jest.fn(),
+    completeOnboarding: jest.fn(),
+    skipOnboarding: jest.fn(),
+    replaceLinks: jest.fn(),
+    upsertBusinessDetails: jest.fn(),
     getProfileByUsername: jest.fn(),
     getUserPosts: jest.fn(),
     getFollowing: jest.fn(),
@@ -344,13 +349,90 @@ describe('UsersController', () => {
         controller.updateProfile({ id: '1' }, { username: 'a' }),
       ).rejects.toThrow(BadRequestException);
     });
+
+    it('should reject non-whitelisted properties in updateProfile', async () => {
+      await expect(
+        controller.updateProfile({ id: '1' }, { username: 'valid_user', unknownExtra: true }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('should reject bio exceeding 150 graphemes even when UTF-16 code units differ', async () => {
+      const tooManyEmojis = '🏛️'.repeat(151);
+      await expect(
+        controller.updateProfile({ id: '1' }, { bio: tooManyEmojis }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('should accept bio with exactly 150 ZWJ emoji graphemes', async () => {
+      const exact150 = '👨‍👩‍👧‍👦'.repeat(150);
+      mockUsersService.updateProfile.mockResolvedValue({
+        id: '1',
+        name: 'Test',
+        email: 'test@example.com',
+        username: 'test_user',
+        bio: exact150,
+        isVerified: false,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+
+      const res = await controller.updateProfile({ id: '1' }, { bio: exact150 });
+      expect(res.bio).toBe(exact150);
+    });
+
+    it('should reject invalid links (http, javascript:, >5 links) in replaceLinks', async () => {
+      await expect(
+        controller.replaceLinks({ id: '1' }, { links: [{ url: 'javascript:alert(1)' }] }),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        controller.replaceLinks({ id: '1' }, { links: [{ url: 'http://insecure.com' }] }),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        controller.replaceLinks(
+          { id: '1' },
+          {
+            links: Array.from({ length: 6 }, (_, i) => ({
+              url: `https://site${i}.example.com`,
+            })),
+          },
+        ),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('should reject non-E.164 phone in upsertBusinessDetails', async () => {
+      await expect(
+        controller.upsertBusinessDetails({ id: '1' }, { phone: '415-555-1234' }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('should get onboarding state and complete onboarding', async () => {
+      mockUsersService.getOnboardingState.mockResolvedValue({
+        step: 2,
+        status: 'NOT_COMPLETED',
+        values: {},
+        completeness: { percentage: 25, missing: [], breakdown: {} },
+      });
+      const state = await controller.getOnboardingState({ id: '1' });
+      expect(state.step).toBe(2);
+
+      mockUsersService.completeOnboarding.mockResolvedValue({
+        id: '1',
+        username: 'olivia',
+        onboardingStatus: 'COMPLETED',
+      });
+      const completed = await controller.completeOnboarding({ id: '1' });
+      expect(completed.onboardingStatus).toBe('COMPLETED');
+    });
   });
 
   describe('checkUsername', () => {
-    it('should call checkUsername on service', async () => {
+    it('should call checkUsername on service with viewer id', async () => {
       mockUsersService.checkUsername.mockResolvedValue({ available: true });
-      const result = await controller.checkUsername('valid_name');
+      const result = await controller.checkUsername('valid_name', { id: 'viewer_1' });
       expect(result).toEqual({ available: true });
+      expect(mockUsersService.checkUsername).toHaveBeenCalledWith('valid_name', 'viewer_1');
     });
 
     it('should throw BadRequestException if u parameter is missing', async () => {

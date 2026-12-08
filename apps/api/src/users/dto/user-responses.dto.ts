@@ -74,6 +74,34 @@ export class UserProfileResponseDto {
 
   @ApiPropertyOptional({ enum: ['COMPLETED', 'SKIPPED', 'NOT_COMPLETED'], example: 'COMPLETED' })
   onboardingStatus?: 'COMPLETED' | 'SKIPPED' | 'NOT_COMPLETED';
+
+  @ApiPropertyOptional({ enum: ['PERSONAL', 'CREATOR', 'BUSINESS'], example: 'PERSONAL' })
+  accountType?: 'PERSONAL' | 'CREATOR' | 'BUSINESS';
+
+  @ApiPropertyOptional({ example: 4 })
+  onboardingStep?: number;
+
+  @ApiPropertyOptional({ example: { zoom: 1.15, x: 0.5, y: 0.5 }, nullable: true })
+  avatarCrop?: { zoom: number; x: number; y: number } | null;
+
+  @ApiPropertyOptional({ example: { x: 0.5, y: 0.5 }, nullable: true })
+  coverFocal?: { x: number; y: number } | null;
+
+  @ApiPropertyOptional({ type: () => Array })
+  links?: Array<{ id?: string; url: string; title?: string | null; position: number }>;
+
+  @ApiPropertyOptional({ nullable: true })
+  businessDetails?: Record<string, unknown> | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  directionsUrl?: string | null;
+
+  @ApiPropertyOptional()
+  completeness?: {
+    percentage: number;
+    missing: string[];
+    breakdown: Record<string, boolean>;
+  };
 }
 
 export class UserGridPostItemDto {

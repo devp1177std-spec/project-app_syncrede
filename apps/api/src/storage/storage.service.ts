@@ -9,8 +9,89 @@ import {
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { PresignedUrlResponse, UploadedMediaResponse } from '@social/types';
+import * as fs from 'fs';
 import * as path from 'path';
 import { LocalStorageProvider } from './providers/local-storage.provider';
+
+const MAX_PROFILE_IMAGE_BYTES = 10 * 1024 * 1024;
+const MAX_STORY_IMAGE_BYTES = 10 * 1024 * 1024;
+const MAX_STORY_VIDEO_BYTES = 50 * 1024 * 1024;
+const ALLOWED_PROFILE_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+const ALLOWED_STORY_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif']);
+const ALLOWED_STORY_VIDEO_EXTS = new Set(['.mp4', '.webm', '.mov']);
+
+export const ALLOWED_STORY_IMAGE_MIMES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+]);
+
+export const ALLOWED_STORY_VIDEO_MIMES = new Set([
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+]);
+
+export function normalizeMimeType(mime?: string | null): string {
+  if (!mime) return '';
+  return mime.split(';')[0]?.trim().toLowerCase() || '';
+}
+
+export function detectImageMimeFromBuffer(
+  buffer: Buffer,
+  allowGif = false,
+): 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif' | null {
+  if (buffer.length < 12) return null;
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  if (
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47 &&
+    buffer[4] === 0x0d &&
+    buffer[5] === 0x0a &&
+    buffer[6] === 0x1a &&
+    buffer[7] === 0x0a
+  ) {
+    return 'image/png';
+  }
+  if (
+    buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return 'image/webp';
+  }
+  if (allowGif) {
+    const header6 = buffer.subarray(0, 6).toString('ascii');
+    if (header6 === 'GIF87a' || header6 === 'GIF89a') {
+      return 'image/gif';
+    }
+  }
+  return null;
+}
+
+export function detectVideoMimeFromBuffer(
+  buffer: Buffer,
+): 'video/mp4' | 'video/webm' | null {
+  if (buffer.length < 12) return null;
+  // WebM / Matroska EBML header: 1A 45 DF A3
+  if (
+    buffer[0] === 0x1a &&
+    buffer[1] === 0x45 &&
+    buffer[2] === 0xdf &&
+    buffer[3] === 0xa3
+  ) {
+    return 'video/webm';
+  }
+  // ISO BMFF (MP4 / QuickTime MOV): 'ftyp' at bytes 4..7
+  if (buffer.subarray(4, 8).toString('ascii') === 'ftyp') {
+    return 'video/mp4';
+  }
+  return null;
+}
 
 @Injectable()
 export class StorageService {
@@ -81,8 +162,9 @@ export class StorageService {
     filename: string,
     contentType: string,
     expiresIn = 3600,
+    prefix = 'uploads',
   ): Promise<PresignedUrlResponse> {
-    const fileKey = this.generateFileKey(filename);
+    const fileKey = this.generateFileKey(filename, prefix);
 
     const command = new PutObjectCommand({
       Bucket: this.bucketName,
@@ -171,5 +253,232 @@ export class StorageService {
 
   getLocalFilePath(fileKey: string): string | null {
     return this.localProvider.getFilePath(fileKey);
+  }
+
+  extractOwnedStorageKey(url: string, userId: string): string | null {
+    if (!url || !userId) return null;
+    const trimmed = url.trim();
+    const apiBase = (this.configService.get<string>('API_URL') || 'http://localhost:4000').replace(/\/$/, '');
+    const candidatePrefixes = [
+      `${apiBase}/api/storage/files/`,
+      '/api/storage/files/',
+    ];
+    if (this.publicBaseUrl) {
+      candidatePrefixes.push(`${this.publicBaseUrl.replace(/\/$/, '')}/`);
+    }
+
+    let fileKey: string | null = null;
+    for (const prefix of candidatePrefixes) {
+      if (trimmed.startsWith(prefix)) {
+        fileKey = decodeURIComponent(trimmed.slice(prefix.length).split('?')[0]);
+        break;
+      }
+    }
+
+    if (!fileKey) {
+      try {
+        const parsed = new URL(trimmed);
+        const marker = '/api/storage/files/';
+        if (parsed.pathname.startsWith(marker)) {
+          const allowedHosts = new Set(['localhost', '127.0.0.1']);
+          try {
+            allowedHosts.add(new URL(apiBase).hostname);
+          } catch {}
+          if (allowedHosts.has(parsed.hostname)) {
+            fileKey = decodeURIComponent(parsed.pathname.slice(marker.length));
+          }
+        }
+      } catch {
+        // Ignore invalid URL
+      }
+    }
+
+    if (!fileKey) return null;
+    const normalized = fileKey.replace(/\\/g, '/').replace(/^\/+/, '');
+    if (normalized.includes('..')) return null;
+    if (!normalized.startsWith(`users/${userId}/`)) {
+      return null;
+    }
+    return normalized;
+  }
+
+  async verifyOwnedImageFile(
+    url: string,
+    userId: string,
+  ): Promise<{ valid: boolean; fileKey: string | null; reason?: string }> {
+    const fileKey = this.extractOwnedStorageKey(url, userId);
+    if (!fileKey) {
+      return {
+        valid: false,
+        fileKey: null,
+        reason: 'Image URL must belong to a file you uploaded to our storage',
+      };
+    }
+
+    const ext = path.extname(fileKey).toLowerCase();
+    if (!ALLOWED_PROFILE_IMAGE_EXTS.has(ext)) {
+      return {
+        valid: false,
+        fileKey,
+        reason: 'Only JPEG, PNG, and WebP images are allowed',
+      };
+    }
+
+    const localPath = this.getLocalFilePath(fileKey);
+    if (localPath && fs.existsSync(localPath)) {
+      const stat = fs.statSync(localPath);
+      if (stat.size <= 0 || stat.size > MAX_PROFILE_IMAGE_BYTES) {
+        return {
+          valid: false,
+          fileKey,
+          reason: 'Image size must be between 1 byte and 10 MB',
+        };
+      }
+      const header = Buffer.alloc(12);
+      const fd = fs.openSync(localPath, 'r');
+      try {
+        fs.readSync(fd, header, 0, 12, 0);
+      } finally {
+        fs.closeSync(fd);
+      }
+      if (!detectImageMimeFromBuffer(header)) {
+        return {
+          valid: false,
+          fileKey,
+          reason: 'Uploaded file content is not a valid JPEG, PNG, or WebP image',
+        };
+      }
+    }
+
+    return { valid: true, fileKey };
+  }
+
+  async deleteOwnedFileByUrl(url: string, userId: string): Promise<boolean> {
+    const fileKey = this.extractOwnedStorageKey(url, userId);
+    if (!fileKey) return false;
+    await this.deleteObject(fileKey);
+    return true;
+  }
+
+  async verifyOwnedStoryMediaFile(params: {
+    mediaUrl?: string | null;
+    mediaPath?: string | null;
+    mediaType?: 'IMAGE' | 'VIDEO';
+    mediaMimeType?: string | null;
+    mediaSize?: number | null;
+    userId: string;
+  }): Promise<{ valid: boolean; fileKey: string | null; reason?: string }> {
+    const { mediaUrl, mediaPath, mediaType = 'IMAGE', mediaMimeType, mediaSize, userId } = params;
+
+    let fileKey: string | null = null;
+    if (mediaUrl) {
+      fileKey = this.extractOwnedStorageKey(mediaUrl, userId);
+      if (!fileKey) {
+        return {
+          valid: false,
+          fileKey: null,
+          reason: 'Story media URL must belong to a file uploaded by the authenticated user',
+        };
+      }
+    }
+
+    if (mediaPath) {
+      const normalizedPath = mediaPath.replace(/\\/g, '/').replace(/^\/+/, '');
+      if (normalizedPath.includes('..') || !normalizedPath.startsWith(`users/${userId}/`)) {
+        return {
+          valid: false,
+          fileKey: null,
+          reason: 'Story mediaPath must be scoped under the authenticated user ID',
+        };
+      }
+      if (fileKey && fileKey !== normalizedPath) {
+        return {
+          valid: false,
+          fileKey: null,
+          reason: 'Story mediaUrl and mediaPath do not match',
+        };
+      }
+      fileKey = fileKey || normalizedPath;
+    }
+
+    if (!fileKey) {
+      return { valid: true, fileKey: null };
+    }
+
+    const normalizedMime = normalizeMimeType(mediaMimeType);
+    const isVideo = mediaType === 'VIDEO';
+    const maxBytes = isVideo ? MAX_STORY_VIDEO_BYTES : MAX_STORY_IMAGE_BYTES;
+
+    if (typeof mediaSize === 'number' && (mediaSize <= 0 || mediaSize > maxBytes)) {
+      return {
+        valid: false,
+        fileKey,
+        reason: isVideo
+          ? 'Story video size must be between 1 byte and 50 MB'
+          : 'Story photo size must be between 1 byte and 10 MB',
+      };
+    }
+
+    if (normalizedMime) {
+      const allowedMimes = isVideo ? ALLOWED_STORY_VIDEO_MIMES : ALLOWED_STORY_IMAGE_MIMES;
+      if (!allowedMimes.has(normalizedMime)) {
+        return {
+          valid: false,
+          fileKey,
+          reason: isVideo
+            ? 'Story videos must be MP4, WebM, or QuickTime MOV'
+            : 'Story photos must be JPEG, PNG, WebP, or GIF',
+        };
+      }
+    }
+
+    const ext = path.extname(fileKey).toLowerCase();
+    const allowedExts = isVideo ? ALLOWED_STORY_VIDEO_EXTS : ALLOWED_STORY_IMAGE_EXTS;
+    if (!allowedExts.has(ext)) {
+      return {
+        valid: false,
+        fileKey,
+        reason: isVideo
+          ? 'Invalid story video file extension'
+          : 'Invalid story photo file extension',
+      };
+    }
+
+    const localPath = this.getLocalFilePath(fileKey);
+    if (localPath && fs.existsSync(localPath)) {
+      const stat = fs.statSync(localPath);
+      if (stat.size <= 0 || stat.size > maxBytes) {
+        return {
+          valid: false,
+          fileKey,
+          reason: isVideo
+            ? 'Story video size must be 50 MB or smaller'
+            : 'Story photo size must be 10 MB or smaller',
+        };
+      }
+
+      const header = Buffer.alloc(12);
+      const fd = fs.openSync(localPath, 'r');
+      try {
+        fs.readSync(fd, header, 0, 12, 0);
+      } finally {
+        fs.closeSync(fd);
+      }
+
+      const detected = isVideo
+        ? detectVideoMimeFromBuffer(header)
+        : detectImageMimeFromBuffer(header, true);
+      if (!detected) {
+        return {
+          valid: false,
+          fileKey,
+          reason: isVideo
+            ? 'Uploaded file content is not a valid MP4, WebM, or MOV video'
+            : 'Uploaded file content is not a valid JPEG, PNG, WebP, or GIF image',
+        };
+      }
+    }
+
+    return { valid: true, fileKey };
   }
 }

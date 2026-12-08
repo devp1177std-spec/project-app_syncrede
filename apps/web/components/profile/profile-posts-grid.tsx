@@ -14,6 +14,7 @@ interface ProfilePostsGridProps {
   onFetchNextPage: () => void;
   onRetry: () => void;
   onPostClick?: (post: UserGridPostItem) => void;
+  compactBottom?: boolean;
 }
 
 export function ProfilePostsGrid({
@@ -25,6 +26,7 @@ export function ProfilePostsGrid({
   onFetchNextPage,
   onRetry,
   onPostClick,
+  compactBottom = false,
 }: ProfilePostsGridProps) {
   const observerRef = useRef<HTMLDivElement | null>(null);
 
@@ -109,7 +111,7 @@ export function ProfilePostsGrid({
 
   // 3-Column Square Grid
   return (
-    <div className="w-full px-5 mt-3 flex flex-col pb-6">
+    <div className={`w-full px-5 mt-3 flex flex-col ${compactBottom ? 'pb-2' : 'pb-6'}`}>
       <div className="grid grid-cols-3 gap-2">
         {items.map((post) => (
           <div

@@ -24,12 +24,16 @@ function LoginForm() {
   const [isSocialLoading, setIsSocialLoading] = useState(false);
   const isActionPending = useRef(false);
 
-  // If user is already authenticated on the client, redirect to intended target
+  // If user is already authenticated on the client, redirect based on onboarding status
   useEffect(() => {
     if (!isLoading && user) {
-      router.replace(redirectTarget);
+      if (isOnboarded) {
+        router.replace(redirectTarget);
+      } else {
+        router.replace('/create-profile');
+      }
     }
-  }, [user, isLoading, router, redirectTarget]);
+  }, [user, isLoading, isOnboarded, router, redirectTarget]);
 
   const {
     register,

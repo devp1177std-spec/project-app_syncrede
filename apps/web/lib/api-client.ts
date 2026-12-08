@@ -10,10 +10,20 @@ import {
   UserStoryGroupDto,
   StoryDto,
   CreateStoryDto,
+  UpdateStoryDto,
   StoryPollDto,
   StoryViewUserDto,
+  OnboardingStateResponse,
+  ProfileLinkDto,
+  ProfileCompletenessDto,
+  BusinessDetailsDto,
 } from '@social/types';
-import { OnboardingProfileInput } from '@social/validation';
+import {
+  OnboardingProfileInput,
+  isReservedUsername,
+  normalizeUsername,
+  USERNAME_REGEX,
+} from '@social/validation';
 import { auth } from '@/lib/firebase/client';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
@@ -108,16 +118,41 @@ export async function fetchApi<T = unknown>(
 
 export const apiClient = {
   users: {
-    async checkUsername(username: string): Promise<UsernameCheckResponse> {
+    async checkUsername(
+      username: string,
+      signal?: AbortSignal,
+    ): Promise<UsernameCheckResponse> {
+      const cleanUsername = normalizeUsername(username);
+      if (
+        !cleanUsername ||
+        cleanUsername.length < 3 ||
+        cleanUsername.length > 30 ||
+        !USERNAME_REGEX.test(cleanUsername)
+      ) {
+        return { available: false, reason: 'INVALID' };
+      }
+
       try {
         const cleanBase = API_BASE_URL.replace(/\/$/, '');
+        let token: string | null = null;
+        if (typeof window !== 'undefined' && auth.currentUser) {
+          try {
+            token = await auth.currentUser.getIdToken(false);
+          } catch {
+            token = null;
+          }
+        }
+
         const res = await fetch(
-          `${cleanBase}/api/users/check-username?u=${encodeURIComponent(username)}`,
-          { credentials: 'include' },
+          `${cleanBase}/api/users/check-username?u=${encodeURIComponent(cleanUsername)}`,
+          {
+            credentials: 'include',
+            signal,
+            headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+          },
         );
         if (res.ok) {
           const json = await res.json();
-          // Support direct { available: boolean } or wrapped { data: { available: boolean } }
           if (json && typeof json.available === 'boolean') {
             return json;
           }
@@ -125,16 +160,21 @@ export const apiClient = {
             return json.data;
           }
         }
-      } catch (e) {
+      } catch (e: any) {
+        if (e?.name === 'AbortError') {
+          throw e;
+        }
         console.warn('Backend check-username unreachable, using local validation:', e);
       }
 
       // Check reserved usernames locally if backend is unavailable or offline
-      const reserved = ['admin', 'root', 'support', 'help', 'api', 'auth', 'system', 'superuser'];
-      const isReserved = reserved.includes(username.toLowerCase());
+      const isReserved = isReservedUsername(cleanUsername);
       return {
         available: !isReserved,
-        suggestions: isReserved ? [`${username}1`, `${username}_pro`, `${username}_99`] : [],
+        reason: isReserved ? 'RESERVED' : 'AVAILABLE',
+        suggestions: isReserved
+          ? [`${cleanUsername}_m`, `${cleanUsername}_1`, `${cleanUsername}_studio`]
+          : [],
       };
     },
 
@@ -143,6 +183,46 @@ export const apiClient = {
         method: 'PATCH',
         body: JSON.stringify(data),
       });
+    },
+
+    async getOnboarding(): Promise<ApiResponse<OnboardingStateResponse>> {
+      return fetchApi<OnboardingStateResponse>('api/users/me/onboarding');
+    },
+
+    async completeOnboarding(): Promise<ApiResponse<UserProfileResponse>> {
+      return fetchApi<UserProfileResponse>('api/users/me/onboarding/complete', {
+        method: 'POST',
+      });
+    },
+
+    async skipOnboarding(): Promise<ApiResponse<{ status: 'SKIPPED' }>> {
+      return fetchApi<{ status: 'SKIPPED' }>('api/users/me/onboarding/skip', {
+        method: 'POST',
+      });
+    },
+
+    async replaceLinks(
+      links: ProfileLinkDto[],
+    ): Promise<ApiResponse<{ links: ProfileLinkDto[]; completeness: ProfileCompletenessDto }>> {
+      return fetchApi<{ links: ProfileLinkDto[]; completeness: ProfileCompletenessDto }>(
+        'api/users/me/links',
+        {
+          method: 'PUT',
+          body: JSON.stringify({ links }),
+        },
+      );
+    },
+
+    async upsertBusinessDetails(
+      details: BusinessDetailsDto,
+    ): Promise<ApiResponse<{ businessDetails: BusinessDetailsDto; completeness: ProfileCompletenessDto }>> {
+      return fetchApi<{ businessDetails: BusinessDetailsDto; completeness: ProfileCompletenessDto }>(
+        'api/users/me/business',
+        {
+          method: 'PUT',
+          body: JSON.stringify(details),
+        },
+      );
     },
 
     async getMe(): Promise<ApiResponse<UserProfileResponse>> {
@@ -292,6 +372,7 @@ export const apiClient = {
       filename: string,
       contentType: string,
       onProgress?: (percentage: number) => void,
+      purpose?: 'avatar' | 'cover' | 'story',
     ): Promise<{
       success: boolean;
       publicUrl?: string;
@@ -305,7 +386,8 @@ export const apiClient = {
       formData.append('file', fileBlob, filename);
 
       const cleanBase = API_BASE_URL.replace(/\/$/, '');
-      const url = `${cleanBase}/api/storage/upload`;
+      const query = purpose ? `?purpose=${encodeURIComponent(purpose)}` : '';
+      const url = `${cleanBase}/api/storage/upload${query}`;
 
       return new Promise((resolve) => {
         const xhr = new XMLHttpRequest();
@@ -391,6 +473,13 @@ export const apiClient = {
     async create(dto: CreateStoryDto): Promise<ApiResponse<StoryDto>> {
       return fetchApi<StoryDto>('api/stories', {
         method: 'POST',
+        body: JSON.stringify(dto),
+      });
+    },
+
+    async update(storyId: string, dto: UpdateStoryDto): Promise<ApiResponse<StoryDto>> {
+      return fetchApi<StoryDto>(`api/stories/${encodeURIComponent(storyId)}`, {
+        method: 'PATCH',
         body: JSON.stringify(dto),
       });
     },

@@ -26,15 +26,17 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       } else if (typeof res === 'object' && res !== null) {
         const errorObj = res as Record<string, unknown>;
         const errorStr = typeof errorObj.error === 'string' ? errorObj.error : '';
+        const explicitCode = typeof errorObj.code === 'string' ? errorObj.code : '';
         message = typeof errorObj.message === 'string' ? errorObj.message : exception.message;
         errorCode =
+          explicitCode ||
           errorStr.replace(/\s+/g, '_').toUpperCase() ||
           exception.name.replace(/Exception$/, '').toUpperCase();
 
         if (Array.isArray(errorObj.message)) {
           details = errorObj.message;
           message = 'Validation failed';
-          errorCode = 'VALIDATION_ERROR';
+          errorCode = explicitCode || 'VALIDATION_ERROR';
         } else if (errorObj.details) {
           details = errorObj.details;
         }

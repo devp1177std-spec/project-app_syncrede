@@ -1,5 +1,296 @@
 import { z } from 'zod';
 
+export const RESERVED_USERNAMES = [
+  'admin',
+  'root',
+  'support',
+  'help',
+  'billing',
+  'api',
+  'auth',
+  'system',
+  'superuser',
+  'moderator',
+  'staff',
+  'official',
+  'security',
+  'privacy',
+  'terms',
+  'about',
+  'settings',
+  'profile',
+  'login',
+  'signup',
+  'create',
+  'stories',
+  'chat',
+  'search',
+  'social',
+  'syncrede',
+  'socialfeed',
+] as const;
+
+const RESERVED_USERNAME_SET = new Set<string>(RESERVED_USERNAMES);
+
+export function isReservedUsername(username: string): boolean {
+  return RESERVED_USERNAME_SET.has(username.trim().toLowerCase());
+}
+
+export function normalizeUsername(username: string): string {
+  return username.trim().replace(/^@+/, '').toLowerCase();
+}
+
+export function countGraphemes(text: string): number {
+  if (!text) return 0;
+  const SegmenterCtor = (
+    Intl as unknown as {
+      Segmenter?: new (
+        locales?: string | string[],
+        options?: { granularity: 'grapheme' | 'word' | 'sentence' },
+      ) => { segment(input: string): Iterable<{ segment: string }> };
+    }
+  )?.Segmenter;
+  if (typeof Intl !== 'undefined' && typeof SegmenterCtor === 'function') {
+    const segmenter = new SegmenterCtor(undefined, { granularity: 'grapheme' });
+    let count = 0;
+    for (const _ of segmenter.segment(text)) {
+      count++;
+    }
+    return count;
+  }
+  return Array.from(text).length;
+}
+
+export function parseBioTokens(bio: string): { mentions: string[]; hashtags: string[] } {
+  const mentions: string[] = [];
+  const hashtags: string[] = [];
+  const seenMentions = new Set<string>();
+  const seenHashtags = new Set<string>();
+
+  if (!bio) return { mentions, hashtags };
+
+  const regex = /(^|[\s(])([@#])([a-zA-Z0-9_]{1,50})/g;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(bio)) !== null) {
+    const prefix = match[2];
+    const body = match[3];
+    if (!prefix || !body) continue;
+    const token = `${prefix}${body}`;
+    if (prefix === '@') {
+      const lower = token.toLowerCase();
+      if (!seenMentions.has(lower) && body.length <= 30) {
+        seenMentions.add(lower);
+        mentions.push(token);
+      }
+    } else {
+      const lower = token.toLowerCase();
+      if (!seenHashtags.has(lower)) {
+        seenHashtags.add(lower);
+        hashtags.push(token);
+      }
+    }
+  }
+
+  return { mentions, hashtags };
+}
+
+export interface CompletenessInput {
+  accountType?: 'PERSONAL' | 'CREATOR' | 'BUSINESS' | null;
+  avatarUrl?: string | null;
+  coverImage?: string | null;
+  bio?: string | null;
+  location?: string | null;
+  website?: string | null;
+  links?: Array<{ url: string }> | null;
+  businessDetails?: {
+    category?: string | null;
+    address?: string | null;
+    hours?: Record<string, unknown> | null;
+    phone?: string | null;
+    contactEmail?: string | null;
+  } | null;
+}
+
+export function computeProfileCompleteness(input: CompletenessInput) {
+  const accountType = input.accountType ?? 'PERSONAL';
+  const hasAvatar = Boolean(input.avatarUrl && input.avatarUrl.trim().length > 0);
+  const hasCover = Boolean(input.coverImage && input.coverImage.trim().length > 0);
+  const hasBio = Boolean(input.bio && input.bio.trim().length > 0);
+  const hasLinks =
+    (Array.isArray(input.links) && input.links.length > 0) ||
+    Boolean(input.website && input.website.trim().length > 0);
+  const hasLocation = Boolean(input.location && input.location.trim().length > 0);
+  const hasBusinessDetails = Boolean(
+    input.businessDetails?.category?.trim() &&
+      (input.businessDetails?.address?.trim() ||
+        input.businessDetails?.phone?.trim() ||
+        input.businessDetails?.contactEmail?.trim() ||
+        (input.businessDetails?.hours && Object.keys(input.businessDetails.hours).length > 0)),
+  );
+
+  let earned = 0;
+  const missing: string[] = [];
+
+  if (hasAvatar) earned += 20;
+  else missing.push('avatar');
+
+  if (hasCover) earned += 15;
+  else missing.push('cover');
+
+  if (hasBio) earned += 20;
+  else missing.push('bio');
+
+  if (hasLinks) earned += 15;
+  else missing.push('links');
+
+  if (hasLocation) earned += 10;
+  else missing.push('location');
+
+  let totalWeight = 80;
+  if (accountType === 'BUSINESS') {
+    totalWeight = 100;
+    if (hasBusinessDetails) earned += 20;
+    else missing.push('businessDetails');
+  }
+
+  const percentage = Math.min(100, Math.round((earned / totalWeight) * 100));
+
+  return {
+    percentage,
+    missing,
+    breakdown: {
+      avatar: hasAvatar,
+      cover: hasCover,
+      bio: hasBio,
+      links: hasLinks,
+      location: hasLocation,
+      businessDetails: hasBusinessDetails,
+    },
+  };
+}
+
+export const USERNAME_REGEX = /^[a-zA-Z0-9_]+$/;
+export const E164_PHONE_REGEX = /^\+[1-9]\d{6,14}$/;
+
+export function isValidHttpsUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'https:' && Boolean(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+export const httpsUrlSchema = z
+  .string()
+  .trim()
+  .max(500, 'URL is too long')
+  .refine(isValidHttpsUrl, 'Must be a valid https:// URL');
+
+export const usernameFieldSchema = z
+  .string()
+  .trim()
+  .transform((val) => val.replace(/^@+/, '').toLowerCase())
+  .pipe(
+    z
+      .string()
+      .min(3, 'Username must be at least 3 characters')
+      .max(30, 'Username must not exceed 30 characters')
+      .regex(USERNAME_REGEX, 'Username can only contain letters, numbers, and underscores')
+      .refine((val) => !isReservedUsername(val), 'This username is reserved'),
+  );
+
+export const avatarCropSchema = z.object({
+  zoom: z.number().min(0.25).max(4).default(1),
+  x: z.number().min(0).max(1).default(0.5),
+  y: z.number().min(0).max(1).default(0.5),
+});
+
+export const coverFocalSchema = z.object({
+  x: z.number().min(0).max(1).default(0.5),
+  y: z.number().min(0).max(1).default(0.5),
+});
+
+export const accountTypeSchema = z.enum(['PERSONAL', 'CREATOR', 'BUSINESS']);
+
+export const businessDayHoursSchema = z.object({
+  open: z.string().regex(/^\d{2}:\d{2}$/, 'Invalid time format (HH:MM)'),
+  close: z.string().regex(/^\d{2}:\d{2}$/, 'Invalid time format (HH:MM)'),
+  closed: z.boolean().optional(),
+});
+
+export const businessHoursMapSchema = z.object({
+  mon: businessDayHoursSchema.optional(),
+  tue: businessDayHoursSchema.optional(),
+  wed: businessDayHoursSchema.optional(),
+  thu: businessDayHoursSchema.optional(),
+  fri: businessDayHoursSchema.optional(),
+  sat: businessDayHoursSchema.optional(),
+  sun: businessDayHoursSchema.optional(),
+});
+
+export const businessDetailsSchema = z.object({
+  category: z.string().trim().max(80, 'Category cannot exceed 80 characters').optional().nullable(),
+  address: z.string().trim().max(200, 'Business address cannot exceed 200 characters').optional().nullable(),
+  hours: businessHoursMapSchema.optional().nullable(),
+  phone: z
+    .string()
+    .trim()
+    .refine(
+      (val) => !val || E164_PHONE_REGEX.test(val),
+      'Phone must be in E.164 format (e.g. +14155551234)',
+    )
+    .optional()
+    .nullable(),
+  contactEmail: z
+    .string()
+    .trim()
+    .refine((val) => !val || z.string().email().safeParse(val).success, 'Invalid contact email')
+    .optional()
+    .nullable(),
+  timezone: z.string().trim().max(64).optional().nullable(),
+});
+
+export const profileLinkInputSchema = z.object({
+  id: z.string().optional(),
+  url: httpsUrlSchema,
+  title: z.string().trim().max(60).optional().nullable(),
+  position: z.number().int().min(0).max(4).optional(),
+});
+
+export const replaceLinksSchema = z.object({
+  links: z.array(profileLinkInputSchema).max(5, 'Maximum 5 website links allowed'),
+});
+
+export const onboardingStep1Schema = z.object({
+  name: z.string().trim().min(2, 'Display name must be at least 2 characters').max(50, 'Display name cannot exceed 50 characters'),
+  username: usernameFieldSchema,
+});
+
+export const onboardingStep2Schema = z.object({
+  avatarUrl: z.string().url('Invalid avatar URL').optional().nullable().or(z.literal('')),
+  coverImage: z.string().url('Invalid cover URL').optional().nullable().or(z.literal('')),
+  avatarCrop: avatarCropSchema.optional().nullable(),
+  coverFocal: coverFocalSchema.optional().nullable(),
+});
+
+export const onboardingStep3Schema = z.object({
+  bio: z
+    .string()
+    .refine((val) => countGraphemes(val) <= 150, 'Bio cannot exceed 150 characters')
+    .optional()
+    .default(''),
+});
+
+export const onboardingStep4Schema = z.object({
+  accountType: accountTypeSchema.default('PERSONAL'),
+  location: z.string().trim().max(100, 'Location cannot exceed 100 characters').optional().nullable(),
+  lat: z.number().min(-90).max(90).optional().nullable(),
+  lng: z.number().min(-180).max(180).optional().nullable(),
+  links: z.array(profileLinkInputSchema).max(5, 'Maximum 5 website links allowed').optional(),
+  businessDetails: businessDetailsSchema.optional().nullable(),
+});
+
 export const paginationSchema = z.object({
   cursor: z.string().optional(),
   limit: z.coerce.number().min(1).max(50).default(20),
@@ -26,17 +317,36 @@ export const signInSchema = z.object({
 });
 
 export const onboardingProfileSchema = z.object({
-  name: z.string().min(2, 'Name must be at least 2 characters').max(50).optional(),
-  username: z.string().min(3).max(30).regex(/^[a-zA-Z0-9_]+$/).optional(),
-  bio: z.string().max(150, 'Bio cannot exceed 150 characters').optional(),
-  location: z.string().max(100).optional(),
-  website: z.string().url('Invalid website URL').optional().or(z.literal('')),
+  name: z.string().trim().min(2, 'Name must be at least 2 characters').max(50).optional(),
+  username: usernameFieldSchema.optional(),
+  bio: z
+    .string()
+    .refine((val) => countGraphemes(val) <= 150, 'Bio cannot exceed 150 characters')
+    .optional(),
+  location: z.string().trim().max(100).optional().nullable(),
+  website: httpsUrlSchema.optional().nullable().or(z.literal('')),
   avatarUrl: z
     .string()
     .url('Invalid avatar URL')
     .or(z.string().startsWith('data:image/'))
     .optional()
+    .nullable()
     .or(z.literal('')),
+  coverImage: z
+    .string()
+    .url('Invalid cover URL')
+    .or(z.string().startsWith('data:image/'))
+    .optional()
+    .nullable()
+    .or(z.literal('')),
+  avatarCrop: avatarCropSchema.optional().nullable(),
+  coverFocal: coverFocalSchema.optional().nullable(),
+  accountType: accountTypeSchema.optional(),
+  lat: z.number().min(-90).max(90).optional().nullable(),
+  lng: z.number().min(-180).max(180).optional().nullable(),
+  links: z.array(profileLinkInputSchema).max(5, 'Maximum 5 website links allowed').optional(),
+  businessDetails: businessDetailsSchema.optional().nullable(),
+  onboardingStep: z.number().int().min(1).max(4).optional(),
   skip: z.boolean().default(false),
   completeOnboarding: z.boolean().optional(),
 });
@@ -129,25 +439,32 @@ export const clientSignUpSchema = z
   });
 
 export const clientProfileSchema = z.object({
-  name: z.string().min(2, 'Name must be at least 2 characters').max(50).optional(),
-  username: z
+  name: z.string().trim().min(2, 'Name must be at least 2 characters').max(50).optional(),
+  username: usernameFieldSchema.optional(),
+  bio: z
     .string()
-    .min(3, 'Username must be at least 3 characters')
-    .max(30, 'Username cannot exceed 30 characters')
-    .regex(/^[a-zA-Z0-9_]+$/, 'Letters, numbers, and underscores only')
-    .optional(),
-  bio: z.string().max(150, 'Bio cannot exceed 150 characters').optional().default(''),
-  location: z.string().max(100).optional().default(''),
-  website: z
-    .string()
-    .url('Invalid website URL')
+    .refine((val) => countGraphemes(val) <= 150, 'Bio cannot exceed 150 characters')
     .optional()
-    .or(z.literal(''))
     .default(''),
+  location: z.string().trim().max(100).optional().default(''),
+  website: httpsUrlSchema.optional().or(z.literal('')).default(''),
   avatarUrl: z.string().optional().default(''),
+  coverImage: z.string().optional().default(''),
+  accountType: accountTypeSchema.optional(),
   skip: z.boolean().default(false),
   completeOnboarding: z.boolean().optional(),
 });
+
+export type AccountTypeInput = z.infer<typeof accountTypeSchema>;
+export type AvatarCropInput = z.infer<typeof avatarCropSchema>;
+export type CoverFocalInput = z.infer<typeof coverFocalSchema>;
+export type BusinessDetailsInput = z.infer<typeof businessDetailsSchema>;
+export type ProfileLinkInput = z.infer<typeof profileLinkInputSchema>;
+export type ReplaceLinksInput = z.infer<typeof replaceLinksSchema>;
+export type OnboardingStep1Input = z.infer<typeof onboardingStep1Schema>;
+export type OnboardingStep2Input = z.infer<typeof onboardingStep2Schema>;
+export type OnboardingStep3Input = z.infer<typeof onboardingStep3Schema>;
+export type OnboardingStep4Input = z.infer<typeof onboardingStep4Schema>;
 
 export type LoginFormInput = z.infer<typeof loginFormSchema>;
 export type ClientSignUpInput = z.infer<typeof clientSignUpSchema>;

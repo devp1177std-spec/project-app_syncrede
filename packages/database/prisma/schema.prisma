@@ -31,6 +31,12 @@ enum VerificationStatus {
   REJECTED
 }
 
+enum AccountType {
+  PERSONAL
+  CREATOR
+  BUSINESS
+}
+
 // User Model (Integrated with Better Auth & App Profile)
 model User {
   id                    String    @id @default(cuid())
@@ -56,10 +62,16 @@ model User {
   termsAcceptedAt       DateTime?
   termsVersion          String?
   onboardingCompletedAt DateTime?
-  onboardingSkipped     Boolean   @default(false)
+  onboardingSkipped     Boolean     @default(false)
+  onboardingStep        Int         @default(1)
+  accountType           AccountType @default(PERSONAL)
+  avatarCrop            Json?
+  coverFocal            Json?
+  lat                   Float?
+  lng                   Float?
 
-  createdAt             DateTime  @default(now())
-  updatedAt             DateTime  @updatedAt
+  createdAt             DateTime    @default(now())
+  updatedAt             DateTime    @updatedAt
 
   // Social Relations
   following             Follow[]               @relation("UserFollowing")
@@ -75,8 +87,42 @@ model User {
   stories               Story[]
   storyViews            StoryView[]
   pollVotes             StoryPollVote[]
+  businessDetails       BusinessDetails?
+  links                 ProfileLink[]
 
   @@map("users")
+}
+
+model BusinessDetails {
+  id           String   @id @default(cuid())
+  userId       String   @unique
+  category     String?
+  address      String?
+  hours        Json?
+  phone        String?
+  contactEmail String?
+  timezone     String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("business_details")
+}
+
+model ProfileLink {
+  id        String   @id @default(cuid())
+  userId    String
+  url       String
+  title     String?
+  position  Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, position])
+  @@map("profile_links")
 }
 
 // Social Follow Model

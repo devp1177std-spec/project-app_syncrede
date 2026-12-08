@@ -1,6 +1,7 @@
 import {
   Injectable,
   BadRequestException,
+  ConflictException,
   NotFoundException,
   ForbiddenException,
   Inject,
@@ -8,7 +9,15 @@ import {
   Logger,
 } from '@nestjs/common';
 import { PrismaClient, PostType, MediaType, FollowRequestStatus, VerificationStatus } from '@prisma/client';
-import { OnboardingProfileInput } from '@social/validation';
+import {
+  OnboardingProfileInput,
+  ReplaceLinksInput,
+  BusinessDetailsInput,
+  USERNAME_REGEX,
+  isReservedUsername,
+  normalizeUsername,
+  computeProfileCompleteness,
+} from '@social/validation';
 import {
   UsernameCheckResponse,
   UserProfileResponse,
@@ -20,17 +29,23 @@ import {
   FollowActionResult,
   FollowRequestItem,
   VerificationRequestResponse,
+  OnboardingStateResponse,
+  ProfileCompletenessDto,
+  ProfileLinkDto,
+  BusinessDetailsDto,
+  AccountType,
+  AvatarCrop,
+  CoverFocal,
 } from '@social/types';
 import { REDIS_CLIENT } from '../redis/redis.constants';
 import { NOTIFICATIONS_QUEUE_TOKEN, NOTIFICATION_JOBS } from '../bullmq/bullmq.constants';
 import { PrismaService } from '../prisma/prisma.service';
+import { StorageService } from '../storage/storage.service';
 import { Queue } from 'bullmq';
 import Redis from 'ioredis';
 import { GetUserPostsDto } from './dto/get-user-posts.dto';
 import { CursorPaginationQueryDto } from './dto/cursor-pagination.dto';
 import { CreateVerificationRequestDto, ReviewVerificationDto } from './dto/verification.dto';
-
-const RESERVED_USERNAMES = new Set(['admin', 'root', 'support', 'help', 'billing', 'api', 'system']);
 
 export function getOnboardingStatus(user: {
   onboardingCompletedAt?: Date | string | null;
@@ -48,14 +63,69 @@ export function getOnboardingStatus(user: {
 @Injectable()
 export class UsersService {
   private readonly logger = new Logger(UsersService.name);
-  public readonly prisma: PrismaClient;
+  private _prismaOverride?: PrismaClient;
 
   constructor(
     @Inject(REDIS_CLIENT) private readonly redisClient: Redis,
     @Optional() @Inject(NOTIFICATIONS_QUEUE_TOKEN) private readonly notificationsQueue?: Queue,
-    @Optional() prismaService?: PrismaService,
-  ) {
-    this.prisma = prismaService?.client ?? new PrismaClient();
+    @Optional() private readonly prismaService?: PrismaService,
+    @Optional() private readonly storageService?: StorageService,
+  ) {}
+
+  public get prisma(): PrismaClient {
+    if (this._prismaOverride) {
+      return this._prismaOverride;
+    }
+    if (!this.prismaService) {
+      throw new Error('PrismaService is not initialized');
+    }
+    return this.prismaService.client;
+  }
+
+  public set prisma(client: PrismaClient) {
+    this._prismaOverride = client;
+  }
+
+  private computeCompletenessForUser(user: any): ProfileCompletenessDto {
+    return computeProfileCompleteness({
+      accountType: (user.accountType as AccountType) || 'PERSONAL',
+      avatarUrl: user.image,
+      coverImage: user.coverImage,
+      bio: user.bio,
+      location: user.location,
+      website: user.website,
+      links: Array.isArray(user.links) ? user.links : undefined,
+      businessDetails: user.businessDetails || null,
+    });
+  }
+
+  private mapLinks(links: any[] | undefined): ProfileLinkDto[] | undefined {
+    if (!Array.isArray(links)) return undefined;
+    return links.map((link, idx) => ({
+      id: link.id,
+      url: link.url,
+      title: link.title ?? null,
+      position: typeof link.position === 'number' ? link.position : idx,
+    }));
+  }
+
+  private mapBusinessDetails(bd: any): BusinessDetailsDto | null | undefined {
+    if (bd === undefined) return undefined;
+    if (bd === null) return null;
+    return {
+      category: bd.category ?? null,
+      address: bd.address ?? null,
+      hours: (bd.hours as any) ?? null,
+      phone: bd.phone ?? null,
+      contactEmail: bd.contactEmail ?? null,
+      timezone: bd.timezone ?? null,
+    };
+  }
+
+  private buildDirectionsUrl(address?: string | null, location?: string | null): string | null {
+    const target = address?.trim() || location?.trim();
+    if (!target) return null;
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(target)}`;
   }
 
   // ==========================================
@@ -69,6 +139,10 @@ export class UsersService {
           { username: { equals: username, mode: 'insensitive' } },
           { id: username },
         ],
+      },
+      include: {
+        links: { orderBy: { position: 'asc' } },
+        businessDetails: true,
       },
     });
 
@@ -139,6 +213,10 @@ export class UsersService {
     }
 
     const isOnline = !!presenceVal;
+    const isOwner = Boolean(viewerId && viewerId === user.id);
+    const anyUser = user as any;
+    const mappedLinks = this.mapLinks(anyUser.links);
+    const mappedBusiness = this.mapBusinessDetails(anyUser.businessDetails);
 
     return {
       id: user.id,
@@ -156,6 +234,23 @@ export class UsersService {
       followingCount: user.followingCount,
       postCount: user.postCount,
       relationship,
+      ...(anyUser.accountType !== undefined && { accountType: anyUser.accountType as AccountType }),
+      ...(anyUser.avatarCrop !== undefined && { avatarCrop: anyUser.avatarCrop as AvatarCrop | null }),
+      ...(anyUser.coverFocal !== undefined && { coverFocal: anyUser.coverFocal as CoverFocal | null }),
+      ...(mappedLinks !== undefined && { links: mappedLinks }),
+      ...(mappedBusiness !== undefined && { businessDetails: mappedBusiness }),
+      ...(anyUser.accountType !== undefined && {
+        directionsUrl: this.buildDirectionsUrl(
+          anyUser.businessDetails?.address,
+          user.location,
+        ),
+      }),
+      ...(isOwner && anyUser.onboardingStep !== undefined && {
+        onboardingStep: anyUser.onboardingStep,
+      }),
+      ...(isOwner && anyUser.accountType !== undefined && {
+        completeness: this.computeCompletenessForUser(anyUser),
+      }),
       ...(user.onboardingCompletedAt !== undefined && { onboardingCompletedAt: user.onboardingCompletedAt }),
       ...(user.onboardingSkipped !== undefined && { onboardingSkipped: user.onboardingSkipped }),
       ...((user.onboardingCompletedAt !== undefined || user.onboardingSkipped !== undefined) && {
@@ -1222,24 +1317,109 @@ export class UsersService {
   // EXISTING PROFILE UPDATE & CHECK USERNAME
   // ==========================================
 
+  private async generateUsernameSuggestions(base: string): Promise<string[]> {
+    const cleanBase = normalizeUsername(base).slice(0, 22) || 'user';
+    const candidates = [
+      `${cleanBase}_m`,
+      `${cleanBase}_1`,
+      `${cleanBase}_studio`,
+      `${cleanBase}${Math.floor(10 + Math.random() * 89)}`,
+      `${cleanBase}_official`,
+    ];
+
+    const validCandidates = candidates.filter(
+      (c) => c.length >= 3 && c.length <= 30 && USERNAME_REGEX.test(c) && !isReservedUsername(c),
+    );
+
+    if (validCandidates.length === 0) return [];
+
+    const existingRows = await this.prisma.user.findMany?.({
+      where: { username: { in: validCandidates } },
+      select: { username: true },
+    });
+
+    if (Array.isArray(existingRows)) {
+      const takenSet = new Set(existingRows.map((r) => r.username?.toLowerCase()));
+      return validCandidates.filter((c) => !takenSet.has(c.toLowerCase())).slice(0, 3);
+    }
+
+    const suggestions: string[] = [];
+    for (const candidate of validCandidates) {
+      const exists = await this.prisma.user.findFirst({
+        where: { username: { equals: candidate, mode: 'insensitive' } },
+        select: { id: true },
+      });
+      if (!exists) {
+        suggestions.push(candidate);
+        if (suggestions.length >= 3) break;
+      }
+    }
+    return suggestions;
+  }
+
+  private async invalidateUsernameCache(username?: string | null): Promise<void> {
+    if (!username || !this.redisClient?.del) return;
+    try {
+      await this.redisClient.del(`username_check:${normalizeUsername(username)}`);
+    } catch {
+      // Ignore cache invalidation errors
+    }
+  }
+
   async updateProfile(userId: string, data: OnboardingProfileInput) {
+    const currentUser = await this.prisma.user.findUnique({
+      where: { id: userId },
+    });
+
+    const previousAvatar = currentUser?.image ?? null;
+    const previousCover = currentUser?.coverImage ?? null;
+    const previousUsername = currentUser?.username ?? null;
+
+    if (this.storageService) {
+      if (data.avatarUrl && data.avatarUrl !== previousAvatar) {
+        const check = await this.storageService.verifyOwnedImageFile(data.avatarUrl, userId);
+        if (!check.valid) {
+          throw new BadRequestException(check.reason || 'Invalid avatar image URL');
+        }
+      }
+      if (data.coverImage && data.coverImage !== previousCover) {
+        const check = await this.storageService.verifyOwnedImageFile(data.coverImage, userId);
+        if (!check.valid) {
+          throw new BadRequestException(check.reason || 'Invalid cover image URL');
+        }
+      }
+    }
+
     const updateData: any = {
       ...(data.name !== undefined && { name: data.name }),
       ...(data.bio !== undefined && { bio: data.bio }),
       ...(data.location !== undefined && { location: data.location }),
-      ...(data.website !== undefined && { website: data.website }),
-      ...(data.avatarUrl !== undefined && { image: data.avatarUrl }),
+      ...(data.website !== undefined && { website: data.website || null }),
+      ...(data.avatarUrl !== undefined && { image: data.avatarUrl || null }),
+      ...(data.coverImage !== undefined && { coverImage: data.coverImage || null }),
+      ...(data.avatarCrop !== undefined && { avatarCrop: data.avatarCrop }),
+      ...(data.coverFocal !== undefined && { coverFocal: data.coverFocal }),
+      ...(data.accountType !== undefined && { accountType: data.accountType }),
+      ...(data.lat !== undefined && { lat: data.lat }),
+      ...(data.lng !== undefined && { lng: data.lng }),
     };
 
+    if (data.onboardingStep !== undefined) {
+      const currentStep = (currentUser as any)?.onboardingStep ?? 1;
+      updateData.onboardingStep = Math.max(currentStep, data.onboardingStep);
+    }
+
+    let normalizedUsername: string | undefined;
     if (data.username) {
-      if (RESERVED_USERNAMES.has(data.username.toLowerCase())) {
+      normalizedUsername = normalizeUsername(data.username);
+      if (isReservedUsername(normalizedUsername)) {
         throw new BadRequestException('Username is reserved');
       }
 
       const existing = await this.prisma.user.findFirst({
         where: {
           username: {
-            equals: data.username,
+            equals: normalizedUsername,
             mode: 'insensitive',
           },
           NOT: { id: userId },
@@ -1247,86 +1427,393 @@ export class UsersService {
       });
 
       if (existing) {
-        throw new BadRequestException('Username is already taken');
+        const suggestions = await this.generateUsernameSuggestions(normalizedUsername);
+        throw new ConflictException({
+          code: 'USERNAME_TAKEN',
+          message: 'Username is already taken',
+          details: { suggestions },
+        });
       }
 
-      updateData.username = data.username;
+      updateData.username = normalizedUsername;
+      updateData.displayUsername = normalizedUsername;
     }
 
     if (data.skip) {
       updateData.onboardingSkipped = true;
       updateData.onboardingCompletedAt = null;
-    } else if (data.completeOnboarding !== false) {
+    } else if (data.completeOnboarding === true) {
+      updateData.onboardingCompletedAt = new Date();
+      updateData.onboardingSkipped = false;
+      updateData.onboardingStep = 4;
+    } else if (data.completeOnboarding === undefined && data.onboardingStep === undefined) {
+      // Legacy callers omitting both flags retain completion semantics
       updateData.onboardingCompletedAt = new Date();
       updateData.onboardingSkipped = false;
     }
 
-    return this.prisma.user.update({
-      where: { id: userId },
-      data: updateData,
-    });
+    if (Array.isArray(data.links)) {
+      updateData.website = data.links[0]?.url ?? null;
+    }
+
+    let updatedUser: any;
+    try {
+      updatedUser = await this.prisma.$transaction(async (tx: any) => {
+        const userRow = await tx.user.update({
+          where: { id: userId },
+          data: updateData,
+        });
+
+        if (Array.isArray(data.links) && tx.profileLink) {
+          await tx.profileLink.deleteMany({ where: { userId } });
+          if (data.links.length > 0) {
+            await tx.profileLink.createMany({
+              data: data.links.map((link, index) => ({
+                userId,
+                url: link.url,
+                title: link.title ?? null,
+                position: typeof link.position === 'number' ? link.position : index,
+              })),
+            });
+          }
+        }
+
+        if (data.businessDetails && tx.businessDetails) {
+          await tx.businessDetails.upsert({
+            where: { userId },
+            create: {
+              userId,
+              category: data.businessDetails.category ?? null,
+              address: data.businessDetails.address ?? null,
+              hours: (data.businessDetails.hours as any) ?? undefined,
+              phone: data.businessDetails.phone || null,
+              contactEmail: data.businessDetails.contactEmail || null,
+              timezone: data.businessDetails.timezone ?? null,
+            },
+            update: {
+              ...(data.businessDetails.category !== undefined && {
+                category: data.businessDetails.category ?? null,
+              }),
+              ...(data.businessDetails.address !== undefined && {
+                address: data.businessDetails.address ?? null,
+              }),
+              ...(data.businessDetails.hours !== undefined && {
+                hours: (data.businessDetails.hours as any) ?? null,
+              }),
+              ...(data.businessDetails.phone !== undefined && {
+                phone: data.businessDetails.phone || null,
+              }),
+              ...(data.businessDetails.contactEmail !== undefined && {
+                contactEmail: data.businessDetails.contactEmail || null,
+              }),
+              ...(data.businessDetails.timezone !== undefined && {
+                timezone: data.businessDetails.timezone ?? null,
+              }),
+            },
+          });
+        }
+
+        return userRow;
+      });
+    } catch (err: any) {
+      if (err?.code === 'P2002') {
+        const target = Array.isArray(err?.meta?.target) ? err.meta.target.join(',') : String(err?.meta?.target || '');
+        if (!target || target.includes('username')) {
+          const suggestions = normalizedUsername
+            ? await this.generateUsernameSuggestions(normalizedUsername)
+            : [];
+          throw new ConflictException({
+            code: 'USERNAME_TAKEN',
+            message: 'Username is already taken',
+            details: { suggestions },
+          });
+        }
+      }
+      throw err;
+    }
+
+    if (normalizedUsername && normalizedUsername !== previousUsername?.toLowerCase()) {
+      await Promise.all([
+        this.invalidateUsernameCache(previousUsername),
+        this.invalidateUsernameCache(normalizedUsername),
+      ]);
+    }
+
+    if (this.storageService) {
+      if (data.avatarUrl !== undefined && previousAvatar && data.avatarUrl !== previousAvatar) {
+        await this.storageService.deleteOwnedFileByUrl(previousAvatar, userId).catch(() => {});
+      }
+      if (data.coverImage !== undefined && previousCover && data.coverImage !== previousCover) {
+        await this.storageService.deleteOwnedFileByUrl(previousCover, userId).catch(() => {});
+      }
+    }
+
+    return updatedUser;
   }
 
-  async checkUsername(username: string): Promise<UsernameCheckResponse> {
-    if (!username || username.length < 3) {
-      return { available: false };
-    }
+  async replaceLinks(
+    userId: string,
+    input: ReplaceLinksInput,
+  ): Promise<{ links: ProfileLinkDto[]; completeness: ProfileCompletenessDto }> {
+    const normalizedLinks = input.links.slice(0, 5).map((link, index) => ({
+      url: link.url,
+      title: link.title ?? null,
+      position: index,
+    }));
 
-    const lowerUsername = username.toLowerCase();
-    const cacheKey = `username_check:${lowerUsername}`;
-    const cached = await this.redisClient.get(cacheKey);
-    if (cached) {
-      return JSON.parse(cached);
-    }
+    const user = await this.prisma.$transaction(async (tx: any) => {
+      await tx.profileLink.deleteMany({ where: { userId } });
+      if (normalizedLinks.length > 0) {
+        await tx.profileLink.createMany({
+          data: normalizedLinks.map((l) => ({
+            userId,
+            url: l.url,
+            title: l.title,
+            position: l.position,
+          })),
+        });
+      }
+      return tx.user.update({
+        where: { id: userId },
+        data: { website: normalizedLinks[0]?.url ?? null },
+        include: {
+          links: { orderBy: { position: 'asc' } },
+          businessDetails: true,
+        },
+      });
+    });
 
-    let available = true;
-    const suggestions: string[] = [];
+    return {
+      links: this.mapLinks((user as any).links) || [],
+      completeness: this.computeCompletenessForUser(user),
+    };
+  }
 
-    if (RESERVED_USERNAMES.has(lowerUsername)) {
-      available = false;
-    } else {
-      const existing = await this.prisma.user.findFirst({
-        where: {
-          username: {
-            equals: username,
-            mode: 'insensitive',
-          },
+  async upsertBusinessDetails(
+    userId: string,
+    input: BusinessDetailsInput,
+  ): Promise<{ businessDetails: BusinessDetailsDto; completeness: ProfileCompletenessDto }> {
+    const user = await this.prisma.$transaction(async (tx: any) => {
+      await tx.businessDetails.upsert({
+        where: { userId },
+        create: {
+          userId,
+          category: input.category ?? null,
+          address: input.address ?? null,
+          hours: (input.hours as any) ?? undefined,
+          phone: input.phone || null,
+          contactEmail: input.contactEmail || null,
+          timezone: input.timezone ?? null,
+        },
+        update: {
+          ...(input.category !== undefined && { category: input.category ?? null }),
+          ...(input.address !== undefined && { address: input.address ?? null }),
+          ...(input.hours !== undefined && { hours: (input.hours as any) ?? null }),
+          ...(input.phone !== undefined && { phone: input.phone || null }),
+          ...(input.contactEmail !== undefined && { contactEmail: input.contactEmail || null }),
+          ...(input.timezone !== undefined && { timezone: input.timezone ?? null }),
         },
       });
 
-      if (existing) {
-        available = false;
-      }
+      return tx.user.findUnique({
+        where: { id: userId },
+        include: {
+          links: { orderBy: { position: 'asc' } },
+          businessDetails: true,
+        },
+      });
+    });
+
+    if (!user) {
+      throw new NotFoundException('User not found');
     }
 
-    if (!available) {
-      const randomSuffixes = [
-        Math.floor(Math.random() * 100).toString(),
-        Math.floor(Math.random() * 1000).toString(),
-        '_official',
-        '_app',
-      ];
-
-      for (const suffix of randomSuffixes) {
-        const suggestion = `${lowerUsername}${suffix}`;
-        if (!RESERVED_USERNAMES.has(suggestion)) {
-          const exists = await this.prisma.user.findFirst({
-            where: { username: { equals: suggestion, mode: 'insensitive' } },
-          });
-          if (!exists) {
-            suggestions.push(suggestion);
-          }
-        }
-      }
-    }
-
-    const result: UsernameCheckResponse = {
-      available,
-      suggestions: suggestions.length > 0 ? suggestions : undefined,
+    return {
+      businessDetails: this.mapBusinessDetails((user as any).businessDetails) || {},
+      completeness: this.computeCompletenessForUser(user),
     };
+  }
 
-    await this.redisClient.set(cacheKey, JSON.stringify(result), 'EX', 300);
+  async getOnboardingState(userId: string): Promise<OnboardingStateResponse> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: {
+        links: { orderBy: { position: 'asc' } },
+        businessDetails: true,
+      },
+    });
 
-    return result;
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    const anyUser = user as any;
+    const links = this.mapLinks(anyUser.links) || [];
+    if (links.length === 0 && user.website) {
+      links.push({ url: user.website, position: 0, title: null });
+    }
+
+    return {
+      step: anyUser.onboardingStep ?? 1,
+      status: getOnboardingStatus(user),
+      values: {
+        name: user.name,
+        username: user.username,
+        avatarUrl: user.image,
+        coverImage: user.coverImage,
+        avatarCrop: (anyUser.avatarCrop as AvatarCrop) ?? null,
+        coverFocal: (anyUser.coverFocal as CoverFocal) ?? null,
+        bio: user.bio,
+        accountType: (anyUser.accountType as AccountType) || 'PERSONAL',
+        location: user.location,
+        lat: anyUser.lat ?? null,
+        lng: anyUser.lng ?? null,
+        links,
+        businessDetails: this.mapBusinessDetails(anyUser.businessDetails) ?? null,
+      },
+      completeness: this.computeCompletenessForUser(anyUser),
+    };
+  }
+
+  async completeOnboarding(userId: string): Promise<UserProfileResponse> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: {
+        links: { orderBy: { position: 'asc' } },
+        businessDetails: true,
+      },
+    });
+
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    const errors: string[] = [];
+    if (!user.name || user.name.trim().length < 2) {
+      errors.push('Display name is required (at least 2 characters)');
+    }
+    const cleanUsername = user.username ? normalizeUsername(user.username) : '';
+    if (
+      !cleanUsername ||
+      cleanUsername.length < 3 ||
+      !USERNAME_REGEX.test(cleanUsername) ||
+      isReservedUsername(cleanUsername)
+    ) {
+      errors.push('A valid, non-reserved username is required before completing setup');
+    }
+
+    if (errors.length > 0) {
+      throw new BadRequestException({
+        code: 'ONBOARDING_INCOMPLETE',
+        message: errors[0],
+        details: errors,
+      });
+    }
+
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        onboardingCompletedAt: new Date(),
+        onboardingSkipped: false,
+        onboardingStep: 4,
+      },
+    });
+
+    return this.getProfileByUsername(userId, userId);
+  }
+
+  async skipOnboarding(userId: string): Promise<{ status: 'SKIPPED' }> {
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        onboardingSkipped: true,
+        onboardingCompletedAt: null,
+      },
+    });
+    return { status: 'SKIPPED' };
+  }
+
+  async checkUsername(username: string, viewerId?: string): Promise<UsernameCheckResponse> {
+    const lowerUsername = normalizeUsername(username || '');
+    if (
+      !lowerUsername ||
+      lowerUsername.length < 3 ||
+      lowerUsername.length > 30 ||
+      !USERNAME_REGEX.test(lowerUsername)
+    ) {
+      return { available: false, reason: 'INVALID' };
+    }
+
+    if (isReservedUsername(lowerUsername)) {
+      const suggestions = await this.generateUsernameSuggestions(lowerUsername);
+      return {
+        available: false,
+        reason: 'RESERVED',
+        suggestions: suggestions.length > 0 ? suggestions : undefined,
+      };
+    }
+
+    const cacheKey = `username_check:${lowerUsername}`;
+    const cachedRaw = await this.redisClient.get(cacheKey);
+    if (cachedRaw) {
+      try {
+        const cached = JSON.parse(cachedRaw) as {
+          available: boolean;
+          ownerId?: string;
+          suggestions?: string[];
+        };
+        if (cached.available) {
+          return { available: true, reason: 'AVAILABLE' };
+        }
+        if (viewerId && cached.ownerId && cached.ownerId === viewerId) {
+          return { available: true, reason: 'AVAILABLE' };
+        }
+        return {
+          available: false,
+          reason: 'TAKEN',
+          suggestions: cached.suggestions,
+        };
+      } catch {
+        // Ignore malformed cache entry
+      }
+    }
+
+    const existing = await this.prisma.user.findFirst({
+      where: {
+        username: {
+          equals: lowerUsername,
+          mode: 'insensitive',
+        },
+      },
+      select: { id: true },
+    });
+
+    if (existing) {
+      const suggestions = await this.generateUsernameSuggestions(lowerUsername);
+      await this.redisClient.set(
+        cacheKey,
+        JSON.stringify({
+          available: false,
+          ownerId: existing.id,
+          suggestions: suggestions.length > 0 ? suggestions : undefined,
+        }),
+        'EX',
+        300,
+      );
+
+      if (viewerId && existing.id === viewerId) {
+        return { available: true, reason: 'AVAILABLE' };
+      }
+
+      return {
+        available: false,
+        reason: 'TAKEN',
+        suggestions: suggestions.length > 0 ? suggestions : undefined,
+      };
+    }
+
+    await this.redisClient.set(cacheKey, JSON.stringify({ available: true }), 'EX', 300);
+
+    return { available: true, reason: 'AVAILABLE' };
   }
 }

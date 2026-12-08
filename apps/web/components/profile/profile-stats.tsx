@@ -3,6 +3,7 @@
 import React, { useState, useMemo } from 'react';
 import { MapPin, Link2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { BioText } from './bio-text';
 
 export interface ProfileStatsProps {
   followerCount: number;
@@ -256,9 +257,7 @@ export function ProfileStats({
                   <div className="text-[11.5px] leading-snug text-slate-700">
                     {isLongBio && !isBioExpanded ? (
                       <p>
-                        <span className="break-words">
-                          {truncatedBio}...
-                        </span>
+                        <BioText text={`${truncatedBio}...`} className="break-words" />
                         <button
                           type="button"
                           onClick={(e) => {
@@ -272,7 +271,7 @@ export function ProfileStats({
                       </p>
                     ) : (
                       <p>
-                        <span className="break-words">{cleanBio}</span>
+                        <BioText text={cleanBio} className="break-words" />
                         {isLongBio && isBioExpanded && (
                           <button
                             type="button"

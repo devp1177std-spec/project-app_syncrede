@@ -26,7 +26,48 @@ import {
 } from '@social/validation';
 import { auth } from '@/lib/firebase/client';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+
+function isLoopbackUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Resolves the API base URL for both server-side and browser callers.
+ * When accessed from a non-localhost origin (e.g. a phone browser on LAN or a tunnel)
+ * and NEXT_PUBLIC_API_URL is unset or points to localhost, returns '' so requests
+ * route through same-origin Next.js `/api/*` rewrites instead of failing against the phone's loopback.
+ */
+export function getApiBaseUrl(): string {
+  const configured = process.env.NEXT_PUBLIC_API_URL?.trim();
+
+  if (typeof window === 'undefined') {
+    return (process.env.API_URL?.trim() || configured || 'http://localhost:4000').replace(/\/$/, '');
+  }
+
+  const currentHost = window.location.hostname.toLowerCase();
+  const isBrowserLoopback = LOOPBACK_HOSTS.has(currentHost);
+
+  if (!configured || isLoopbackUrl(configured)) {
+    if (!isBrowserLoopback) {
+      return '';
+    }
+    return (configured || 'http://localhost:4000').replace(/\/$/, '');
+  }
+
+  return configured.replace(/\/$/, '');
+}
+
+function buildApiUrl(endpoint: string): string {
+  const cleanBase = getApiBaseUrl();
+  const cleanEndpoint = endpoint.replace(/^\//, '');
+  return cleanBase ? `${cleanBase}/${cleanEndpoint}` : `/${cleanEndpoint}`;
+}
 
 export function getAuthToken(): string | null {
   if (typeof window === 'undefined') return null;
@@ -46,9 +87,7 @@ export async function fetchApi<T = unknown>(
   endpoint: string,
   options: RequestInit = {},
 ): Promise<ApiResponse<T>> {
-  const cleanBase = API_BASE_URL.replace(/\/$/, '');
-  const cleanEndpoint = endpoint.replace(/^\//, '');
-  const url = `${cleanBase}/${cleanEndpoint}`;
+  const url = buildApiUrl(endpoint);
 
   try {
     let token: string | null = null;
@@ -133,7 +172,6 @@ export const apiClient = {
       }
 
       try {
-        const cleanBase = API_BASE_URL.replace(/\/$/, '');
         let token: string | null = null;
         if (typeof window !== 'undefined' && auth.currentUser) {
           try {
@@ -144,7 +182,7 @@ export const apiClient = {
         }
 
         const res = await fetch(
-          `${cleanBase}/api/users/check-username?u=${encodeURIComponent(cleanUsername)}`,
+          buildApiUrl(`api/users/check-username?u=${encodeURIComponent(cleanUsername)}`),
           {
             credentials: 'include',
             signal,
@@ -321,8 +359,7 @@ export const apiClient = {
       const formData = new FormData();
       formData.append('file', fileBlob, filename);
 
-      const cleanBase = API_BASE_URL.replace(/\/$/, '');
-      const url = `${cleanBase}/api/storage/upload`;
+      const url = buildApiUrl('api/storage/upload');
 
       try {
         let token: string | null = null;
@@ -385,9 +422,8 @@ export const apiClient = {
       const formData = new FormData();
       formData.append('file', fileBlob, filename);
 
-      const cleanBase = API_BASE_URL.replace(/\/$/, '');
       const query = purpose ? `?purpose=${encodeURIComponent(purpose)}` : '';
-      const url = `${cleanBase}/api/storage/upload${query}`;
+      const url = buildApiUrl(`api/storage/upload${query}`);
 
       return new Promise((resolve) => {
         const xhr = new XMLHttpRequest();

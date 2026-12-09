@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-
-const PUBLIC_ROUTES = ['/login', '/signup', '/forgot-password', '/splash'];
+import { isPublicAppRoute, SESSION_COOKIE_NAME } from '@/lib/auth-routes';
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -17,15 +16,9 @@ export function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  const sessionCookie = request.cookies.get('__session')?.value;
+  const sessionCookie = request.cookies.get(SESSION_COOKIE_NAME)?.value;
   const isAuthenticated = Boolean(sessionCookie);
-
-  const isPublicRoute =
-    pathname === '/' ||
-    (pathname.startsWith('/profile/') && pathname !== '/profile/') ||
-    PUBLIC_ROUTES.some(
-      (route) => pathname === route || pathname.startsWith(`${route}/`),
-    );
+  const isPublicRoute = isPublicAppRoute(pathname);
 
   // 2. Redirect unauthenticated users to /login when requesting protected pages
   if (!isAuthenticated && !isPublicRoute) {
@@ -33,10 +26,21 @@ export function middleware(request: NextRequest) {
     if (pathname !== '/') {
       loginUrl.searchParams.set('redirect', pathname);
     }
-    return NextResponse.redirect(loginUrl);
+    const redirectRes = NextResponse.redirect(loginUrl);
+    redirectRes.headers.set('Cache-Control', 'no-store, must-revalidate');
+    return redirectRes;
   }
 
-  return NextResponse.next();
+  const response = NextResponse.next();
+  if (!isPublicRoute) {
+    response.headers.set(
+      'Cache-Control',
+      'no-store, no-cache, must-revalidate, proxy-revalidate',
+    );
+    response.headers.set('Pragma', 'no-cache');
+  }
+
+  return response;
 }
 
 export const config = {

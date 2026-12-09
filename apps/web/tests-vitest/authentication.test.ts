@@ -70,11 +70,14 @@ describe('Authentication — Firebase Error Mapping, Onboarding Status, Session 
     it('redirects unauthenticated requests on protected routes to /login?redirect=...', () => {
       const protectedPaths = [
         '/profile',
+        '/profile/daniel',
         '/create-profile',
         '/create',
         '/chat',
+        '/chat/daniel',
         '/social',
         '/stories',
+        '/stories/daniel',
         '/search',
       ];
 
@@ -84,17 +87,17 @@ describe('Authentication — Firebase Error Mapping, Onboarding Status, Session 
         expect(res.status).toBe(307);
         const location = res.headers.get('location');
         expect(location).toBe(`http://localhost:3000/login?redirect=${encodeURIComponent(route)}`);
+        expect(res.headers.get('cache-control')).toContain('no-store');
       }
     });
 
-    it('allows public routes and public username profiles without __session cookie', () => {
+    it('allows only home (/) and auth entry routes without __session cookie', () => {
       const publicPaths = [
         '/',
         '/login',
         '/signup',
         '/forgot-password',
         '/splash',
-        '/profile/daniel',
         '/api/auth/session',
         '/images/logo.png',
       ];
@@ -107,7 +110,7 @@ describe('Authentication — Firebase Error Mapping, Onboarding Status, Session 
       }
     });
 
-    it('allows protected routes when __session cookie is present', () => {
+    it('allows protected routes when __session cookie is present with no-store cache headers', () => {
       const req = new NextRequest('http://localhost:3000/profile', {
         headers: {
           cookie: '__session=valid_session_cookie_value',
@@ -116,6 +119,7 @@ describe('Authentication — Firebase Error Mapping, Onboarding Status, Session 
       const res = middleware(req);
       expect(res.status).toBe(200);
       expect(res.headers.get('location')).toBeNull();
+      expect(res.headers.get('cache-control')).toContain('no-store');
     });
   });
 

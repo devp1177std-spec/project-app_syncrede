@@ -18,6 +18,7 @@ import { OnboardingProfileInput } from '@social/validation';
 import { auth, googleProvider } from '@/lib/firebase/client';
 import { formatFirebaseAuthError } from '@/lib/firebase/errors';
 import { apiClient, setAuthToken } from '@/lib/api-client';
+import { isPublicAppRoute } from '@/lib/auth-routes';
 
 export function computeOnboardingStatus(user: {
   onboardingCompletedAt?: Date | string | null;
@@ -71,6 +72,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const isGoogleAuthInProgress = useRef(false);
   const inFlightSyncRef = useRef<{ token: string | null; promise: Promise<boolean> } | null>(null);
   const hadAuthenticatedUserRef = useRef(false);
+  const isLoggingOutRef = useRef(false);
+  const authEpochRef = useRef(0);
 
   // Synchronize server-side session cookie via Route Handler with in-flight deduplication
   const syncServerSession = useCallback(async (token: string | null): Promise<boolean> => {
@@ -127,14 +130,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Listen for real-time Firebase Auth state changes
   useEffect(() => {
     const unsubscribe = onIdTokenChanged(auth, async (currentFirebaseUser) => {
+      if (isLoggingOutRef.current) {
+        return;
+      }
+      const callEpoch = authEpochRef.current;
       setFirebaseUser(currentFirebaseUser);
 
       if (currentFirebaseUser) {
         hadAuthenticatedUserRef.current = true;
         try {
           const idToken = await currentFirebaseUser.getIdToken();
+          if (isLoggingOutRef.current || callEpoch !== authEpochRef.current) return;
           setAuthToken(idToken);
           await syncServerSession(idToken);
+          if (isLoggingOutRef.current || callEpoch !== authEpochRef.current) return;
 
           // Retrieve cached metadata (e.g. username, onboarding status)
           let cachedProfile: Partial<UserProfile> = {};
@@ -234,8 +243,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             // Offline fallback remains active
           }
 
+          if (isLoggingOutRef.current || callEpoch !== authEpochRef.current) return;
           setUser(currentProfile);
         } catch (e: any) {
+          if (isLoggingOutRef.current || callEpoch !== authEpochRef.current) return;
           const isTokenExpired =
             e?.code === 'auth/user-token-expired' ||
             e?.code === 'auth/id-token-expired' ||
@@ -252,6 +263,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             setFirebaseUser(null);
             if (typeof window !== 'undefined') {
               localStorage.removeItem('social_auth_token');
+              if (!isPublicAppRoute(window.location.pathname)) {
+                window.location.replace('/login');
+                return;
+              }
             }
           } else {
             console.error('[Auth Provider] Failed to initialize user token:', e);
@@ -266,9 +281,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (hadToken) {
           await syncServerSession(null);
         }
+        if (isLoggingOutRef.current || callEpoch !== authEpochRef.current) return;
         setUser(null);
+        if (
+          hadToken &&
+          typeof window !== 'undefined' &&
+          !isPublicAppRoute(window.location.pathname)
+        ) {
+          window.location.replace('/login');
+          return;
+        }
       }
 
+      if (isLoggingOutRef.current || callEpoch !== authEpochRef.current) return;
       setIsLoading(false);
     });
 
@@ -306,6 +331,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [syncServerSession]);
 
   const loginWithCredentials = async (identifier: string, pass: string) => {
+    isLoggingOutRef.current = false;
     setIsLoading(true);
     try {
       let emailToUse = identifier.trim();
@@ -383,6 +409,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signUp = async (name: string, email: string, username: string, pass: string) => {
+    isLoggingOutRef.current = false;
     setIsLoading(true);
     try {
       const userCredential = await createUserWithEmailAndPassword(auth, email, pass);
@@ -450,6 +477,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (isGoogleAuthInProgress.current) {
       return { success: false, cancelled: true };
     }
+    isLoggingOutRef.current = false;
     isGoogleAuthInProgress.current = true;
     setIsLoading(true);
 
@@ -669,17 +697,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = async () => {
+    isLoggingOutRef.current = true;
+    authEpochRef.current += 1;
+    hadAuthenticatedUserRef.current = false;
     setIsLoading(true);
 
-    // 1. Immediately purge cached queries and client tokens
+    // 1. Immediately purge tokens, local profile cache, and active queries
+    const uidToClear = user?.id || auth.currentUser?.uid;
     setAuthToken(null);
-    if (typeof window !== 'undefined' && user?.id) {
-      localStorage.removeItem(`profile_${user.id}`);
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('social_auth_token');
+      if (uidToClear) {
+        localStorage.removeItem(`profile_${uidToClear}`);
+      }
     }
     try {
-      queryClient.clear();
+      await queryClient.cancelQueries();
     } catch {
-      // Ignore if queryClient cannot be cleared
+      // Ignore if active queries cannot be cancelled
     }
 
     // 2. Terminate client Firebase Auth session
@@ -692,10 +727,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // 3. Clear server-side session cookie
     await syncServerSession(null);
 
+    try {
+      queryClient.clear();
+    } catch {
+      // Ignore if queryClient cannot be cleared
+    }
+
     setUser(null);
     setFirebaseUser(null);
+
+    // 4. Replace location to /login so browser history & router cache retain no internal pages
+    if (typeof window !== 'undefined') {
+      window.location.replace('/login');
+      return;
+    }
+
     setIsLoading(false);
-    router.push('/login');
+    router.replace('/login');
   };
 
   const isAuthenticated = Boolean(user && firebaseUser);

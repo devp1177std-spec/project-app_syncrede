@@ -3,7 +3,9 @@
     "argv": [
       "C:\\Program Files\\nodejs\\node.exe",
       "C:\\Users\\AFIZ\\Documents\\gg-ag-1-pr\\node_modules\\@playwright\\test\\cli.js",
-      "test"
+      "test",
+      "tests-e2e/specs/authentication.spec.ts",
+      "tests-e2e/specs/user-profiles.spec.ts"
     ],
     "configFile": "C:\\Users\\AFIZ\\Documents\\gg-ag-1-pr\\apps\\web\\playwright.config.ts",
     "rootDir": "C:/Users/AFIZ/Documents/gg-ag-1-pr/apps/web/tests-e2e/specs",
@@ -120,7 +122,7 @@
           "column": 6,
           "specs": [
             {
-              "title": "Middleware protects private routes and allows public routes without __session cookie",
+              "title": "Middleware protects private routes (including /profile/[username]) and allows only home & auth routes without __session cookie",
               "ok": true,
               "tags": [],
               "tests": [
@@ -135,12 +137,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 6099,
+                      "duration": 8195,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-08T14:46:10.003Z",
+                      "startTime": "2026-12-09T16:40:36.580Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -148,7 +150,7 @@
                   "status": "expected"
                 }
               ],
-              "id": "70f6afe7e350c931056e-2dbd2e66207198e8a502",
+              "id": "70f6afe7e350c931056e-4e07e69fae7d3ea4a0e6",
               "file": "authentication.spec.ts",
               "line": 21,
               "column": 3
@@ -169,12 +171,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 3190,
+                      "duration": 2972,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-08T14:46:16.368Z",
+                      "startTime": "2026-12-09T16:40:45.968Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -184,7 +186,7 @@
               ],
               "id": "70f6afe7e350c931056e-92df69952a754d5189c5",
               "file": "authentication.spec.ts",
-              "line": 38,
+              "line": 46,
               "column": 3
             },
             {
@@ -203,12 +205,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 3003,
+                      "duration": 3892,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-08T14:46:19.574Z",
+                      "startTime": "2026-12-09T16:40:48.955Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -218,7 +220,7 @@
               ],
               "id": "70f6afe7e350c931056e-7ec81c295817a27defb7",
               "file": "authentication.spec.ts",
-              "line": 155,
+              "line": 163,
               "column": 3
             },
             {
@@ -237,12 +239,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 2245,
+                      "duration": 1909,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-08T14:46:22.595Z",
+                      "startTime": "2026-12-09T16:40:52.863Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -252,7 +254,7 @@
               ],
               "id": "70f6afe7e350c931056e-fe3931b337da8ad8e4ae",
               "file": "authentication.spec.ts",
-              "line": 174,
+              "line": 182,
               "column": 3
             },
             {
@@ -271,12 +273,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1817,
+                      "duration": 1658,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-08T14:46:24.860Z",
+                      "startTime": "2026-12-09T16:40:54.787Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -286,7 +288,7 @@
               ],
               "id": "70f6afe7e350c931056e-d2c59505ce0a6131bce3",
               "file": "authentication.spec.ts",
-              "line": 191,
+              "line": 199,
               "column": 3
             },
             {
@@ -305,12 +307,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 3710,
+                      "duration": 2442,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-08T14:46:26.693Z",
+                      "startTime": "2026-12-09T16:40:56.458Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -320,62 +322,11 @@
               ],
               "id": "70f6afe7e350c931056e-ab7f48889e9858ed6159",
               "file": "authentication.spec.ts",
-              "line": 215,
-              "column": 3
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "title": "core-infrastructure.spec.ts",
-      "file": "core-infrastructure.spec.ts",
-      "column": 0,
-      "line": 0,
-      "specs": [],
-      "suites": [
-        {
-          "title": "Core Infrastructure E2E — NestJS API, PostgreSQL, Redis, Logging, Rate Limiting & Swagger",
-          "file": "core-infrastructure.spec.ts",
-          "line": 5,
-          "column": 6,
-          "specs": [
-            {
-              "title": "GET /api/health confirms PostgreSQL & Redis are up with standard API envelope",
-              "ok": true,
-              "tags": [],
-              "tests": [
-                {
-                  "timeout": 30000,
-                  "annotations": [],
-                  "expectedStatus": "passed",
-                  "projectId": "chromium",
-                  "projectName": "chromium",
-                  "results": [
-                    {
-                      "workerIndex": 0,
-                      "parallelIndex": 0,
-                      "status": "passed",
-                      "duration": 217,
-                      "errors": [],
-                      "stdout": [],
-                      "stderr": [],
-                      "retry": 0,
-                      "startTime": "2026-12-08T14:46:30.440Z",
-                      "annotations": [],
-                      "attachments": []
-                    }
-                  ],
-                  "status": "expected"
-                }
-              ],
-              "id": "62a31add1a93978d0011-08f166bdd709874f4061",
-              "file": "core-infrastructure.spec.ts",
-              "line": 6,
+              "line": 223,
               "column": 3
             },
             {
-              "title": "Swagger UI (/api/docs) renders Social Media Platform API docs & OpenAPI JSON (/api/docs-json)",
+              "title": "Logging out from an internal page redirects only to /login and blocks returning to internal pages",
               "ok": true,
               "tags": [],
               "tests": [
@@ -390,12 +341,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 1281,
+                      "duration": 6455,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-08T14:46:30.673Z",
+                      "startTime": "2026-12-09T16:40:58.917Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -403,623 +354,10 @@
                   "status": "expected"
                 }
               ],
-              "id": "62a31add1a93978d0011-1b1397adee77f6142dea",
-              "file": "core-infrastructure.spec.ts",
-              "line": 27,
+              "id": "70f6afe7e350c931056e-dd5373112245e2f6c0c0",
+              "file": "authentication.spec.ts",
+              "line": 265,
               "column": 3
-            },
-            {
-              "title": "ValidationPipe & GlobalExceptionFilter return normalized error envelope and preserve CORS",
-              "ok": true,
-              "tags": [],
-              "tests": [
-                {
-                  "timeout": 30000,
-                  "annotations": [],
-                  "expectedStatus": "passed",
-                  "projectId": "chromium",
-                  "projectName": "chromium",
-                  "results": [
-                    {
-                      "workerIndex": 0,
-                      "parallelIndex": 0,
-                      "status": "passed",
-                      "duration": 31,
-                      "errors": [],
-                      "stdout": [],
-                      "stderr": [],
-                      "retry": 0,
-                      "startTime": "2026-12-08T14:46:31.970Z",
-                      "annotations": [],
-                      "attachments": []
-                    }
-                  ],
-                  "status": "expected"
-                }
-              ],
-              "id": "62a31add1a93978d0011-94ea53bf91f36f0e3cd9",
-              "file": "core-infrastructure.spec.ts",
-              "line": 43,
-              "column": 3
-            },
-            {
-              "title": "Redis-backed ThrottlerGuard returns X-RateLimit headers and enforces 429 on burst",
-              "ok": true,
-              "tags": [],
-              "tests": [
-                {
-                  "timeout": 30000,
-                  "annotations": [],
-                  "expectedStatus": "passed",
-                  "projectId": "chromium",
-                  "projectName": "chromium",
-                  "results": [
-                    {
-                      "workerIndex": 0,
-                      "parallelIndex": 0,
-                      "status": "passed",
-                      "duration": 1251,
-                      "errors": [],
-                      "stdout": [],
-                      "stderr": [],
-                      "retry": 0,
-                      "startTime": "2026-12-08T14:46:32.013Z",
-                      "annotations": [],
-                      "attachments": []
-                    }
-                  ],
-                  "status": "expected"
-                }
-              ],
-              "id": "62a31add1a93978d0011-c103f11324e49992bcc0",
-              "file": "core-infrastructure.spec.ts",
-              "line": 63,
-              "column": 3
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "title": "responsive-design.spec.ts",
-      "file": "responsive-design.spec.ts",
-      "column": 0,
-      "line": 0,
-      "specs": [],
-      "suites": [
-        {
-          "title": "Responsive Design E2E — Breakpoint Matrix & Interactive Layouts",
-          "file": "responsive-design.spec.ts",
-          "line": 183,
-          "column": 6,
-          "specs": [
-            {
-              "title": "Home feed: Active Stories rail visibility at 320px/768px/1440px + Comments & Report dialogs",
-              "ok": true,
-              "tags": [],
-              "tests": [
-                {
-                  "timeout": 30000,
-                  "annotations": [],
-                  "expectedStatus": "passed",
-                  "projectId": "chromium",
-                  "projectName": "chromium",
-                  "results": [
-                    {
-                      "workerIndex": 0,
-                      "parallelIndex": 0,
-                      "status": "passed",
-                      "duration": 4005,
-                      "errors": [],
-                      "stdout": [],
-                      "stderr": [],
-                      "retry": 0,
-                      "startTime": "2026-12-08T14:48:04.907Z",
-                      "annotations": [],
-                      "attachments": []
-                    }
-                  ],
-                  "status": "expected"
-                }
-              ],
-              "id": "a027f4963a965b420d0c-9b12384460e4e2d1b6da",
-              "file": "responsive-design.spec.ts",
-              "line": 237,
-              "column": 3
-            },
-            {
-              "title": "Social discovery page: Community modal fits inside 320px and 1440px viewports",
-              "ok": true,
-              "tags": [],
-              "tests": [
-                {
-                  "timeout": 30000,
-                  "annotations": [],
-                  "expectedStatus": "passed",
-                  "projectId": "chromium",
-                  "projectName": "chromium",
-                  "results": [
-                    {
-                      "workerIndex": 0,
-                      "parallelIndex": 0,
-                      "status": "passed",
-                      "duration": 2816,
-                      "errors": [],
-                      "stdout": [],
-                      "stderr": [],
-                      "retry": 0,
-                      "startTime": "2026-12-08T14:48:08.940Z",
-                      "annotations": [],
-                      "attachments": []
-                    }
-                  ],
-                  "status": "expected"
-                }
-              ],
-              "id": "a027f4963a965b420d0c-81bbbd0dea5e00bb3912",
-              "file": "responsive-design.spec.ts",
-              "line": 285,
-              "column": 3
-            },
-            {
-              "title": "Chat view: split-pane Messages sidebar adapts at <768px vs >=768px and diagram modal fits viewport",
-              "ok": true,
-              "tags": [],
-              "tests": [
-                {
-                  "timeout": 30000,
-                  "annotations": [],
-                  "expectedStatus": "passed",
-                  "projectId": "chromium",
-                  "projectName": "chromium",
-                  "results": [
-                    {
-                      "workerIndex": 0,
-                      "parallelIndex": 0,
-                      "status": "passed",
-                      "duration": 2172,
-                      "errors": [],
-                      "stdout": [],
-                      "stderr": [],
-                      "retry": 0,
-                      "startTime": "2026-12-08T14:48:11.774Z",
-                      "annotations": [],
-                      "attachments": []
-                    }
-                  ],
-                  "status": "expected"
-                }
-              ],
-              "id": "a027f4963a965b420d0c-8c30b7c1665080bf3e06",
-              "file": "responsive-design.spec.ts",
-              "line": 311,
-              "column": 3
-            },
-            {
-              "title": "Profile page: 3D flip card, EditProfileModal sizing, and grid column scaling",
-              "ok": true,
-              "tags": [],
-              "tests": [
-                {
-                  "timeout": 30000,
-                  "annotations": [],
-                  "expectedStatus": "passed",
-                  "projectId": "chromium",
-                  "projectName": "chromium",
-                  "results": [
-                    {
-                      "workerIndex": 0,
-                      "parallelIndex": 0,
-                      "status": "passed",
-                      "duration": 4247,
-                      "errors": [],
-                      "stdout": [],
-                      "stderr": [],
-                      "retry": 0,
-                      "startTime": "2026-12-08T14:48:13.966Z",
-                      "annotations": [],
-                      "attachments": []
-                    }
-                  ],
-                  "status": "expected"
-                }
-              ],
-              "id": "a027f4963a965b420d0c-98c105ba5fa313955208",
-              "file": "responsive-design.spec.ts",
-              "line": 340,
-              "column": 3
-            },
-            {
-              "title": "Create camera view: permission overlay card does not overlap top toolbar or bottom mode toggle",
-              "ok": true,
-              "tags": [],
-              "tests": [
-                {
-                  "timeout": 30000,
-                  "annotations": [],
-                  "expectedStatus": "passed",
-                  "projectId": "chromium",
-                  "projectName": "chromium",
-                  "results": [
-                    {
-                      "workerIndex": 0,
-                      "parallelIndex": 0,
-                      "status": "passed",
-                      "duration": 4401,
-                      "errors": [],
-                      "stdout": [],
-                      "stderr": [],
-                      "retry": 0,
-                      "startTime": "2026-12-08T14:48:18.247Z",
-                      "annotations": [],
-                      "attachments": []
-                    }
-                  ],
-                  "status": "expected"
-                }
-              ],
-              "id": "a027f4963a965b420d0c-17ddc9f9e989698c2f84",
-              "file": "responsive-design.spec.ts",
-              "line": 382,
-              "column": 3
-            }
-          ],
-          "suites": [
-            {
-              "title": "Public routes have zero horizontal overflow across all 5 breakpoints",
-              "file": "responsive-design.spec.ts",
-              "line": 184,
-              "column": 8,
-              "specs": [
-                {
-                  "title": "small-mobile (320x568) — public & auth routes",
-                  "ok": true,
-                  "tags": [],
-                  "tests": [
-                    {
-                      "timeout": 30000,
-                      "annotations": [],
-                      "expectedStatus": "passed",
-                      "projectId": "chromium",
-                      "projectName": "chromium",
-                      "results": [
-                        {
-                          "workerIndex": 0,
-                          "parallelIndex": 0,
-                          "status": "passed",
-                          "duration": 5323,
-                          "errors": [],
-                          "stdout": [],
-                          "stderr": [],
-                          "retry": 0,
-                          "startTime": "2026-12-08T14:46:33.297Z",
-                          "annotations": [],
-                          "attachments": []
-                        }
-                      ],
-                      "status": "expected"
-                    }
-                  ],
-                  "id": "a027f4963a965b420d0c-a5d800f1bfbfd2c39222",
-                  "file": "responsive-design.spec.ts",
-                  "line": 186,
-                  "column": 7
-                },
-                {
-                  "title": "standard-mobile (375x812) — public & auth routes",
-                  "ok": true,
-                  "tags": [],
-                  "tests": [
-                    {
-                      "timeout": 30000,
-                      "annotations": [],
-                      "expectedStatus": "passed",
-                      "projectId": "chromium",
-                      "projectName": "chromium",
-                      "results": [
-                        {
-                          "workerIndex": 0,
-                          "parallelIndex": 0,
-                          "status": "passed",
-                          "duration": 3956,
-                          "errors": [],
-                          "stdout": [],
-                          "stderr": [],
-                          "retry": 0,
-                          "startTime": "2026-12-08T14:46:38.635Z",
-                          "annotations": [],
-                          "attachments": []
-                        }
-                      ],
-                      "status": "expected"
-                    }
-                  ],
-                  "id": "a027f4963a965b420d0c-9b73bbf11120bd0600e2",
-                  "file": "responsive-design.spec.ts",
-                  "line": 186,
-                  "column": 7
-                },
-                {
-                  "title": "tablet (768x1024) — public & auth routes",
-                  "ok": true,
-                  "tags": [],
-                  "tests": [
-                    {
-                      "timeout": 30000,
-                      "annotations": [],
-                      "expectedStatus": "passed",
-                      "projectId": "chromium",
-                      "projectName": "chromium",
-                      "results": [
-                        {
-                          "workerIndex": 0,
-                          "parallelIndex": 0,
-                          "status": "passed",
-                          "duration": 3911,
-                          "errors": [],
-                          "stdout": [],
-                          "stderr": [],
-                          "retry": 0,
-                          "startTime": "2026-12-08T14:46:42.607Z",
-                          "annotations": [],
-                          "attachments": []
-                        }
-                      ],
-                      "status": "expected"
-                    }
-                  ],
-                  "id": "a027f4963a965b420d0c-f74fbf050e571abc5535",
-                  "file": "responsive-design.spec.ts",
-                  "line": 186,
-                  "column": 7
-                },
-                {
-                  "title": "laptop (1280x800) — public & auth routes",
-                  "ok": true,
-                  "tags": [],
-                  "tests": [
-                    {
-                      "timeout": 30000,
-                      "annotations": [],
-                      "expectedStatus": "passed",
-                      "projectId": "chromium",
-                      "projectName": "chromium",
-                      "results": [
-                        {
-                          "workerIndex": 0,
-                          "parallelIndex": 0,
-                          "status": "passed",
-                          "duration": 3948,
-                          "errors": [],
-                          "stdout": [],
-                          "stderr": [],
-                          "retry": 0,
-                          "startTime": "2026-12-08T14:46:46.534Z",
-                          "annotations": [],
-                          "attachments": []
-                        }
-                      ],
-                      "status": "expected"
-                    }
-                  ],
-                  "id": "a027f4963a965b420d0c-528bbd496d4a21aeb3e9",
-                  "file": "responsive-design.spec.ts",
-                  "line": 186,
-                  "column": 7
-                },
-                {
-                  "title": "desktop (1440x900) — public & auth routes",
-                  "ok": true,
-                  "tags": [],
-                  "tests": [
-                    {
-                      "timeout": 30000,
-                      "annotations": [],
-                      "expectedStatus": "passed",
-                      "projectId": "chromium",
-                      "projectName": "chromium",
-                      "results": [
-                        {
-                          "workerIndex": 0,
-                          "parallelIndex": 0,
-                          "status": "passed",
-                          "duration": 3832,
-                          "errors": [],
-                          "stdout": [],
-                          "stderr": [],
-                          "retry": 0,
-                          "startTime": "2026-12-08T14:46:50.497Z",
-                          "annotations": [],
-                          "attachments": []
-                        }
-                      ],
-                      "status": "expected"
-                    }
-                  ],
-                  "id": "a027f4963a965b420d0c-5b9d7d94a3cec86ae3dd",
-                  "file": "responsive-design.spec.ts",
-                  "line": 186,
-                  "column": 7
-                }
-              ]
-            },
-            {
-              "title": "App & standalone routes have zero overflow & adaptive navigation across 5 breakpoints",
-              "file": "responsive-design.spec.ts",
-              "line": 198,
-              "column": 8,
-              "specs": [
-                {
-                  "title": "small-mobile (320x568) — app routes & nav switch",
-                  "ok": true,
-                  "tags": [],
-                  "tests": [
-                    {
-                      "timeout": 30000,
-                      "annotations": [],
-                      "expectedStatus": "passed",
-                      "projectId": "chromium",
-                      "projectName": "chromium",
-                      "results": [
-                        {
-                          "workerIndex": 0,
-                          "parallelIndex": 0,
-                          "status": "passed",
-                          "duration": 20771,
-                          "errors": [],
-                          "stdout": [],
-                          "stderr": [],
-                          "retry": 0,
-                          "startTime": "2026-12-08T14:46:54.346Z",
-                          "annotations": [],
-                          "attachments": []
-                        }
-                      ],
-                      "status": "expected"
-                    }
-                  ],
-                  "id": "a027f4963a965b420d0c-69afd6b3c45c219afdee",
-                  "file": "responsive-design.spec.ts",
-                  "line": 200,
-                  "column": 7
-                },
-                {
-                  "title": "standard-mobile (375x812) — app routes & nav switch",
-                  "ok": true,
-                  "tags": [],
-                  "tests": [
-                    {
-                      "timeout": 30000,
-                      "annotations": [],
-                      "expectedStatus": "passed",
-                      "projectId": "chromium",
-                      "projectName": "chromium",
-                      "results": [
-                        {
-                          "workerIndex": 0,
-                          "parallelIndex": 0,
-                          "status": "passed",
-                          "duration": 12232,
-                          "errors": [],
-                          "stdout": [],
-                          "stderr": [],
-                          "retry": 0,
-                          "startTime": "2026-12-08T14:47:15.132Z",
-                          "annotations": [],
-                          "attachments": []
-                        }
-                      ],
-                      "status": "expected"
-                    }
-                  ],
-                  "id": "a027f4963a965b420d0c-7f546656a8cccf0eee10",
-                  "file": "responsive-design.spec.ts",
-                  "line": 200,
-                  "column": 7
-                },
-                {
-                  "title": "tablet (768x1024) — app routes & nav switch",
-                  "ok": true,
-                  "tags": [],
-                  "tests": [
-                    {
-                      "timeout": 30000,
-                      "annotations": [],
-                      "expectedStatus": "passed",
-                      "projectId": "chromium",
-                      "projectName": "chromium",
-                      "results": [
-                        {
-                          "workerIndex": 0,
-                          "parallelIndex": 0,
-                          "status": "passed",
-                          "duration": 12408,
-                          "errors": [],
-                          "stdout": [],
-                          "stderr": [],
-                          "retry": 0,
-                          "startTime": "2026-12-08T14:47:27.388Z",
-                          "annotations": [],
-                          "attachments": []
-                        }
-                      ],
-                      "status": "expected"
-                    }
-                  ],
-                  "id": "a027f4963a965b420d0c-f387b4b512d30b550af8",
-                  "file": "responsive-design.spec.ts",
-                  "line": 200,
-                  "column": 7
-                },
-                {
-                  "title": "laptop (1280x800) — app routes & nav switch",
-                  "ok": true,
-                  "tags": [],
-                  "tests": [
-                    {
-                      "timeout": 30000,
-                      "annotations": [],
-                      "expectedStatus": "passed",
-                      "projectId": "chromium",
-                      "projectName": "chromium",
-                      "results": [
-                        {
-                          "workerIndex": 0,
-                          "parallelIndex": 0,
-                          "status": "passed",
-                          "duration": 12590,
-                          "errors": [],
-                          "stdout": [],
-                          "stderr": [],
-                          "retry": 0,
-                          "startTime": "2026-12-08T14:47:39.818Z",
-                          "annotations": [],
-                          "attachments": []
-                        }
-                      ],
-                      "status": "expected"
-                    }
-                  ],
-                  "id": "a027f4963a965b420d0c-72f3e4de8e93528004a8",
-                  "file": "responsive-design.spec.ts",
-                  "line": 200,
-                  "column": 7
-                },
-                {
-                  "title": "desktop (1440x900) — app routes & nav switch",
-                  "ok": true,
-                  "tags": [],
-                  "tests": [
-                    {
-                      "timeout": 30000,
-                      "annotations": [],
-                      "expectedStatus": "passed",
-                      "projectId": "chromium",
-                      "projectName": "chromium",
-                      "results": [
-                        {
-                          "workerIndex": 0,
-                          "parallelIndex": 0,
-                          "status": "passed",
-                          "duration": 12450,
-                          "errors": [],
-                          "stdout": [],
-                          "stderr": [],
-                          "retry": 0,
-                          "startTime": "2026-12-08T14:47:52.431Z",
-                          "annotations": [],
-                          "attachments": []
-                        }
-                      ],
-                      "status": "expected"
-                    }
-                  ],
-                  "id": "a027f4963a965b420d0c-7b232a7139e597a01d0a",
-                  "file": "responsive-design.spec.ts",
-                  "line": 200,
-                  "column": 7
-                }
-              ]
             }
           ]
         }
@@ -1054,12 +392,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 3784,
+                      "duration": 3169,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-08T14:48:22.682Z",
+                      "startTime": "2026-12-09T16:41:05.403Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -1088,12 +426,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 2413,
+                      "duration": 2464,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-08T14:48:26.484Z",
+                      "startTime": "2026-12-09T16:41:08.585Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -1122,12 +460,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 2430,
+                      "duration": 2558,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-08T14:48:28.914Z",
+                      "startTime": "2026-12-09T16:41:11.063Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -1156,12 +494,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 2431,
+                      "duration": 4522,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-12-08T14:48:31.374Z",
+                      "startTime": "2026-12-09T16:41:13.639Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -1181,9 +519,9 @@
   ],
   "errors": [],
   "stats": {
-    "startTime": "2026-12-08T14:46:09.356Z",
-    "duration": 145361.923,
-    "expected": 29,
+    "startTime": "2026-12-09T16:40:36.091Z",
+    "duration": 42411.811,
+    "expected": 11,
     "skipped": 0,
     "unexpected": 0,
     "flaky": 0

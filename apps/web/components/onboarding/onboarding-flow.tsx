@@ -136,17 +136,6 @@ export function OnboardingFlow() {
     }
   }, [isAuthLoading, isAuthenticated, router]);
 
-  // Onboarding guard: already completed or skipped -> /
-  useEffect(() => {
-    if (
-      !isAuthLoading &&
-      isAuthenticated &&
-      (onboardingStatus === 'COMPLETED' || onboardingStatus === 'SKIPPED' || isOnboarded)
-    ) {
-      router.push('/');
-    }
-  }, [isAuthLoading, isAuthenticated, onboardingStatus, isOnboarded, router]);
-
   const onboardingQuery = useQuery({
     queryKey: ['onboarding-state', user?.id],
     queryFn: async () => {
@@ -160,6 +149,23 @@ export function OnboardingFlow() {
     retry: 1,
     staleTime: 30_000,
   });
+
+  const isServerOnboarded =
+    onboardingQuery.data?.status === 'COMPLETED' || onboardingQuery.data?.status === 'SKIPPED';
+
+  // Onboarding guard: already completed or skipped -> /
+  useEffect(() => {
+    if (
+      !isAuthLoading &&
+      isAuthenticated &&
+      (onboardingStatus === 'COMPLETED' ||
+        onboardingStatus === 'SKIPPED' ||
+        isOnboarded ||
+        isServerOnboarded)
+    ) {
+      router.push('/');
+    }
+  }, [isAuthLoading, isAuthenticated, onboardingStatus, isOnboarded, isServerOnboarded, router]);
 
   // Hydrate form & step from server state once on load
   useEffect(() => {
@@ -441,7 +447,10 @@ export function OnboardingFlow() {
   if (
     isAuthLoading ||
     (isAuthenticated &&
-      (onboardingStatus === 'COMPLETED' || onboardingStatus === 'SKIPPED' || isOnboarded))
+      (onboardingStatus === 'COMPLETED' ||
+        onboardingStatus === 'SKIPPED' ||
+        isOnboarded ||
+        isServerOnboarded))
   ) {
     return <PageLoader label="Preparing your profile..." />;
   }

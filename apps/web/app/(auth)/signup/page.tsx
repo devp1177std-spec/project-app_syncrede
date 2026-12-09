@@ -29,7 +29,15 @@ import { useUsernameCheck } from '@/hooks/use-username-check';
 function SignUpForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { signUp, loginWithGoogle, loginWithApple, isOnboarded, user, isLoading } = useAuth();
+  const {
+    signUp,
+    loginWithGoogle,
+    loginWithApple,
+    isOnboarded,
+    isProfileSynced,
+    user,
+    isLoading,
+  } = useAuth();
   const redirectTarget = searchParams.get('redirect') || '/';
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -40,13 +48,13 @@ function SignUpForm() {
   // If user is already authenticated on the client, redirect based on onboarding status
   useEffect(() => {
     if (!isLoading && user) {
-      if (isOnboarded) {
+      if (isOnboarded || !isProfileSynced) {
         router.replace(redirectTarget);
       } else {
         router.replace('/create-profile');
       }
     }
-  }, [user, isLoading, isOnboarded, router, redirectTarget]);
+  }, [user, isLoading, isOnboarded, isProfileSynced, router, redirectTarget]);
 
   const {
     register,
@@ -95,7 +103,12 @@ function SignUpForm() {
     try {
       const res = await loginWithGoogle();
       if (res.success) {
-        if (res.onboardingStatus === 'COMPLETED' || res.onboardingStatus === 'SKIPPED' || res.isOnboarded) {
+        if (
+          res.onboardingStatus === 'COMPLETED' ||
+          res.onboardingStatus === 'SKIPPED' ||
+          res.isOnboarded ||
+          res.isProfileSynced === false
+        ) {
           router.push('/');
         } else {
           router.push('/create-profile');

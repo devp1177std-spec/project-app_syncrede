@@ -39,12 +39,14 @@ interface AuthContextValue {
   isProfileCompleted: boolean;
   isOnboardingSkipped: boolean;
   isProfilePending: boolean;
+  isProfileSynced: boolean;
   onboardingStatus: OnboardingStatus;
   loginWithCredentials: (identifier: string, pass: string) => Promise<{
     success: boolean;
     error?: string;
     onboardingStatus?: OnboardingStatus;
     isOnboarded?: boolean;
+    isProfileSynced?: boolean;
   }>;
   signUp: (name: string, email: string, username: string, pass: string) => Promise<{ success: boolean; error?: string }>;
   loginWithGoogle: () => Promise<{
@@ -53,6 +55,7 @@ interface AuthContextValue {
     cancelled?: boolean;
     onboardingStatus?: OnboardingStatus;
     isOnboarded?: boolean;
+    isProfileSynced?: boolean;
   }>;
   loginWithApple: () => Promise<{ success: boolean; error?: string }>;
   sendPasswordReset: (email: string) => Promise<{ success: boolean; error?: string }>;
@@ -67,6 +70,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isProfileSynced, setIsProfileSynced] = useState(false);
   const router = useRouter();
   const queryClient = useQueryClient();
   const isGoogleAuthInProgress = useRef(false);
@@ -127,6 +131,130 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return syncPromise;
   }, []);
 
+  /**
+   * Resolves the user's profile from the backend API, falling back to cached
+   * localStorage metadata only if explicit onboarding state was previously saved.
+   * Returns `isProfileSynced: false` when the backend is unreachable and no cache exists
+   * so existing users are not misclassified as un-onboarded.
+   */
+  const fetchAndSyncUserProfile = useCallback(
+    async (
+      currentFirebaseUser: FirebaseUser,
+    ): Promise<{ profile: UserProfile; isProfileSynced: boolean }> => {
+      let cachedProfile: Partial<UserProfile> = {};
+      if (typeof window !== 'undefined') {
+        const raw = localStorage.getItem(`profile_${currentFirebaseUser.uid}`);
+        if (raw) {
+          try {
+            cachedProfile = JSON.parse(raw);
+          } catch {
+            // ignore cache parse errors
+          }
+        }
+      }
+
+      const hasCachedStatus = Boolean(
+        cachedProfile.onboardingStatus ||
+          cachedProfile.onboardingCompletedAt ||
+          cachedProfile.onboardingSkipped,
+      );
+
+      const defaultUsername =
+        cachedProfile.username ||
+        currentFirebaseUser.displayName?.toLowerCase().replace(/[^a-z0-9_]/g, '_') ||
+        currentFirebaseUser.email?.split('@')[0] ||
+        null;
+
+      const initialCompletedAt = cachedProfile.onboardingCompletedAt || null;
+      const initialSkipped = cachedProfile.onboardingSkipped || false;
+      const initialStatus =
+        cachedProfile.onboardingStatus ||
+        computeOnboardingStatus({
+          onboardingCompletedAt: initialCompletedAt,
+          onboardingSkipped: initialSkipped,
+        });
+
+      let currentProfile: UserProfile = {
+        id: currentFirebaseUser.uid,
+        name:
+          currentFirebaseUser.displayName ||
+          currentFirebaseUser.email?.split('@')[0] ||
+          'User',
+        email: currentFirebaseUser.email || '',
+        username: defaultUsername,
+        avatarUrl: cachedProfile.avatarUrl || currentFirebaseUser.photoURL || null,
+        bio: cachedProfile.bio || null,
+        location: cachedProfile.location || null,
+        website: cachedProfile.website || null,
+        isVerified: currentFirebaseUser.emailVerified,
+        onboardingCompletedAt: initialCompletedAt,
+        onboardingSkipped: initialSkipped,
+        onboardingStatus: initialStatus,
+        createdAt: currentFirebaseUser.metadata.creationTime || new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+
+      try {
+        const res = await apiClient.users.getMe();
+        if (res.success && res.data) {
+          const live = res.data;
+          const liveCompletedAt =
+            live.onboardingCompletedAt !== undefined
+              ? live.onboardingCompletedAt
+              : currentProfile.onboardingCompletedAt;
+          const liveSkipped =
+            live.onboardingSkipped !== undefined
+              ? live.onboardingSkipped
+              : currentProfile.onboardingSkipped;
+          const liveStatus =
+            live.onboardingStatus ||
+            computeOnboardingStatus({
+              onboardingCompletedAt: liveCompletedAt,
+              onboardingSkipped: liveSkipped,
+            });
+
+          currentProfile = {
+            ...currentProfile,
+            name: live.displayName || currentProfile.name,
+            username: live.username || currentProfile.username,
+            avatarUrl: live.avatar || currentProfile.avatarUrl,
+            coverImage: live.cover !== undefined ? live.cover : currentProfile.coverImage,
+            avatarCrop: live.avatarCrop !== undefined ? live.avatarCrop : currentProfile.avatarCrop,
+            coverFocal: live.coverFocal !== undefined ? live.coverFocal : currentProfile.coverFocal,
+            accountType: live.accountType || currentProfile.accountType,
+            onboardingStep: live.onboardingStep ?? currentProfile.onboardingStep,
+            links: live.links ?? currentProfile.links,
+            businessDetails:
+              live.businessDetails !== undefined
+                ? live.businessDetails
+                : currentProfile.businessDetails,
+            completeness: live.completeness ?? currentProfile.completeness,
+            bio: live.bio ?? currentProfile.bio,
+            location: live.location !== undefined ? live.location : currentProfile.location,
+            website: live.website !== undefined ? live.website : currentProfile.website,
+            isVerified: live.verified ?? currentProfile.isVerified,
+            onboardingCompletedAt: liveCompletedAt,
+            onboardingSkipped: liveSkipped,
+            onboardingStatus: liveStatus,
+          };
+
+          if (typeof window !== 'undefined') {
+            localStorage.setItem(
+              `profile_${currentFirebaseUser.uid}`,
+              JSON.stringify(currentProfile),
+            );
+          }
+          return { profile: currentProfile, isProfileSynced: true };
+        }
+      } catch {
+        // Fall back to cached metadata below
+      }
+
+      return { profile: currentProfile, isProfileSynced: hasCachedStatus };
+    },
+    [],
+  );
+
   // Listen for real-time Firebase Auth state changes
   useEffect(() => {
     const unsubscribe = onIdTokenChanged(auth, async (currentFirebaseUser) => {
@@ -145,106 +273,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           await syncServerSession(idToken);
           if (isLoggingOutRef.current || callEpoch !== authEpochRef.current) return;
 
-          // Retrieve cached metadata (e.g. username, onboarding status)
-          let cachedProfile: Partial<UserProfile> = {};
-          if (typeof window !== 'undefined') {
-            const raw = localStorage.getItem(`profile_${currentFirebaseUser.uid}`);
-            if (raw) {
-              try {
-                cachedProfile = JSON.parse(raw);
-              } catch {
-                // ignore cache parse errors
-              }
-            }
-          }
-
-          const defaultUsername =
-            cachedProfile.username ||
-            currentFirebaseUser.displayName?.toLowerCase().replace(/[^a-z0-9_]/g, '_') ||
-            currentFirebaseUser.email?.split('@')[0] ||
-            null;
-
-          const initialCompletedAt = cachedProfile.onboardingCompletedAt || null;
-          const initialSkipped = cachedProfile.onboardingSkipped || false;
-          const initialStatus =
-            cachedProfile.onboardingStatus ||
-            computeOnboardingStatus({
-              onboardingCompletedAt: initialCompletedAt,
-              onboardingSkipped: initialSkipped,
-            });
-
-          let currentProfile: UserProfile = {
-            id: currentFirebaseUser.uid,
-            name: currentFirebaseUser.displayName || currentFirebaseUser.email?.split('@')[0] || 'User',
-            email: currentFirebaseUser.email || '',
-            username: defaultUsername,
-            avatarUrl: cachedProfile.avatarUrl || currentFirebaseUser.photoURL || null,
-            bio: cachedProfile.bio || null,
-            location: cachedProfile.location || null,
-            website: cachedProfile.website || null,
-            isVerified: currentFirebaseUser.emailVerified,
-            onboardingCompletedAt: initialCompletedAt,
-            onboardingSkipped: initialSkipped,
-            onboardingStatus: initialStatus,
-            createdAt: currentFirebaseUser.metadata.creationTime || new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-          };
-
-          // Authoritatively fetch live profile from backend before completing loading
-          try {
-            const res = await apiClient.users.getMe();
-            if (res.success && res.data) {
-              const live = res.data;
-              const liveCompletedAt =
-                live.onboardingCompletedAt !== undefined
-                  ? live.onboardingCompletedAt
-                  : currentProfile.onboardingCompletedAt;
-              const liveSkipped =
-                live.onboardingSkipped !== undefined
-                  ? live.onboardingSkipped
-                  : currentProfile.onboardingSkipped;
-              const liveStatus =
-                live.onboardingStatus ||
-                computeOnboardingStatus({
-                  onboardingCompletedAt: liveCompletedAt,
-                  onboardingSkipped: liveSkipped,
-                });
-
-              currentProfile = {
-                ...currentProfile,
-                name: live.displayName || currentProfile.name,
-                username: live.username || currentProfile.username,
-                avatarUrl: live.avatar || currentProfile.avatarUrl,
-                coverImage: live.cover !== undefined ? live.cover : currentProfile.coverImage,
-                avatarCrop: live.avatarCrop !== undefined ? live.avatarCrop : currentProfile.avatarCrop,
-                coverFocal: live.coverFocal !== undefined ? live.coverFocal : currentProfile.coverFocal,
-                accountType: live.accountType || currentProfile.accountType,
-                onboardingStep: live.onboardingStep ?? currentProfile.onboardingStep,
-                links: live.links ?? currentProfile.links,
-                businessDetails:
-                  live.businessDetails !== undefined
-                    ? live.businessDetails
-                    : currentProfile.businessDetails,
-                completeness: live.completeness ?? currentProfile.completeness,
-                bio: live.bio ?? currentProfile.bio,
-                location: live.location !== undefined ? live.location : currentProfile.location,
-                website: live.website !== undefined ? live.website : currentProfile.website,
-                isVerified: live.verified ?? currentProfile.isVerified,
-                onboardingCompletedAt: liveCompletedAt,
-                onboardingSkipped: liveSkipped,
-                onboardingStatus: liveStatus,
-              };
-
-              if (typeof window !== 'undefined') {
-                localStorage.setItem(`profile_${currentFirebaseUser.uid}`, JSON.stringify(currentProfile));
-              }
-            }
-          } catch {
-            // Offline fallback remains active
-          }
+          const { profile, isProfileSynced: synced } =
+            await fetchAndSyncUserProfile(currentFirebaseUser);
 
           if (isLoggingOutRef.current || callEpoch !== authEpochRef.current) return;
-          setUser(currentProfile);
+          setUser(profile);
+          setIsProfileSynced(synced);
         } catch (e: any) {
           if (isLoggingOutRef.current || callEpoch !== authEpochRef.current) return;
           const isTokenExpired =
@@ -260,6 +294,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             setAuthToken(null);
             await syncServerSession(null);
             setUser(null);
+            setIsProfileSynced(false);
             setFirebaseUser(null);
             if (typeof window !== 'undefined') {
               localStorage.removeItem('social_auth_token');
@@ -283,6 +318,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
         if (isLoggingOutRef.current || callEpoch !== authEpochRef.current) return;
         setUser(null);
+        setIsProfileSynced(false);
         if (
           hadToken &&
           typeof window !== 'undefined' &&
@@ -298,7 +334,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
 
     return () => unsubscribe();
-  }, [syncServerSession]);
+  }, [syncServerSession, fetchAndSyncUserProfile]);
 
   const refreshSession = useCallback(async () => {
     if (auth.currentUser) {
@@ -352,55 +388,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       const userCredential = await signInWithEmailAndPassword(auth, emailToUse, pass);
-      let status: OnboardingStatus = 'NOT_COMPLETED';
+      let status: OnboardingStatus | undefined;
+      let synced = false;
 
       if (userCredential?.user) {
         const idToken = await userCredential.user.getIdToken();
         setAuthToken(idToken);
         await syncServerSession(idToken);
 
-        // Fetch live profile to check onboarding status
-        try {
-          const res = await apiClient.users.getMe();
-          if (res.success && res.data) {
-            const live = res.data;
-            status = live.onboardingStatus || computeOnboardingStatus(live);
-            const updatedProfile: UserProfile = {
-              id: userCredential.user.uid,
-              name: live.displayName || userCredential.user.displayName || 'User',
-              email: userCredential.user.email || '',
-              username: live.username || null,
-              avatarUrl: live.avatar || userCredential.user.photoURL || null,
-              bio: live.bio || null,
-              location: live.location || null,
-              website: live.website || null,
-              isVerified: live.verified ?? userCredential.user.emailVerified,
-              onboardingCompletedAt: live.onboardingCompletedAt || null,
-              onboardingSkipped: live.onboardingSkipped || false,
-              onboardingStatus: status,
-              createdAt: userCredential.user.metadata.creationTime || new Date().toISOString(),
-              updatedAt: new Date().toISOString(),
-            };
-            setUser(updatedProfile);
-            if (typeof window !== 'undefined') {
-              localStorage.setItem(`profile_${userCredential.user.uid}`, JSON.stringify(updatedProfile));
-            }
-          }
-        } catch {
-          if (typeof window !== 'undefined') {
-            const raw = localStorage.getItem(`profile_${userCredential.user.uid}`);
-            if (raw) {
-              try {
-                const parsed = JSON.parse(raw);
-                status = parsed.onboardingStatus || computeOnboardingStatus(parsed);
-              } catch {}
-            }
-          }
+        const result = await fetchAndSyncUserProfile(userCredential.user);
+        setUser(result.profile);
+        setIsProfileSynced(result.isProfileSynced);
+        synced = result.isProfileSynced;
+        if (synced) {
+          status = result.profile.onboardingStatus;
         }
       }
 
-      const isOnboarded = status === 'COMPLETED' || status === 'SKIPPED';
-      return { success: true, onboardingStatus: status, isOnboarded };
+      const isOnboarded = synced ? status === 'COMPLETED' || status === 'SKIPPED' : undefined;
+      return {
+        success: true,
+        onboardingStatus: status,
+        isOnboarded,
+        isProfileSynced: synced,
+      };
     } catch (e: any) {
       return { success: false, error: formatFirebaseAuthError(e) };
     } finally {
@@ -447,6 +458,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       };
 
       setUser(newProfile);
+      setIsProfileSynced(true);
       if (typeof window !== 'undefined') {
         localStorage.setItem(`profile_${createdUser.uid}`, JSON.stringify(newProfile));
       }
@@ -472,6 +484,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     cancelled?: boolean;
     onboardingStatus?: OnboardingStatus;
     isOnboarded?: boolean;
+    isProfileSynced?: boolean;
   }> => {
     // Prevent duplicate concurrent popup requests
     if (isGoogleAuthInProgress.current) {
@@ -530,47 +543,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setAuthToken(freshIdToken);
         await syncServerSession(freshIdToken);
 
-        let status: OnboardingStatus = 'NOT_COMPLETED';
-        try {
-          const res = await apiClient.users.getMe();
-          if (res.success && res.data) {
-            const live = res.data;
-            status = live.onboardingStatus || computeOnboardingStatus(live);
-            const updatedProfile: UserProfile = {
-              id: result.user.uid,
-              name: live.displayName || result.user.displayName || 'User',
-              email: result.user.email || '',
-              username: live.username || null,
-              avatarUrl: live.avatar || result.user.photoURL || null,
-              bio: live.bio || null,
-              location: live.location || null,
-              website: live.website || null,
-              isVerified: live.verified ?? result.user.emailVerified,
-              onboardingCompletedAt: live.onboardingCompletedAt || null,
-              onboardingSkipped: live.onboardingSkipped || false,
-              onboardingStatus: status,
-              createdAt: result.user.metadata.creationTime || new Date().toISOString(),
-              updatedAt: new Date().toISOString(),
-            };
-            setUser(updatedProfile);
-            if (typeof window !== 'undefined') {
-              localStorage.setItem(`profile_${result.user.uid}`, JSON.stringify(updatedProfile));
-            }
-          }
-        } catch {
-          if (typeof window !== 'undefined') {
-            const raw = localStorage.getItem(`profile_${result.user.uid}`);
-            if (raw) {
-              try {
-                const parsed = JSON.parse(raw);
-                status = parsed.onboardingStatus || computeOnboardingStatus(parsed);
-              } catch {}
-            }
-          }
-        }
+        const syncedResult = await fetchAndSyncUserProfile(result.user);
+        setUser(syncedResult.profile);
+        setIsProfileSynced(syncedResult.isProfileSynced);
 
-        const isOnboarded = status === 'COMPLETED' || status === 'SKIPPED';
-        return { success: true, onboardingStatus: status, isOnboarded };
+        const synced = syncedResult.isProfileSynced;
+        const status = synced ? syncedResult.profile.onboardingStatus : undefined;
+        const isOnboarded = synced ? status === 'COMPLETED' || status === 'SKIPPED' : undefined;
+        return {
+          success: true,
+          onboardingStatus: status,
+          isOnboarded,
+          isProfileSynced: synced,
+        };
       }
       return { success: false, error: 'Google sign-in did not complete.' };
     } catch (e: any) {
@@ -632,6 +617,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           onboardingStatus: status,
         };
         setUser(merged);
+        setIsProfileSynced(true);
         if (typeof window !== 'undefined' && currentUid) {
           localStorage.setItem(`profile_${currentUid}`, JSON.stringify(merged));
         }
@@ -734,6 +720,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     setUser(null);
+    setIsProfileSynced(false);
     setFirebaseUser(null);
 
     // 4. Replace location to /login so browser history & router cache retain no internal pages
@@ -752,7 +739,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const isOnboarded = onboardingStatus === 'COMPLETED' || onboardingStatus === 'SKIPPED';
   const isProfileCompleted = onboardingStatus === 'COMPLETED';
   const isOnboardingSkipped = onboardingStatus === 'SKIPPED';
-  const isProfilePending = onboardingStatus === 'NOT_COMPLETED';
+  const isProfilePending = isProfileSynced && onboardingStatus === 'NOT_COMPLETED';
 
   return (
     <AuthContext.Provider
@@ -766,6 +753,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isProfileCompleted,
         isOnboardingSkipped,
         isProfilePending,
+        isProfileSynced,
         onboardingStatus,
         loginWithCredentials,
         signUp,

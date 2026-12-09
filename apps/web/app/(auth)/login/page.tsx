@@ -17,23 +17,31 @@ import { useAuth } from '@/providers/auth-provider';
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { loginWithCredentials, loginWithGoogle, isOnboarded, user, isLoading } = useAuth();
+  const {
+    loginWithCredentials,
+    loginWithGoogle,
+    isOnboarded,
+    isProfileSynced,
+    user,
+    isLoading,
+  } = useAuth();
   const redirectTarget = searchParams.get('redirect') || '/';
   const [showPassword, setShowPassword] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [isSocialLoading, setIsSocialLoading] = useState(false);
   const isActionPending = useRef(false);
 
-  // If user is already authenticated on the client, redirect based on onboarding status
+  // If user is already authenticated on the client, redirect based on onboarding status.
+  // Only force /create-profile when profile status was actually synced (not on network failure).
   useEffect(() => {
     if (!isLoading && user) {
-      if (isOnboarded) {
+      if (isOnboarded || !isProfileSynced) {
         router.replace(redirectTarget);
       } else {
         router.replace('/create-profile');
       }
     }
-  }, [user, isLoading, isOnboarded, router, redirectTarget]);
+  }, [user, isLoading, isOnboarded, isProfileSynced, router, redirectTarget]);
 
   const {
     register,
@@ -51,7 +59,12 @@ function LoginForm() {
     setFormError(null);
     const res = await loginWithCredentials(data.identifier, data.password);
     if (res.success) {
-      if (res.onboardingStatus === 'COMPLETED' || res.onboardingStatus === 'SKIPPED' || res.isOnboarded) {
+      if (
+        res.onboardingStatus === 'COMPLETED' ||
+        res.onboardingStatus === 'SKIPPED' ||
+        res.isOnboarded ||
+        res.isProfileSynced === false
+      ) {
         router.push(redirectTarget);
       } else {
         router.push('/create-profile');
@@ -69,7 +82,12 @@ function LoginForm() {
     try {
       const res = await loginWithGoogle();
       if (res.success) {
-        if (res.onboardingStatus === 'COMPLETED' || res.onboardingStatus === 'SKIPPED' || res.isOnboarded) {
+        if (
+          res.onboardingStatus === 'COMPLETED' ||
+          res.onboardingStatus === 'SKIPPED' ||
+          res.isOnboarded ||
+          res.isProfileSynced === false
+        ) {
           router.push(redirectTarget);
         } else {
           router.push('/create-profile');

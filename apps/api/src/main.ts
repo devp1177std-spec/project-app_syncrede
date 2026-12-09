@@ -6,6 +6,26 @@ import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module';
 import { verifyDependencies } from './common/dependency-check';
 
+function isAllowedDevOrigin(origin: string): boolean {
+  try {
+    const { hostname } = new URL(origin);
+    if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname.endsWith('.local')) {
+      return true;
+    }
+    if (hostname.startsWith('192.168.') || hostname.startsWith('10.')) {
+      return true;
+    }
+    const match172 = /^172\.(\d{1,3})\./.exec(hostname);
+    if (match172) {
+      const secondOctet = Number(match172[1]);
+      return secondOctet >= 16 && secondOctet <= 31;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 async function bootstrap() {
   const isReady = await verifyDependencies('API');
   if (!isReady) {
@@ -19,11 +39,24 @@ async function bootstrap() {
 
   app.setGlobalPrefix('api');
 
+  const configuredOrigins = (process.env.CORS_ORIGIN || 'http://localhost:3000')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+  const isDev = process.env.NODE_ENV !== 'production';
+
   app.enableCors({
-    origin: [
-      'http://localhost:3000',
-      'http://192.168.1.10:3000', // Replace with your PC IPv4 address
-    ],
+    origin: (origin, callback) => {
+      if (!origin || configuredOrigins.includes(origin)) {
+        callback(null, true);
+        return;
+      }
+      if (isDev && isAllowedDevOrigin(origin)) {
+        callback(null, true);
+        return;
+      }
+      callback(new Error(`Origin ${origin} not allowed by CORS`));
+    },
     credentials: true,
   });
 

@@ -14,6 +14,32 @@ const SocketContext = createContext<SocketContextValue>({
   isConnected: false,
 });
 
+function resolveSocketUrl(): string {
+  const configured = (process.env.NEXT_PUBLIC_SOCKET_URL || 'http://localhost:4000').trim();
+  if (typeof window === 'undefined') {
+    return configured;
+  }
+
+  try {
+    const parsed = new URL(configured);
+    const isConfiguredLoopback =
+      parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1' || parsed.hostname === '::1';
+    const currentHost = window.location.hostname;
+    const isBrowserLoopback =
+      currentHost === 'localhost' || currentHost === '127.0.0.1' || currentHost === '::1';
+
+    if (isConfiguredLoopback && !isBrowserLoopback) {
+      parsed.hostname = currentHost;
+      parsed.protocol = window.location.protocol;
+      return parsed.toString().replace(/\/$/, '');
+    }
+  } catch {
+    // Fall back to configured value
+  }
+
+  return configured;
+}
+
 export function SocketProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [socket, setSocket] = useState<Socket | null>(null);
@@ -32,7 +58,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     import('socket.io-client')
       .then(({ io }) => {
         if (cancelled) return;
-        const socketUrl = process.env.NEXT_PUBLIC_SOCKET_URL || 'http://localhost:4000';
+        const socketUrl = resolveSocketUrl();
         socketInstance = io(socketUrl, {
           withCredentials: true,
           autoConnect: true,

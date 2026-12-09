@@ -54,7 +54,6 @@ interface AuthContextValue {
     onboardingStatus?: OnboardingStatus;
     isOnboarded?: boolean;
   }>;
-  loginWithApple: () => Promise<{ success: boolean; error?: string }>;
   sendPasswordReset: (email: string) => Promise<{ success: boolean; error?: string }>;
   updateProfile: (data: OnboardingProfileInput) => Promise<{ success: boolean; error?: string }>;
   logout: () => Promise<void>;
@@ -593,13 +592,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const loginWithApple = async (): Promise<{ success: boolean; error?: string }> => {
-    return {
-      success: false,
-      error: 'Apple sign-in requires Apple Developer configuration in the Firebase Console.',
-    };
-  };
-
   const sendPasswordReset = async (email: string): Promise<{ success: boolean; error?: string }> => {
     try {
       await sendPasswordResetEmail(auth, email);
@@ -770,7 +762,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         loginWithCredentials,
         signUp,
         loginWithGoogle,
-        loginWithApple,
         sendPasswordReset,
         updateProfile,
         logout,

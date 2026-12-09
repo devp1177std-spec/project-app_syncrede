@@ -12,6 +12,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { PresenceSectionId } from './profile-completeness-card';
+import { ResponsiveDialog } from '@/components/ui/responsive-dialog';
 
 interface PresenceItem {
   id: PresenceSectionId;
@@ -89,8 +90,8 @@ export function ProfilePresenceManagement({
 
   return (
     <>
-      <div className="w-full px-5 mt-4 pb-6 flex justify-center">
-        <div className="w-full max-w-[342px] flex flex-col">
+      <div className="w-full px-4 sm:px-5 lg:px-0 mt-4 lg:mt-0 pb-6 flex justify-center">
+        <div className="w-full max-w-full md:max-w-2xl lg:max-w-none flex flex-col">
           <h2 className="text-[13px] font-bold text-slate-900 mb-2">
             Presence &amp; Management
           </h2>
@@ -129,23 +130,25 @@ export function ProfilePresenceManagement({
       </div>
 
       {/* Interactive Detail Sheet */}
-      {selectedItem && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-200">
-          <div
-            className="absolute inset-0"
-            onClick={() => onSelectSection(null)}
-          />
-          <div className="relative w-full sm:max-w-sm bg-white rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl flex flex-col gap-3 z-10 border border-slate-100 animate-in slide-in-from-bottom-6 duration-200">
+      <ResponsiveDialog
+        isOpen={Boolean(selectedItem)}
+        onClose={() => onSelectSection(null)}
+        maxWidth="sm"
+        ariaLabel={selectedItem?.title || 'Section details'}
+        className="p-5 gap-3"
+      >
+        {selectedItem && (
+          <>
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
                   <selectedItem.icon className="w-4 h-4" />
                 </div>
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-slate-900 truncate">
                     {selectedItem.title}
                   </h3>
-                  <p className="text-[11px] text-[#8a94a6]">
+                  <p className="text-[11px] text-[#8a94a6] truncate">
                     {selectedItem.subtitle}
                   </p>
                 </div>
@@ -154,7 +157,7 @@ export function ProfilePresenceManagement({
                 type="button"
                 onClick={() => onSelectSection(null)}
                 aria-label="Close panel"
-                className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center cursor-pointer"
+                className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4 stroke-[2.2]" />
               </button>
@@ -199,9 +202,9 @@ export function ProfilePresenceManagement({
                 Done
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </ResponsiveDialog>
     </>
   );
 }

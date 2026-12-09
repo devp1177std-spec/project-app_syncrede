@@ -224,7 +224,7 @@ export function AccountContactFields({
         <div
           role="radiogroup"
           aria-label="Account type"
-          className="flex items-center gap-2"
+          className="flex flex-wrap items-center gap-2"
         >
           {ACCOUNT_TYPES.map((item) => {
             const active = accountType === item.value;
@@ -458,7 +458,7 @@ export function AccountContactFields({
 
       {/* Call / Email / Get Directions Preview Chips (Business) */}
       {fieldVisibility.showContactChips && (
-        <div className="grid grid-cols-3 gap-2" aria-label="Public profile contact button preview">
+        <div className="grid grid-cols-2 xs:grid-cols-3 gap-2" aria-label="Public profile contact button preview">
           <a
             href={hasPhone ? `tel:${businessDetails.phone?.trim()}` : undefined}
             aria-disabled={!hasPhone}
@@ -499,7 +499,7 @@ export function AccountContactFields({
             onClick={(e) => {
               if (!hasDirections) e.preventDefault();
             }}
-            className={`min-h-[44px] rounded-full px-2.5 flex items-center justify-center gap-1.5 text-xs font-semibold transition ${
+            className={`col-span-2 xs:col-span-1 min-h-[44px] rounded-full px-2.5 flex items-center justify-center gap-1.5 text-xs font-semibold transition ${
               hasDirections
                 ? 'bg-[#F1F3F7] hover:bg-slate-200 text-[#0F172A]'
                 : 'bg-[#F1F3F7]/60 text-[#8A94A6] cursor-not-allowed'
@@ -517,10 +517,10 @@ export function AccountContactFields({
           role="dialog"
           aria-modal="true"
           aria-label="Category and opening hours"
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4"
+          className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/60 p-0 md:p-4"
         >
           <div className="absolute inset-0" onClick={() => setIsSheetOpen(false)} />
-          <div className="relative z-10 w-full sm:max-w-md max-h-[85vh] bg-white rounded-t-3xl sm:rounded-3xl p-5 flex flex-col gap-4 overflow-y-auto">
+          <div className="relative z-10 w-full md:max-w-md max-h-[88dvh] bg-white rounded-t-3xl md:rounded-3xl p-4 xs:p-5 flex flex-col gap-4 overflow-y-auto pb-safe md:pb-5">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-base font-bold text-[#0F172A]">
                 {accountType === 'BUSINESS' ? 'Category & Hours' : 'Creator Category'}
@@ -588,26 +588,28 @@ export function AccountContactFields({
                       return (
                         <div
                           key={key}
-                          className="flex items-center justify-between gap-2 bg-[#F1F3F7] rounded-xl px-3 py-2"
+                          className="flex flex-wrap items-center justify-between gap-2 bg-[#F1F3F7] rounded-xl px-3 py-2"
                         >
-                          <span className="w-10 text-xs font-semibold text-[#0F172A]">
-                            {label}
-                          </span>
-                          <label className="inline-flex items-center gap-1.5 text-xs text-[#475569] min-h-[36px]">
-                            <input
-                              type="checkbox"
-                              checked={Boolean(entry.closed)}
-                              onChange={(e) =>
-                                setDraftHours((prev) => ({
-                                  ...prev,
-                                  [key]: { ...entry, closed: e.target.checked },
-                                }))
-                              }
-                            />
-                            Closed
-                          </label>
+                          <div className="flex items-center gap-3">
+                            <span className="w-9 text-xs font-semibold text-[#0F172A]">
+                              {label}
+                            </span>
+                            <label className="inline-flex items-center gap-1.5 text-xs text-[#475569] min-h-[36px]">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(entry.closed)}
+                                onChange={(e) =>
+                                  setDraftHours((prev) => ({
+                                    ...prev,
+                                    [key]: { ...entry, closed: e.target.checked },
+                                  }))
+                                }
+                              />
+                              Closed
+                            </label>
+                          </div>
                           {!entry.closed && (
-                            <div className="flex items-center gap-1">
+                            <div className="flex items-center gap-1 ml-auto">
                               <input
                                 type="time"
                                 aria-label={`${label} open time`}

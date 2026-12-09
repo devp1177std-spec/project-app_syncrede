@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useDebounce } from '@/hooks/use-debounce';
 import { useNavigation } from '@/providers/navigation-provider';
+import { VerifiedBadge } from '@/components/ui/verified-badge';
 import {
   SearchUser,
   RecentSearchItem,
@@ -404,13 +405,7 @@ export function SearchBar({
                                 @{item.user.username}
                               </span>
                               {item.user.isVerified && (
-                                <svg
-                                  className="w-3 h-3 text-blue-600 shrink-0"
-                                  viewBox="0 0 24 24"
-                                  fill="currentColor"
-                                >
-                                  <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 14.5l-4-4 1.41-1.41L11 13.67l6.59-6.59L19 8.5l-8 8z" />
-                                </svg>
+                                <VerifiedBadge className="w-3 h-3" />
                               )}
                             </div>
                             <span className="text-[11px] text-slate-400 truncate">
@@ -510,13 +505,7 @@ export function SearchBar({
                               @{user.username}
                             </span>
                             {user.isVerified && (
-                              <svg
-                                className="w-3 h-3 text-blue-600 shrink-0"
-                                viewBox="0 0 24 24"
-                                fill="currentColor"
-                              >
-                                <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 14.5l-4-4 1.41-1.41L11 13.67l6.59-6.59L19 8.5l-8 8z" />
-                              </svg>
+                              <VerifiedBadge className="w-3 h-3" />
                             )}
                           </div>
                           <span className="text-[11px] text-slate-400 truncate">
@@ -598,13 +587,7 @@ export function SearchBar({
                               {renderHighlightedUsername(user.username, query)}
                             </span>
                             {user.isVerified && (
-                              <svg
-                                className="w-3 h-3 text-blue-600 shrink-0"
-                                viewBox="0 0 24 24"
-                                fill="currentColor"
-                              >
-                                <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 14.5l-4-4 1.41-1.41L11 13.67l6.59-6.59L19 8.5l-8 8z" />
-                              </svg>
+                              <VerifiedBadge className="w-3 h-3" />
                             )}
                           </div>
                           <span className="text-[11px] text-slate-400 truncate">
@@ -632,13 +615,15 @@ export function SearchBar({
               {/* Enter prompt for full search */}
               <div
                 onClick={() => handleSelectQuery(query)}
-                className="px-3.5 py-2.5 bg-slate-50/70 border-t border-slate-100 flex items-center justify-between cursor-pointer hover:bg-blue-50/60 transition"
+                className="px-3.5 py-2.5 bg-slate-50/70 border-t border-slate-100 flex items-center justify-between gap-2 cursor-pointer hover:bg-blue-50/60 transition"
               >
-                <div className="flex items-center gap-2 text-xs text-slate-700">
-                  <Search className="w-3.5 h-3.5 text-blue-600" />
-                  <span>Search for <strong className="text-slate-900">&quot;{query}&quot;</strong></span>
+                <div className="flex items-center gap-2 text-xs text-slate-700 min-w-0 flex-1">
+                  <Search className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                  <span className="truncate">
+                    Search for <strong className="text-slate-900">&quot;{query}&quot;</strong>
+                  </span>
                 </div>
-                <span className="text-[10px] font-semibold text-blue-600 uppercase tracking-wide">
+                <span className="text-[10px] font-semibold text-blue-600 uppercase tracking-wide shrink-0">
                   Press Enter ↵
                 </span>
               </div>

@@ -126,7 +126,7 @@ function SignUpForm() {
   };
 
   return (
-    <div className="flex-1 flex flex-col justify-between p-6 pt-2">
+    <div className="flex-1 flex flex-col justify-between p-4 xs:p-6 pt-2">
       <div className="w-full space-y-5">
         {/* Header Branding with Help icon */}
         <HeaderBrand showBack rightElement="help" />

@@ -23,9 +23,9 @@ export function ProfileSortChips({
   ];
 
   return (
-    <div className="w-full px-5 mt-3 flex items-center justify-between">
+    <div className="w-full px-4 sm:px-5 mt-3 flex items-center justify-between gap-2">
       {/* Sort Pills */}
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5 xs:gap-2 flex-wrap">
         {options.map((opt) => {
           const isSelected = sort === opt.value;
           return (

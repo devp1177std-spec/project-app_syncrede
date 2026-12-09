@@ -13,6 +13,7 @@ import {
   EyeOff,
 } from 'lucide-react';
 import type { Post } from '@/types/post';
+import { VerifiedBadge } from '@/components/ui/verified-badge';
 
 interface PostCardProps {
   post: Post;
@@ -126,14 +127,14 @@ export const PostCard = React.memo(function PostCard({
       className={`w-full bg-white relative transition-all duration-300 ease-in-out ${
         dismissState === 'removing'
           ? 'max-h-0 opacity-0 overflow-hidden py-0 my-0 scale-95 pointer-events-none'
-          : 'pt-2 pb-4'
+          : 'pt-2 pb-4 md:rounded-2xl md:border md:border-slate-100 md:shadow-card'
       }`}
     >
       {/* 1. Post Author Header */}
-      <div className="px-4 py-2 flex items-center justify-between">
+      <div className="px-3 xs:px-4 py-2 flex items-center justify-between gap-2">
         <Link
           href={`/profile/${post.author.username}`}
-          className="flex items-center gap-2.5 group"
+          className="flex items-center gap-2.5 group min-w-0 flex-1"
         >
           {/* Creator circle avatar */}
           <div className="w-8 h-8 rounded-full overflow-hidden border border-slate-100 group-hover:ring-2 group-hover:ring-blue-500/30 transition-all shrink-0">
@@ -150,32 +151,24 @@ export const PostCard = React.memo(function PostCard({
           </div>
 
           {/* Username + verified badge + location */}
-          <div>
+          <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1 leading-none">
-              <span className="font-bold text-[13px] text-slate-900 group-hover:text-blue-600 transition-colors">
+              <span className="font-bold text-[13px] text-slate-900 group-hover:text-blue-600 transition-colors truncate">
                 {post.author.username}
               </span>
               {/* Verified blue badge checkmark */}
-              {post.author.isVerified && (
-                <svg
-                  className="w-3.5 h-3.5 text-blue-600 shrink-0"
-                  viewBox="0 0 24 24"
-                  fill="currentColor"
-                >
-                  <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 14.5l-4-4 1.41-1.41L11 13.67l6.59-6.59L19 8.5l-8 8z" />
-                </svg>
-              )}
+              {post.author.isVerified && <VerifiedBadge />}
             </div>
-            <div className="flex items-center gap-1 text-[11px] text-slate-400 font-normal pt-0.5">
-              <span>{post.author.location}</span>
-              <span>•</span>
-              <span>{post.timeAgo}</span>
+            <div className="flex items-center gap-1 text-[11px] text-slate-400 font-normal pt-0.5 min-w-0">
+              <span className="truncate">{post.author.location}</span>
+              <span className="shrink-0">•</span>
+              <span className="shrink-0">{post.timeAgo}</span>
             </div>
           </div>
         </Link>
 
         {/* Header Right Actions: Follow button + Three-dot action menu */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 xs:gap-2 shrink-0">
           <button
             type="button"
             onClick={() => onToggleFollow(post.author.username)}
@@ -243,11 +236,11 @@ export const PostCard = React.memo(function PostCard({
           alt={post.mediaAlt}
           width={post.mediaWidth ?? 800}
           height={post.mediaHeight ?? 533}
-          sizes="(max-width: 640px) 100vw, 390px"
+          sizes="(max-width: 767px) 100vw, 630px"
           quality={isPriority ? 80 : 75}
           priority={isPriority}
           loading={isPriority ? 'eager' : 'lazy'}
-          className="w-full h-auto max-h-[460px] object-cover block"
+          className="w-full h-auto max-h-[460px] md:max-h-[540px] object-cover block"
         />
 
         {/* Double Tap Floating Heart Animation */}
@@ -259,7 +252,7 @@ export const PostCard = React.memo(function PostCard({
       </div>
 
       {/* 3. Post Action Bar */}
-      <div className="px-4 py-3 flex items-center justify-between">
+      <div className="px-3 xs:px-4 py-3 flex items-center justify-between">
         {/* Left Action Icons: Heart, Comment, Send */}
         <div className="flex items-center gap-5 text-slate-800">
           {/* Heart / Like button */}
@@ -317,7 +310,7 @@ export const PostCard = React.memo(function PostCard({
       </div>
 
       {/* 4. Likes counter & Preview */}
-      <div className="px-4 space-y-1">
+      <div className="px-3 xs:px-4 space-y-1">
         <p className="text-xs font-semibold text-slate-900">
           {post.likeCount.toLocaleString()} likes
           {post.likedByPreviewUser && (
@@ -328,7 +321,7 @@ export const PostCard = React.memo(function PostCard({
         </p>
 
         {/* Caption & Tags */}
-        <p className="text-xs text-slate-800 leading-relaxed">
+        <p className="text-xs text-slate-800 leading-relaxed break-words">
           <Link
             href={`/profile/${post.author.username}`}
             className="font-bold text-slate-900 mr-1.5 hover:text-blue-600"

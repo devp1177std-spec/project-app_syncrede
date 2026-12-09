@@ -106,7 +106,7 @@ export function StoryImageEditor({
   return (
     <div className="absolute inset-0 z-50 bg-black flex flex-col justify-between p-4 text-white animate-in fade-in duration-200">
       {/* Top Header */}
-      <div className="flex items-center justify-between pt-8 pb-3">
+      <div className="flex items-center justify-between pt-2 xs:pt-4 pt-safe pb-3">
         <button
           type="button"
           onClick={onClose}

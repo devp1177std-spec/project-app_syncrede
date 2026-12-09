@@ -507,7 +507,7 @@ export function OnboardingFlow() {
       </div>
 
       {/* Scrollable Body */}
-      <div className="flex-1 px-4 pt-[14px] pb-6 flex flex-col justify-between gap-4">
+      <div className="flex-1 px-4 sm:px-6 pt-[14px] pb-6 flex flex-col justify-between gap-4">
         <div className="space-y-4">
           {/* Progress Bar */}
           <div className="space-y-1.5" aria-label={`Onboarding progress: Step ${step} of 4, ${meta.percent}%`}>

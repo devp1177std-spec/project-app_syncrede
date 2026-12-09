@@ -61,7 +61,7 @@ export function MessageStickerModal({
     <div className="absolute inset-0 z-50 bg-black/75 backdrop-blur-md flex flex-col justify-end text-white animate-in fade-in duration-200">
       <div className="flex-1" onClick={onClose} />
 
-      <div className="bg-[#1c1c1e] border-t border-white/10 rounded-t-3xl max-h-[80%] flex flex-col overflow-hidden shadow-2xl p-5 animate-in slide-in-from-bottom duration-200">
+      <div className="bg-[#1c1c1e] border-t border-white/10 rounded-t-3xl max-h-[80%] flex flex-col overflow-hidden shadow-2xl p-4 xs:p-5 pb-safe animate-in slide-in-from-bottom duration-200">
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-white/10">
           <div className="flex items-center gap-2">

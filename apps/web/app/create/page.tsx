@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import { MobileShell } from '@/components/mobile-shell';
 import { CreateCameraView } from '@/components/create/create-camera-view';
 
 export const metadata: Metadata = {
@@ -9,15 +8,10 @@ export const metadata: Metadata = {
 
 export default function CreatePage() {
   return (
-    <MobileShell
-      bgWhite={false}
-      statusBarWhite={true}
-      homeIndicatorWhite={true}
-      indicatorOverlay={true}
-      className="p-0 overflow-hidden relative"
-    >
-      <CreateCameraView />
-    </MobileShell>
+    <div className="min-h-[100dvh] h-[100dvh] w-full bg-[#0a0a0c] flex items-center justify-center md:p-6 overflow-hidden">
+      <div className="w-full h-full md:h-[min(860px,92dvh)] md:max-w-[440px] bg-black md:rounded-[36px] md:border md:border-slate-800/80 md:shadow-2xl overflow-hidden relative flex flex-col">
+        <CreateCameraView />
+      </div>
+    </div>
   );
 }
-

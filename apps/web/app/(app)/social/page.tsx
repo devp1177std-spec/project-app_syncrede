@@ -33,6 +33,11 @@ import {
   LogIn,
 } from 'lucide-react';
 import { useAuth } from '@/providers/auth-provider';
+import { PostCard } from '@/components/post-card';
+import { ReportBottomSheet } from '@/components/report-bottom-sheet';
+import { ResponsiveDialog } from '@/components/ui/responsive-dialog';
+import { ToastBanner } from '@/components/ui/toast-banner';
+import type { Post } from '@/types/post';
 
 interface ChatItem {
   id: string;
@@ -346,6 +351,11 @@ export default function SocialPage() {
   const [joinedCommunities, setJoinedCommunities] = useState<Record<string, boolean>>({
     'comm-ui': true,
   });
+  const [followingMap, setFollowingMap] = useState<Record<string, boolean>>({
+    oliviamartinez: true,
+    kenji_sato: true,
+  });
+  const [reportingPost, setReportingPost] = useState<Post | null>(null);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -484,14 +494,14 @@ export default function SocialPage() {
     <div className="flex-1 flex flex-col bg-white pb-6 select-none relative">
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed top-12 left-1/2 -translate-x-1/2 z-50 bg-slate-900/95 backdrop-blur-md text-white text-xs font-medium px-4 py-2.5 rounded-full shadow-lg shadow-black/20 flex items-center gap-2 animate-in fade-in slide-in-from-top-2 duration-200">
-          <Check className="w-3.5 h-3.5 text-emerald-400 stroke-[2.5]" />
-          <span>{toastMessage}</span>
-        </div>
+        <ToastBanner
+          message={toastMessage}
+          icon={<Check className="w-3.5 h-3.5 text-emerald-400 stroke-[2.5] shrink-0" />}
+        />
       )}
 
-      {/* 1. Header Bar: Logo, Brand Text, User Avatar */}
-      <header className="w-full h-12 px-4 flex items-center justify-between shrink-0 bg-white sticky top-0 z-30 border-b border-slate-50">
+      {/* 1. Header Bar: Logo, Brand Text, User Avatar (Mobile only; desktop uses SideNav) */}
+      <header className="md:hidden w-full h-12 px-3 xs:px-4 flex items-center justify-between shrink-0 bg-white sticky top-0 z-30 border-b border-slate-50">
         {/* Left App Logo Icon */}
         <div className="flex items-center justify-start min-w-[36px]">
           <div className="w-8 h-8 rounded-full overflow-hidden flex items-center justify-center shrink-0 border border-slate-100 shadow-xs">
@@ -547,72 +557,73 @@ export default function SocialPage() {
         </div>
       </header>
 
-      {/* 2. Search Bar */}
-      <div className="px-4 pt-2 pb-1">
-        <div className="w-full h-10 px-3.5 rounded-2xl bg-slate-100/90 border border-transparent focus-within:border-blue-400 focus-within:bg-white focus-within:ring-2 focus-within:ring-blue-500/15 flex items-center gap-2.5 transition-all">
-          <Search className="w-4 h-4 text-slate-400 shrink-0" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search chats, communities, bots..."
-            className="w-full bg-transparent text-xs text-slate-800 placeholder:text-slate-400 font-normal outline-none"
-          />
-          {searchQuery ? (
-            <button
-              onClick={() => setSearchQuery('')}
-              className="p-1 rounded-full text-slate-400 hover:text-slate-600 transition"
-              aria-label="Clear search"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => showToast('Filters: All channels active')}
-              className="p-1 text-slate-400 hover:text-slate-600 transition"
-              aria-label="Search filters"
-            >
-              <SlidersHorizontal className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* 3. Section: Chats */}
-      <section className="pt-3 pb-1">
-        {/* Section Header */}
-        <div className="px-4 flex items-center justify-between mb-2">
-          <div className="flex items-center gap-2">
-            <h2 className="text-[15px] font-bold text-slate-900 tracking-tight">Chats</h2>
-            {unreadCount > 0 && (
-              <span className="bg-[#eaf2ff] text-blue-600 text-[10px] font-bold px-2 py-0.5 rounded-full">
-                {unreadCount} new
-              </span>
+      <div className="w-full max-w-4xl mx-auto flex-1 flex flex-col md:px-6 md:py-5">
+        {/* 2. Search Bar */}
+        <div className="px-3 xs:px-4 md:px-0 pt-2 md:pt-0 pb-1">
+          <div className="w-full h-10 px-3.5 rounded-2xl bg-slate-100/90 border border-transparent focus-within:border-blue-400 focus-within:bg-white focus-within:ring-2 focus-within:ring-blue-500/15 flex items-center gap-2.5 transition-all">
+            <Search className="w-4 h-4 text-slate-400 shrink-0" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search chats, communities, bots..."
+              className="flex-1 min-w-0 bg-transparent text-xs text-slate-800 placeholder:text-slate-400 font-normal outline-none"
+            />
+            {searchQuery ? (
+              <button
+                onClick={() => setSearchQuery('')}
+                className="p-1 rounded-full text-slate-400 hover:text-slate-600 transition shrink-0"
+                aria-label="Clear search"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => showToast('Filters: All channels active')}
+                className="p-1 text-slate-400 hover:text-slate-600 transition shrink-0"
+                aria-label="Search filters"
+              >
+                <SlidersHorizontal className="w-4 h-4" />
+              </button>
             )}
           </div>
-          <button
-            type="button"
-            onClick={handleMarkAllRead}
-            className="text-[11px] font-semibold text-blue-600 hover:text-blue-700 active:scale-95 transition"
-          >
-            Mark all read
-          </button>
         </div>
 
-        {/* Horizontal Scroll Cards */}
-        <div className="flex gap-2.5 overflow-x-auto no-scrollbar px-4 pb-1">
-          {filteredChats.map((chat) => (
-            <Link
-              key={chat.id}
-              href={`/chat/${chat.id}`}
-              onClick={() => {
-                setChats((prev) =>
-                  prev.map((c) => (c.id === chat.id ? { ...c, unread: false } : c))
-                );
-              }}
-              className="w-[74px] shrink-0 bg-white rounded-2xl p-2 flex flex-col items-center border border-slate-100 shadow-[0_2px_8px_rgba(0,0,0,0.03)] hover:border-slate-200 active:scale-95 transition-all cursor-pointer"
+        {/* 3. Section: Chats */}
+        <section className="pt-3 pb-1">
+          {/* Section Header */}
+          <div className="px-3 xs:px-4 md:px-0 flex items-center justify-between gap-2 mb-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <h2 className="text-[15px] md:text-base font-bold text-slate-900 tracking-tight truncate">Chats</h2>
+              {unreadCount > 0 && (
+                <span className="bg-[#eaf2ff] text-blue-600 text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0">
+                  {unreadCount} new
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={handleMarkAllRead}
+              className="text-[11px] font-semibold text-blue-600 hover:text-blue-700 active:scale-95 transition shrink-0"
             >
+              Mark all read
+            </button>
+          </div>
+
+          {/* Horizontal Scroll Cards on Mobile -> Responsive Grid on Tablet/Desktop */}
+          <div className="flex gap-2.5 overflow-x-auto no-scrollbar px-3 xs:px-4 md:px-0 pb-1 md:grid md:grid-cols-3 lg:grid-cols-6 md:gap-3 md:overflow-visible">
+            {filteredChats.map((chat) => (
+              <Link
+                key={chat.id}
+                href={`/chat/${chat.id}`}
+                onClick={() => {
+                  setChats((prev) =>
+                    prev.map((c) => (c.id === chat.id ? { ...c, unread: false } : c))
+                  );
+                }}
+                className="w-[74px] md:w-auto shrink-0 bg-white rounded-2xl p-2 md:p-3 flex flex-col items-center border border-slate-100 shadow-[0_2px_8px_rgba(0,0,0,0.03)] hover:border-slate-200 active:scale-95 transition-all cursor-pointer"
+              >
               {/* Avatar with Status Dot */}
               <div className="w-11 h-11 rounded-xl relative overflow-visible flex items-center justify-center">
                 {chat.isCustomAvatar ? (
@@ -661,396 +672,302 @@ export default function SocialPage() {
         </div>
       </section>
 
-      {/* 4. Section: Communities */}
-      <section className="pt-2 pb-1">
-        {/* Section Header */}
-        <div className="px-4 flex items-center justify-between mb-2">
-          <div className="flex items-center gap-1.5">
-            <h2 className="text-[15px] font-bold text-slate-900 tracking-tight flex items-center gap-1">
-              Communities
-              <ChevronDown className="w-3.5 h-3.5 text-slate-500 stroke-[2.2]" />
-            </h2>
-            <span className="text-xs text-slate-400 font-normal">12 active</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => showToast('Opening Communities Directory')}
-            className="text-[11px] font-semibold text-blue-600 hover:text-blue-700 active:scale-95 transition"
-          >
-            See all
-          </button>
-        </div>
-
-        {/* Horizontal Scroll Cards */}
-        <div className="flex gap-2.5 overflow-x-auto no-scrollbar px-4 pb-1">
-          {filteredCommunities.map((comm) => (
-            <div
-              key={comm.id}
-              onClick={() => setActiveCommunity(comm)}
-              className="w-[74px] shrink-0 bg-white rounded-2xl p-2 flex flex-col items-center border border-slate-100 shadow-[0_2px_8px_rgba(0,0,0,0.03)] hover:border-slate-200 active:scale-95 transition-all cursor-pointer"
-            >
-              {/* Thumbnail with Badge */}
-              <div className="w-11 h-11 rounded-xl relative overflow-visible flex items-center justify-center">
-                <div className="w-11 h-11 rounded-xl overflow-hidden shadow-xs">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={comm.image}
-                    alt={comm.name}
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                {/* Small Badge at bottom-right */}
-                <div
-                  className={`w-4 h-4 rounded-full ${comm.badgeBg} text-white flex items-center justify-center border-2 border-white absolute -bottom-1 -right-1 shadow-xs`}
-                >
-                  {comm.badgeIconType === 'users' && <Users className="w-2.5 h-2.5" />}
-                  {comm.badgeIconType === 'arch' && <Layers className="w-2.5 h-2.5" />}
-                  {comm.badgeIconType === 'award' && <Sparkles className="w-2.5 h-2.5" />}
-                  {comm.badgeIconType === 'code' && <Code2 className="w-2.5 h-2.5" />}
-                </div>
-              </div>
-
-              {/* Community Name */}
-              <span className="text-[11px] font-semibold text-slate-900 mt-1.5 truncate w-full text-center">
-                {comm.name}
-              </span>
-
-              {/* Subtitle / Action */}
-              <div className="flex items-center gap-1 justify-center mt-0.5 w-full">
-                {comm.actionIconType === 'layers' && (
-                  <>
-                    <Layers className="w-3 h-3 text-slate-400 shrink-0" />
-                    <span className="text-[10px] text-slate-400 font-medium">{comm.actionText}</span>
-                  </>
-                )}
-                {comm.actionIconType === 'video' && (
-                  <>
-                    <Video className="w-3 h-3 text-blue-500 shrink-0" />
-                    <span className="text-[10px] text-slate-400 font-medium">{comm.actionText}</span>
-                  </>
-                )}
-                {comm.actionIconType === 'sparkles' && (
-                  <>
-                    <Sparkles className="w-3 h-3 text-emerald-500 shrink-0" />
-                    <span className="text-[10px] text-slate-400 font-medium">{comm.actionText}</span>
-                  </>
-                )}
-                {comm.actionIconType === 'guide' && (
-                  <>
-                    <Video className="w-3 h-3 text-orange-500 shrink-0" />
-                    <span className="text-[10px] text-slate-400 font-medium">{comm.actionText}</span>
-                  </>
-                )}
-              </div>
+        {/* 4. Section: Communities */}
+        <section className="pt-2 md:pt-4 pb-1">
+          {/* Section Header */}
+          <div className="px-3 xs:px-4 md:px-0 flex items-center justify-between gap-2 mb-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h2 className="text-[15px] md:text-base font-bold text-slate-900 tracking-tight flex items-center gap-1 truncate">
+                Communities
+                <ChevronDown className="w-3.5 h-3.5 text-slate-500 stroke-[2.2] shrink-0" />
+              </h2>
+              <span className="text-xs text-slate-400 font-normal shrink-0">12 active</span>
             </div>
-          ))}
-        </div>
-      </section>
-
-      {/* 5. Section: Bots */}
-      <section className="pt-2 pb-2">
-        {/* Section Header */}
-        <div className="px-4 flex items-center justify-between mb-2">
-          <div className="flex items-center gap-1.5">
-            <h2 className="text-[15px] font-bold text-slate-900 tracking-tight flex items-center gap-1">
-              Bots
-              <ChevronDown className="w-3.5 h-3.5 text-slate-500 stroke-[2.2]" />
-            </h2>
-            <span className="text-xs text-slate-400 font-normal">Smart tools</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => showToast('Opening Bot Store')}
-            className="text-[11px] font-semibold text-blue-600 hover:text-blue-700 active:scale-95 transition"
-          >
-            Store
-          </button>
-        </div>
-
-        {/* Horizontal Scroll Cards */}
-        <div className="flex gap-2.5 overflow-x-auto no-scrollbar px-4 pb-1">
-          {filteredBots.map((bot) => (
-            <div
-              key={bot.id}
-              onClick={() => setActiveBot(bot)}
-              className="w-[74px] shrink-0 bg-white rounded-2xl p-2 flex flex-col items-center border border-slate-100 shadow-[0_2px_8px_rgba(0,0,0,0.03)] hover:border-slate-200 active:scale-95 transition-all cursor-pointer"
-            >
-              {/* Bot Icon Squircle with Badge */}
-              <div className="w-11 h-11 rounded-2xl relative overflow-visible flex items-center justify-center">
-                <div
-                  className={`w-11 h-11 rounded-2xl bg-gradient-to-br ${bot.gradient} flex items-center justify-center text-white shadow-xs`}
-                >
-                  {bot.iconType === 'zap' && <Zap className="w-5 h-5 fill-white/20 stroke-white stroke-[2.2]" />}
-                  {bot.iconType === 'wand' && <Wand2 className="w-5 h-5 stroke-white stroke-[2.2]" />}
-                  {bot.iconType === 'languages' && <Languages className="w-5 h-5 stroke-white stroke-[2.2]" />}
-                  {bot.iconType === 'code' && <Code2 className="w-5 h-5 text-cyan-300 stroke-[2.2]" />}
-                </div>
-
-                {/* Dot badge on top-right */}
-                <div
-                  className={`w-3 h-3 rounded-full ${bot.badgeColor} border-2 border-white absolute -top-0.5 -right-0.5 shadow-xs flex items-center justify-center`}
-                >
-                  <span className={`w-1 h-1 rounded-full ${bot.badgeDot}`} />
-                </div>
-              </div>
-
-              {/* Bot Name */}
-              <span className="text-[11px] font-semibold text-slate-900 mt-1.5 truncate w-full text-center">
-                {bot.name}
-              </span>
-
-              {/* Subtitle / Category */}
-              <div className="flex items-center gap-1 justify-center mt-0.5 w-full">
-                {bot.subIconType === 'palette' && <Palette className="w-3 h-3 text-slate-400 shrink-0" />}
-                {bot.subIconType === 'film' && <Film className="w-3 h-3 text-slate-400 shrink-0" />}
-                {bot.subIconType === 'globe' && <Globe className="w-3 h-3 text-slate-400 shrink-0" />}
-                {bot.subIconType === 'terminal' && <Terminal className="w-3 h-3 text-slate-400 shrink-0" />}
-                <span className="text-[10px] text-slate-400 font-medium truncate">{bot.subtitle}</span>
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* 6. Section: Contents from friends */}
-      <section className="pt-3">
-        {/* Section Header */}
-        <div className="px-4 flex items-center justify-between mb-3 relative">
-          <div>
-            <h2 className="text-[15px] font-bold text-slate-900 tracking-tight">
-              Contents from friends
-            </h2>
-            <p className="text-xs text-slate-400 font-normal mt-0.5">
-              Recent posts from your circle
-            </p>
-          </div>
-
-          {/* Following Pill Dropdown */}
-          <div className="relative">
             <button
               type="button"
-              onClick={() => setShowFilterMenu((prev) => !prev)}
-              className="bg-[#eff6ff] text-blue-600 hover:bg-blue-100 text-xs font-semibold px-3 py-1.5 rounded-full flex items-center gap-1 border border-blue-100/80 active:scale-95 transition"
+              onClick={() => showToast('Opening Communities Directory')}
+              className="text-[11px] font-semibold text-blue-600 hover:text-blue-700 active:scale-95 transition shrink-0"
             >
-              <span>{followingFilter}</span>
-              <ChevronDown className="w-3 h-3 stroke-[2.5]" />
+              See all
             </button>
-
-            {showFilterMenu && (
-              <div className="absolute right-0 mt-1.5 w-32 bg-white rounded-xl shadow-lg border border-slate-100 py-1 z-40 animate-in fade-in zoom-in-95 duration-150">
-                {(['Following', 'Friends', 'Recent', 'Trending'] as const).map((filter) => (
-                  <button
-                    key={filter}
-                    onClick={() => {
-                      setFollowingFilter(filter);
-                      setShowFilterMenu(false);
-                      showToast(`Filtered by ${filter}`);
-                    }}
-                    className={`w-full text-left px-3 py-1.5 text-xs flex items-center justify-between transition-colors ${
-                      followingFilter === filter
-                        ? 'font-semibold text-blue-600 bg-blue-50/50'
-                        : 'text-slate-700 hover:bg-slate-50'
-                    }`}
-                  >
-                    <span>{filter}</span>
-                    {followingFilter === filter && <Check className="w-3.5 h-3.5 text-blue-600" />}
-                  </button>
-                ))}
-              </div>
-            )}
           </div>
-        </div>
 
-        {/* Posts Feed */}
-        <div className="space-y-6">
-          {filteredPosts.map((post) => (
-            <article key={post.id} className="w-full">
-              {/* Post Author Row */}
-              <div className="px-4 flex items-center justify-between mb-2">
-                <Link
-                  href={`/profile/${post.author.username}`}
-                  className="flex items-center gap-2.5 group"
-                >
-                  <div className="w-9 h-9 rounded-full overflow-hidden border border-slate-200/80 shrink-0">
+          {/* Horizontal Scroll Cards on Mobile -> Grid on Tablet/Desktop */}
+          <div className="flex gap-2.5 overflow-x-auto no-scrollbar px-3 xs:px-4 md:px-0 pb-1 md:grid md:grid-cols-2 lg:grid-cols-4 md:gap-3 md:overflow-visible">
+            {filteredCommunities.map((comm) => (
+              <div
+                key={comm.id}
+                onClick={() => setActiveCommunity(comm)}
+                className="w-[74px] md:w-auto shrink-0 bg-white rounded-2xl p-2 md:p-3.5 flex flex-col md:flex-row items-center md:gap-3 border border-slate-100 shadow-[0_2px_8px_rgba(0,0,0,0.03)] hover:border-slate-200 active:scale-95 transition-all cursor-pointer"
+              >
+                {/* Thumbnail with Badge */}
+                <div className="w-11 h-11 rounded-xl relative overflow-visible flex items-center justify-center shrink-0">
+                  <div className="w-11 h-11 rounded-xl overflow-hidden shadow-xs">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
-                      src={post.author.avatarUrl}
-                      alt={post.author.displayName}
+                      src={comm.image}
+                      alt={comm.name}
                       className="w-full h-full object-cover"
                     />
                   </div>
-                  <div className="flex flex-col">
-                    <div className="flex items-center gap-1">
-                      <span className="text-xs font-bold text-slate-900 group-hover:underline">
-                        {post.author.username}
-                      </span>
-                      {post.author.isVerified && (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-blue-500 fill-blue-500 stroke-white" />
-                      )}
-                    </div>
-                    <span className="text-[11px] text-slate-400">
-                      {post.author.location} • {post.author.timeAgo}
-                    </span>
+                  {/* Small Badge at bottom-right */}
+                  <div
+                    className={`w-4 h-4 rounded-full ${comm.badgeBg} text-white flex items-center justify-center border-2 border-white absolute -bottom-1 -right-1 shadow-xs`}
+                  >
+                    {comm.badgeIconType === 'users' && <Users className="w-2.5 h-2.5" />}
+                    {comm.badgeIconType === 'arch' && <Layers className="w-2.5 h-2.5" />}
+                    {comm.badgeIconType === 'award' && <Sparkles className="w-2.5 h-2.5" />}
+                    {comm.badgeIconType === 'code' && <Code2 className="w-2.5 h-2.5" />}
                   </div>
-                </Link>
-
-                {/* More Options */}
-                <button
-                  type="button"
-                  onClick={() => showToast(`Post options for @${post.author.username}`)}
-                  className="text-slate-400 hover:text-slate-600 p-1 rounded-full active:scale-95 transition"
-                  aria-label="Post options"
-                >
-                  <MoreHorizontal className="w-5 h-5" />
-                </button>
-              </div>
-
-              {/* Post Media (with double-tap animation) */}
-              <div
-                className="w-full relative overflow-hidden bg-slate-100 cursor-pointer"
-                onDoubleClick={() => handleDoubleTap(post.id)}
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={post.mediaUrl}
-                  alt={post.mediaAlt}
-                  className="w-full object-cover aspect-[4/3] block"
-                  loading="eager"
-                />
-
-                {/* Big Animated Center Heart on Double Tap */}
-                {animatingHeartPostId === post.id && (
-                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-20">
-                    <Heart className="w-20 h-20 text-white fill-white drop-shadow-xl animate-in zoom-in-50 fade-in duration-300" />
-                  </div>
-                )}
-              </div>
-
-              {/* Action Icons Row */}
-              <div className="px-4 pt-3 flex items-center justify-between">
-                <div className="flex items-center gap-4">
-                  {/* Heart / Like */}
-                  <button
-                    type="button"
-                    onClick={() => handleToggleLike(post.id)}
-                    className="active:scale-125 transition-transform"
-                    aria-label={post.likedByMe ? 'Unlike post' : 'Like post'}
-                  >
-                    <Heart
-                      className={`w-6 h-6 transition-colors ${
-                        post.likedByMe
-                          ? 'fill-red-500 text-red-500 stroke-red-500'
-                          : 'stroke-slate-800 text-slate-800 hover:text-red-500'
-                      }`}
-                    />
-                  </button>
-
-                  {/* Comment */}
-                  <button
-                    type="button"
-                    onClick={() => setActiveCommentPost(post)}
-                    className="active:scale-125 transition-transform text-slate-800 hover:text-blue-500"
-                    aria-label="Comment on post"
-                  >
-                    <MessageCircle className="w-6 h-6 stroke-slate-800" />
-                  </button>
-
-                  {/* Share / Send */}
-                  <button
-                    type="button"
-                    onClick={() => handleShare(post)}
-                    className="active:scale-125 transition-transform text-slate-800 hover:text-blue-500 -rotate-12"
-                    aria-label="Share post"
-                  >
-                    <Send className="w-6 h-6 stroke-slate-800" />
-                  </button>
                 </div>
 
-                {/* Bookmark / Save */}
-                <button
-                  type="button"
-                  onClick={() => handleToggleSave(post.id)}
-                  className="active:scale-125 transition-transform"
-                  aria-label={post.savedByMe ? 'Remove from saved' : 'Save post'}
-                >
-                  <Bookmark
-                    className={`w-6 h-6 transition-colors ${
-                      post.savedByMe
-                        ? 'fill-slate-900 text-slate-900 stroke-slate-900'
-                        : 'stroke-slate-800 text-slate-800 hover:text-slate-600'
-                    }`}
-                  />
-                </button>
-              </div>
+                <div className="w-full min-w-0 flex flex-col items-center md:items-start">
+                  {/* Community Name */}
+                  <span className="text-[11px] md:text-xs font-semibold text-slate-900 mt-1.5 md:mt-0 truncate w-full text-center md:text-left">
+                    {comm.name}
+                  </span>
 
-              {/* Likes Details */}
-              <div className="px-4 pt-2">
-                <span className="text-xs font-bold text-slate-900 block">
-                  {post.likeCount.toLocaleString()} likes
-                </span>
-                <p className="text-xs text-slate-600 mt-0.5">
-                  Liked by <strong className="font-semibold text-slate-900">{post.likedByPreview}</strong>
-                </p>
+                  {/* Subtitle / Action */}
+                  <div className="flex items-center gap-1 justify-center md:justify-start mt-0.5 w-full">
+                    {comm.actionIconType === 'layers' && (
+                      <>
+                        <Layers className="w-3 h-3 text-slate-400 shrink-0" />
+                        <span className="text-[10px] text-slate-400 font-medium truncate">{comm.actionText}</span>
+                      </>
+                    )}
+                    {comm.actionIconType === 'video' && (
+                      <>
+                        <Video className="w-3 h-3 text-blue-500 shrink-0" />
+                        <span className="text-[10px] text-slate-400 font-medium truncate">{comm.actionText}</span>
+                      </>
+                    )}
+                    {comm.actionIconType === 'sparkles' && (
+                      <>
+                        <Sparkles className="w-3 h-3 text-emerald-500 shrink-0" />
+                        <span className="text-[10px] text-slate-400 font-medium truncate">{comm.actionText}</span>
+                      </>
+                    )}
+                    {comm.actionIconType === 'guide' && (
+                      <>
+                        <Video className="w-3 h-3 text-orange-500 shrink-0" />
+                        <span className="text-[10px] text-slate-400 font-medium truncate">{comm.actionText}</span>
+                      </>
+                    )}
+                  </div>
+                </div>
               </div>
+            ))}
+          </div>
+        </section>
 
-              {/* Caption & Tags */}
-              <div className="px-4 pt-1">
-                <p className="text-xs text-slate-800 leading-relaxed">
-                  <strong className="font-semibold text-slate-900 mr-1.5">
-                    {post.author.username}
-                  </strong>
-                  {post.caption}
-                </p>
-                <div className="flex flex-wrap gap-1.5 mt-1">
-                  {post.tags.map((tag) => (
+        {/* 5. Section: Bots */}
+        <section className="pt-2 md:pt-4 pb-2">
+          {/* Section Header */}
+          <div className="px-3 xs:px-4 md:px-0 flex items-center justify-between gap-2 mb-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h2 className="text-[15px] md:text-base font-bold text-slate-900 tracking-tight flex items-center gap-1 truncate">
+                Bots
+                <ChevronDown className="w-3.5 h-3.5 text-slate-500 stroke-[2.2] shrink-0" />
+              </h2>
+              <span className="text-xs text-slate-400 font-normal shrink-0">Smart tools</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => showToast('Opening Bot Store')}
+              className="text-[11px] font-semibold text-blue-600 hover:text-blue-700 active:scale-95 transition shrink-0"
+            >
+              Store
+            </button>
+          </div>
+
+          {/* Horizontal Scroll Cards on Mobile -> Grid on Tablet/Desktop */}
+          <div className="flex gap-2.5 overflow-x-auto no-scrollbar px-3 xs:px-4 md:px-0 pb-1 md:grid md:grid-cols-2 lg:grid-cols-4 md:gap-3 md:overflow-visible">
+            {filteredBots.map((bot) => (
+              <div
+                key={bot.id}
+                onClick={() => setActiveBot(bot)}
+                className="w-[74px] md:w-auto shrink-0 bg-white rounded-2xl p-2 md:p-3.5 flex flex-col md:flex-row items-center md:gap-3 border border-slate-100 shadow-[0_2px_8px_rgba(0,0,0,0.03)] hover:border-slate-200 active:scale-95 transition-all cursor-pointer"
+              >
+                {/* Bot Icon Squircle with Badge */}
+                <div className="w-11 h-11 rounded-2xl relative overflow-visible flex items-center justify-center shrink-0">
+                  <div
+                    className={`w-11 h-11 rounded-2xl bg-gradient-to-br ${bot.gradient} flex items-center justify-center text-white shadow-xs`}
+                  >
+                    {bot.iconType === 'zap' && <Zap className="w-5 h-5 fill-white/20 stroke-white stroke-[2.2]" />}
+                    {bot.iconType === 'wand' && <Wand2 className="w-5 h-5 stroke-white stroke-[2.2]" />}
+                    {bot.iconType === 'languages' && <Languages className="w-5 h-5 stroke-white stroke-[2.2]" />}
+                    {bot.iconType === 'code' && <Code2 className="w-5 h-5 text-cyan-300 stroke-[2.2]" />}
+                  </div>
+
+                  {/* Dot badge on top-right */}
+                  <div
+                    className={`w-3 h-3 rounded-full ${bot.badgeColor} border-2 border-white absolute -top-0.5 -right-0.5 shadow-xs flex items-center justify-center`}
+                  >
+                    <span className={`w-1 h-1 rounded-full ${bot.badgeDot}`} />
+                  </div>
+                </div>
+
+                <div className="w-full min-w-0 flex flex-col items-center md:items-start">
+                  {/* Bot Name */}
+                  <span className="text-[11px] md:text-xs font-semibold text-slate-900 mt-1.5 md:mt-0 truncate w-full text-center md:text-left">
+                    {bot.name}
+                  </span>
+
+                  {/* Subtitle / Category */}
+                  <div className="flex items-center gap-1 justify-center md:justify-start mt-0.5 w-full">
+                    {bot.subIconType === 'palette' && <Palette className="w-3 h-3 text-slate-400 shrink-0" />}
+                    {bot.subIconType === 'film' && <Film className="w-3 h-3 text-slate-400 shrink-0" />}
+                    {bot.subIconType === 'globe' && <Globe className="w-3 h-3 text-slate-400 shrink-0" />}
+                    {bot.subIconType === 'terminal' && <Terminal className="w-3 h-3 text-slate-400 shrink-0" />}
+                    <span className="text-[10px] text-slate-400 font-medium truncate">{bot.subtitle}</span>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* 6. Section: Contents from friends */}
+        <section className="pt-3 md:pt-5 max-w-[630px] w-full mx-auto">
+          {/* Section Header */}
+          <div className="px-3 xs:px-4 md:px-0 flex items-center justify-between gap-2 mb-3 relative">
+            <div className="min-w-0">
+              <h2 className="text-[15px] md:text-base font-bold text-slate-900 tracking-tight truncate">
+                Contents from friends
+              </h2>
+              <p className="text-xs text-slate-400 font-normal mt-0.5 truncate">
+                Recent posts from your circle
+              </p>
+            </div>
+
+            {/* Following Pill Dropdown */}
+            <div className="relative shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowFilterMenu((prev) => !prev)}
+                className="bg-[#eff6ff] text-blue-600 hover:bg-blue-100 text-xs font-semibold px-3 py-1.5 rounded-full flex items-center gap-1 border border-blue-100/80 active:scale-95 transition"
+              >
+                <span>{followingFilter}</span>
+                <ChevronDown className="w-3 h-3 stroke-[2.5]" />
+              </button>
+
+              {showFilterMenu && (
+                <div className="absolute right-0 mt-1.5 w-32 bg-white rounded-xl shadow-lg border border-slate-100 py-1 z-40 animate-in fade-in zoom-in-95 duration-150">
+                  {(['Following', 'Friends', 'Recent', 'Trending'] as const).map((filter) => (
                     <button
-                      key={tag}
-                      type="button"
-                      onClick={() => setSearchQuery(tag)}
-                      className="text-xs font-medium text-blue-600 hover:underline"
+                      key={filter}
+                      onClick={() => {
+                        setFollowingFilter(filter);
+                        setShowFilterMenu(false);
+                        showToast(`Filtered by ${filter}`);
+                      }}
+                      className={`w-full text-left px-3 py-1.5 text-xs flex items-center justify-between transition-colors ${
+                        followingFilter === filter
+                          ? 'font-semibold text-blue-600 bg-blue-50/50'
+                          : 'text-slate-700 hover:bg-slate-50'
+                      }`}
                     >
-                      {tag}
+                      <span>{filter}</span>
+                      {followingFilter === filter && <Check className="w-3.5 h-3.5 text-blue-600" />}
                     </button>
                   ))}
                 </div>
-              </div>
+              )}
+            </div>
+          </div>
 
-              {/* View Comments Link */}
-              <div className="px-4 pt-1.5">
-                <button
-                  type="button"
-                  onClick={() => setActiveCommentPost(post)}
-                  className="text-xs text-slate-400 hover:text-slate-600 transition"
-                >
-                  View all {post.commentCount} comments
-                </button>
-              </div>
-            </article>
-          ))}
-        </div>
-      </section>
+          {/* Posts Feed (Reusing PostCard) */}
+          <div className="space-y-4 md:space-y-5 divide-y divide-slate-100 md:divide-y-0">
+            {filteredPosts.map((post, idx) => {
+              const mappedPost: Post = {
+                id: post.id,
+                author: {
+                  ...post.author,
+                  isFollowing: followingMap[post.author.username] ?? false,
+                },
+                timeAgo: post.author.timeAgo,
+                mediaUrl: post.mediaUrl,
+                mediaAlt: post.mediaAlt,
+                likeCount: post.likeCount,
+                likedByPreviewUser: post.likedByPreview,
+                caption: post.caption,
+                tags: post.tags,
+                commentCount: post.commentCount,
+                likedByMe: post.likedByMe,
+                savedByMe: post.savedByMe,
+                comments: post.comments,
+              };
+
+              return (
+                <PostCard
+                  key={post.id}
+                  post={mappedPost}
+                  isPriority={idx === 0}
+                  animatingHeart={animatingHeartPostId === post.id}
+                  onToggleLike={handleToggleLike}
+                  onDoubleTap={handleDoubleTap}
+                  onToggleSave={handleToggleSave}
+                  onShare={() => handleShare(post)}
+                  onToggleFollow={(username) => {
+                    setFollowingMap((prev) => {
+                      const next = !prev[username];
+                      showToast(next ? `Followed @${username}` : `Unfollowed @${username}`);
+                      return { ...prev, [username]: next };
+                    });
+                  }}
+                  onOpenComments={() => setActiveCommentPost(post)}
+                  onSearchTag={(tag) => setSearchQuery(tag)}
+                  onReport={() => setReportingPost(mappedPost)}
+                  onRemove={(postId) => {
+                    setPosts((prev) => prev.filter((p) => p.id !== postId));
+                    showToast('Post removed from feed');
+                  }}
+                />
+              );
+            })}
+          </div>
+        </section>
+      </div>
+
+      {/* Report Content Sheet */}
+      {reportingPost && (
+        <ReportBottomSheet
+          post={reportingPost}
+          isOpen={Boolean(reportingPost)}
+          onClose={() => setReportingPost(null)}
+          onSubmit={(_post, _comment) => showToast('Report submitted. Thank you for your feedback.')}
+        />
+      )}
 
       {/* MODAL 1: Community Info Sheet */}
-      {activeCommunity && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
-          <div className="w-full max-w-[390px] bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl p-5 flex flex-col space-y-4 animate-in slide-in-from-bottom-6 duration-200">
+      <ResponsiveDialog
+        isOpen={Boolean(activeCommunity)}
+        onClose={() => setActiveCommunity(null)}
+        maxWidth="md"
+        ariaLabel={activeCommunity?.name || 'Community details'}
+        className="p-5 space-y-4"
+      >
+        {activeCommunity && (
+          <>
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-xl overflow-hidden">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-12 h-12 rounded-xl overflow-hidden shrink-0">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={activeCommunity.image}
                     alt={activeCommunity.name}
                     className="w-full h-full object-cover"
                   />
                 </div>
-                <div>
-                  <h3 className="font-bold text-base text-slate-900">{activeCommunity.name}</h3>
+                <div className="min-w-0">
+                  <h3 className="font-bold text-base text-slate-900 truncate">{activeCommunity.name}</h3>
                   <span className="text-xs text-blue-600 font-semibold">{activeCommunity.members}</span>
                 </div>
               </div>
               <button
                 onClick={() => setActiveCommunity(null)}
-                className="p-1 rounded-full text-slate-400 hover:text-slate-600"
+                className="p-1.5 rounded-full text-slate-400 hover:text-slate-600 shrink-0"
+                aria-label="Close community modal"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1077,36 +994,44 @@ export default function SocialPage() {
                   setActiveCommunity(null);
                 }}
                 className="px-3 py-2.5 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 transition"
+                aria-label="Share community link"
               >
                 <Share2 className="w-4 h-4" />
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </ResponsiveDialog>
 
       {/* MODAL 3: Bot Store & Interactive Prompt Sheet */}
-      {activeBot && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
-          <div className="w-full max-w-[390px] bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl p-5 flex flex-col space-y-4 animate-in slide-in-from-bottom-6 duration-200">
+      <ResponsiveDialog
+        isOpen={Boolean(activeBot)}
+        onClose={() => setActiveBot(null)}
+        maxWidth="md"
+        ariaLabel={activeBot?.name || 'Bot details'}
+        className="p-5 space-y-4"
+      >
+        {activeBot && (
+          <>
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-3 min-w-0">
                 <div
-                  className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${activeBot.gradient} flex items-center justify-center text-white shadow-md`}
+                  className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${activeBot.gradient} flex items-center justify-center text-white shadow-md shrink-0`}
                 >
                   {activeBot.iconType === 'zap' && <Zap className="w-6 h-6 fill-white/20" />}
                   {activeBot.iconType === 'wand' && <Wand2 className="w-6 h-6" />}
                   {activeBot.iconType === 'languages' && <Languages className="w-6 h-6" />}
                   {activeBot.iconType === 'code' && <Code2 className="w-6 h-6 text-cyan-300" />}
                 </div>
-                <div>
-                  <h3 className="font-bold text-base text-slate-900">{activeBot.name}</h3>
+                <div className="min-w-0">
+                  <h3 className="font-bold text-base text-slate-900 truncate">{activeBot.name}</h3>
                   <span className="text-xs text-emerald-600 font-semibold">Active Agent • {activeBot.subtitle}</span>
                 </div>
               </div>
               <button
                 onClick={() => setActiveBot(null)}
-                className="p-1 rounded-full text-slate-400 hover:text-slate-600"
+                className="p-1.5 rounded-full text-slate-400 hover:text-slate-600 shrink-0"
+                aria-label="Close bot modal"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1120,7 +1045,7 @@ export default function SocialPage() {
               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
                 Sample Instruction
               </span>
-              <p className="text-xs font-mono text-slate-700">{activeBot.samplePrompt}</p>
+              <p className="text-xs font-mono text-slate-700 break-words">{activeBot.samplePrompt}</p>
             </div>
 
             <button
@@ -1132,14 +1057,19 @@ export default function SocialPage() {
             >
               Run Prompt in {activeBot.name}
             </button>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </ResponsiveDialog>
 
       {/* MODAL 4: Comments Sheet */}
-      {activeCommentPost && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
-          <div className="w-full max-w-[390px] bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col max-h-[85vh] overflow-hidden animate-in slide-in-from-bottom-6 duration-200">
+      <ResponsiveDialog
+        isOpen={Boolean(activeCommentPost)}
+        onClose={() => setActiveCommentPost(null)}
+        maxWidth="md"
+        ariaLabel="Comments"
+      >
+        {activeCommentPost && (
+          <>
             {/* Header */}
             <div className="p-4 border-b border-slate-100 flex items-center justify-between">
               <h3 className="font-bold text-sm text-slate-900">
@@ -1148,6 +1078,7 @@ export default function SocialPage() {
               <button
                 onClick={() => setActiveCommentPost(null)}
                 className="p-1 rounded-full text-slate-400 hover:text-slate-600"
+                aria-label="Close comments"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1160,8 +1091,8 @@ export default function SocialPage() {
                   <div className="w-7 h-7 rounded-full bg-slate-100 font-bold text-slate-600 flex items-center justify-center shrink-0 text-[10px]">
                     {c.user.charAt(0).toUpperCase()}
                   </div>
-                  <div className="flex-1">
-                    <p className="text-slate-800">
+                  <div className="flex-1 min-w-0">
+                    <p className="text-slate-800 break-words">
                       <strong className="font-semibold text-slate-900 mr-1.5">{c.user}</strong>
                       {c.text}
                     </p>
@@ -1179,19 +1110,20 @@ export default function SocialPage() {
                 onChange={(e) => setCommentInput(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleAddComment()}
                 placeholder="Add a comment..."
-                className="flex-1 bg-slate-100 text-xs px-3.5 py-2.5 rounded-full outline-none focus:ring-2 focus:ring-blue-500/20"
+                className="flex-1 min-w-0 bg-slate-100 text-xs px-3.5 py-2.5 rounded-full outline-none focus:ring-2 focus:ring-blue-500/20"
               />
               <button
                 onClick={handleAddComment}
                 disabled={!commentInput.trim()}
-                className="w-9 h-9 rounded-full bg-blue-600 text-white flex items-center justify-center hover:bg-blue-700 disabled:opacity-40 transition"
+                className="w-9 h-9 rounded-full bg-blue-600 text-white flex items-center justify-center hover:bg-blue-700 disabled:opacity-40 transition shrink-0"
+                aria-label="Send comment"
               >
                 <SendHorizontal className="w-4 h-4" />
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </ResponsiveDialog>
     </div>
   );
 }

@@ -165,9 +165,9 @@ export function ImageCropperModal({
       role="dialog"
       aria-modal="true"
       aria-label="Crop profile photo"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 xs:p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200"
     >
-      <div className="w-full max-w-[350px] bg-white rounded-3xl overflow-hidden shadow-2xl flex flex-col p-5 space-y-4">
+      <div className="w-full max-w-[380px] bg-white rounded-3xl overflow-hidden shadow-2xl flex flex-col p-4 xs:p-5 space-y-4 max-h-[92dvh] overflow-y-auto">
         <div className="flex items-center justify-between">
           <div>
             <h3 className="font-bold text-slate-900 text-base">Crop Profile Photo</h3>
@@ -247,7 +247,7 @@ export function ImageCropperModal({
               <ZoomIn className="w-4 h-4 shrink-0" />
             </button>
           </div>
-          <div className="flex items-center justify-between text-[11px] text-slate-500 px-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 px-1">
             <span>{Math.round(zoom * 100)}%</span>
             <div className="flex items-center gap-2">
               <button

@@ -103,7 +103,7 @@ export function TextOverlayEditor({
   return (
     <div className="absolute inset-0 z-50 bg-black/85 backdrop-blur-md flex flex-col justify-between p-4 text-white animate-in fade-in duration-150">
       {/* Top action row */}
-      <div className="flex items-center justify-between pt-6">
+      <div className="flex items-center justify-between pt-2 xs:pt-4 pt-safe">
         <button
           type="button"
           onClick={onClose}
@@ -171,15 +171,15 @@ export function TextOverlayEditor({
       </div>
 
       {/* Bottom Controls: Color Swatches & Background Styles */}
-      <div className="space-y-3 pb-8">
+      <div className="space-y-3 pb-6 pb-safe">
         {/* Color Palette */}
-        <div className="flex items-center justify-center gap-2.5 overflow-x-auto no-scrollbar py-1">
+        <div className="flex items-center sm:justify-center gap-2.5 overflow-x-auto no-scrollbar py-1 px-2">
           {COLOR_OPTIONS.map((opt) => (
             <button
               key={opt.color}
               type="button"
               onClick={() => setColor(opt.color)}
-              className={`w-7 h-7 rounded-full ${opt.bg} transition-transform ${
+              className={`w-7 h-7 rounded-full shrink-0 ${opt.bg} transition-transform ${
                 color === opt.color ? 'ring-2 ring-white scale-110' : 'opacity-80 hover:opacity-100'
               }`}
               title={opt.label}
@@ -188,13 +188,13 @@ export function TextOverlayEditor({
         </div>
 
         {/* Background Style Pills */}
-        <div className="flex items-center justify-center gap-1.5 overflow-x-auto no-scrollbar py-1 text-[11px]">
+        <div className="flex items-center sm:justify-center gap-1.5 overflow-x-auto no-scrollbar py-1 px-2 text-[11px]">
           {BG_STYLE_OPTIONS.map((style) => (
             <button
               key={style.label}
               type="button"
               onClick={() => setBgColor(style.value)}
-              className={`px-2.5 py-1 rounded-full border transition ${
+              className={`px-2.5 py-1 rounded-full border shrink-0 whitespace-nowrap transition ${
                 bgColor === style.value
                   ? 'bg-blue-600 border-blue-500 text-white font-medium'
                   : 'bg-white/10 border-white/10 text-white/70 hover:bg-white/20'

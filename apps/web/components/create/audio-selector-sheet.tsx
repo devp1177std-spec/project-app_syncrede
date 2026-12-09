@@ -183,7 +183,7 @@ export function AudioSelectorSheet({
       {/* Tap backdrop to close */}
       <div className="flex-1" onClick={onClose} />
 
-      <div className="bg-[#1c1c1e] border-t border-white/10 rounded-t-3xl max-h-[85%] flex flex-col overflow-hidden text-white shadow-2xl animate-in slide-in-from-bottom duration-200">
+      <div className="bg-[#1c1c1e] border-t border-white/10 rounded-t-3xl max-h-[85%] flex flex-col overflow-hidden text-white shadow-2xl animate-in slide-in-from-bottom duration-200 pb-safe">
         {/* Header */}
         <div className="flex items-center justify-between px-5 pt-4 pb-3 border-b border-white/10">
           <div className="flex items-center gap-2">

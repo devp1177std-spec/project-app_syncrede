@@ -44,7 +44,7 @@ export function ProfileHeader({
     <div className="w-full relative flex flex-col items-center">
       {/* Cover Banner (Image with focal point or decorative gradient) */}
       <div
-        className="w-full h-52 bg-gradient-to-br from-cyan-400 via-blue-600 to-blue-700 relative overflow-hidden flex flex-col justify-between px-4 pt-12 pb-4"
+        className="w-full h-44 xs:h-48 sm:h-52 md:h-60 lg:h-64 md:rounded-b-3xl bg-gradient-to-br from-cyan-400 via-blue-600 to-blue-700 relative overflow-hidden flex flex-col justify-between px-4 sm:px-6 pt-4 md:pt-5 pb-4"
         style={coverGradient ? { backgroundImage: coverGradient } : undefined}
       >
         {hasCoverImage && profile.cover ? (
@@ -88,9 +88,9 @@ export function ProfileHeader({
       </div>
 
       {/* Avatar Container */}
-      <div className="relative -mt-16 z-20 flex flex-col items-center">
+      <div className="relative -mt-12 xs:-mt-14 md:-mt-16 z-20 flex flex-col items-center">
         <div className="relative">
-          <div className="w-24 h-24 rounded-full border-4 border-white shadow-md overflow-hidden bg-slate-100 flex items-center justify-center">
+          <div className="w-20 h-20 xs:w-24 xs:h-24 md:w-28 md:h-28 rounded-full border-4 border-white shadow-md overflow-hidden bg-slate-100 flex items-center justify-center">
             {profile.avatar ? (
               <Image
                 src={profile.avatar}
@@ -119,9 +119,9 @@ export function ProfileHeader({
         </div>
 
         {/* User Identity Info */}
-        <div className="mt-3 flex flex-col items-center text-center px-6">
+        <div className="mt-3 flex flex-col items-center text-center px-4 sm:px-6">
           <div className="flex items-center justify-center gap-1.5">
-            <h1 className="text-lg font-bold text-slate-900 tracking-tight">
+            <h1 className="text-lg md:text-xl font-bold text-slate-900 tracking-tight">
               {profile.displayName || profile.username}
             </h1>
             {profile.verified && (

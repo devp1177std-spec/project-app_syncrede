@@ -24,6 +24,7 @@ import {
 } from './profile-completeness-card';
 import { ProfilePresenceManagement } from './profile-presence-management';
 import { Button } from '@/components/ui/button';
+import { ToastBanner } from '@/components/ui/toast-banner';
 
 import { useAuth } from '@/providers/auth-provider';
 import { useNavigation } from '@/providers/navigation-provider';
@@ -138,7 +139,7 @@ export function ProfileScreen({
   };
 
   return (
-    <div className="w-full flex-1 flex flex-col bg-white select-none">
+    <div className="w-full max-w-4xl mx-auto flex-1 flex flex-col bg-white select-none">
       {/* Optional Mode Toggle at top for demo inspection */}
       {showModeToggle && (
         <ProfileModeToggle
@@ -148,11 +149,7 @@ export function ProfileScreen({
       )}
 
       {/* Copy Alert Toast */}
-      {copied && (
-        <div className="fixed top-14 left-1/2 -translate-x-1/2 z-50 bg-slate-900/90 text-white text-xs px-3.5 py-1.5 rounded-full shadow-lg backdrop-blur-md animate-in fade-in duration-200">
-          Profile link copied to clipboard!
-        </div>
-      )}
+      {copied && <ToastBanner message="Profile link copied to clipboard!" />}
 
       {/* 1. Header with Cover, Avatar, Name, Verified Badge, Location & Website */}
       <ProfileHeader
@@ -172,8 +169,8 @@ export function ProfileScreen({
 
       {/* Profile Links */}
       {profile.links && profile.links.length > 0 && (
-        <div className="w-full px-5 mt-3 flex justify-center">
-          <div className="w-full max-w-[342px] flex flex-wrap gap-1.5">
+        <div className="w-full px-4 sm:px-5 mt-3 flex justify-center">
+          <div className="w-full max-w-full md:max-w-2xl flex flex-wrap gap-1.5">
             {profile.links.map((link, idx) => (
               <a
                 key={link.id || `${link.url}-${idx}`}
@@ -207,8 +204,8 @@ export function ProfileScreen({
             profile.directionsUrl;
 
           return (
-            <div className="w-full px-5 mt-3 flex justify-center">
-              <div className="w-full max-w-[342px] rounded-2xl border border-slate-100 bg-slate-50/70 p-3 space-y-2.5">
+            <div className="w-full px-4 sm:px-5 mt-3 flex justify-center">
+              <div className="w-full max-w-full md:max-w-2xl rounded-2xl border border-slate-100 bg-slate-50/70 p-3 space-y-2.5">
                 {(profile.businessDetails?.category || openStatus) && (
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     {profile.businessDetails?.category && (
@@ -238,7 +235,7 @@ export function ProfileScreen({
                   </div>
                 )}
 
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 xs:grid-cols-3 gap-2">
                   <a
                     href={phone ? `tel:${phone}` : undefined}
                     aria-disabled={!phone}
@@ -279,7 +276,7 @@ export function ProfileScreen({
                     onClick={(e) => {
                       if (!directions) e.preventDefault();
                     }}
-                    className={`min-h-[38px] rounded-full px-2 flex items-center justify-center gap-1 text-[11px] font-semibold transition ${
+                    className={`col-span-2 xs:col-span-1 min-h-[38px] rounded-full px-2 flex items-center justify-center gap-1 text-[11px] font-semibold transition ${
                       directions
                         ? 'bg-white border border-slate-200 text-slate-900 hover:bg-blue-50 hover:text-blue-600'
                         : 'bg-slate-100 text-slate-400 cursor-not-allowed'
@@ -296,18 +293,20 @@ export function ProfileScreen({
 
       {/* Skipped Onboarding Completion Banner */}
       {isOwnProfile && profile?.onboardingStatus === 'SKIPPED' && (
-        <div className="w-full max-w-[342px] mx-auto mt-3 px-4 py-3 bg-amber-50/90 border border-amber-200/80 rounded-2xl flex items-center justify-between gap-3 shadow-xs">
-          <div className="space-y-0.5 text-left">
-            <p className="text-xs font-bold text-amber-900">Finish setting up profile</p>
-            <p className="text-[11px] text-amber-700">Add your bio, avatar and details</p>
+        <div className="w-full px-4 sm:px-5 mt-3 flex justify-center">
+          <div className="w-full max-w-full md:max-w-2xl px-4 py-3 bg-amber-50/90 border border-amber-200/80 rounded-2xl flex items-center justify-between gap-3 shadow-xs">
+            <div className="space-y-0.5 text-left min-w-0">
+              <p className="text-xs font-bold text-amber-900">Finish setting up profile</p>
+              <p className="text-[11px] text-amber-700">Add your bio, avatar and details</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsEditModalOpen(true)}
+              className="px-3 py-1.5 rounded-full bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs whitespace-nowrap shadow-xs transition shrink-0"
+            >
+              Edit Profile
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setIsEditModalOpen(true)}
-            className="px-3 py-1.5 rounded-full bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs whitespace-nowrap shadow-xs transition"
-          >
-            Edit Profile
-          </button>
         </div>
       )}
 
@@ -359,7 +358,7 @@ export function ProfileScreen({
 
       {/* 6. Profile Completeness & Presence Management (Own Profile) */}
       {isOwnProfile && (
-        <>
+        <div className="w-full lg:px-5 lg:mt-6 lg:grid lg:grid-cols-2 lg:gap-6 lg:items-start">
           <ProfileCompletenessCard
             percentage={Math.min(100, 80 + completedPresenceIds.length * 5)}
             completeness={profile.completeness}
@@ -378,7 +377,7 @@ export function ProfileScreen({
               )
             }
           />
-        </>
+        </div>
       )}
 
       {/* More Options Modal Sheet */}

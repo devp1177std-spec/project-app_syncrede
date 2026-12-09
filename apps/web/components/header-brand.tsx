@@ -27,14 +27,14 @@ export function HeaderBrand({
   };
 
   return (
-    <div className="w-full h-12 px-5 flex items-center justify-between shrink-0">
+    <div className="w-full h-12 px-4 xs:px-5 grid grid-cols-[1fr_auto_1fr] items-center gap-2 shrink-0">
       {/* Left Back Button */}
-      <div className="w-10 flex items-center">
+      <div className="flex items-center justify-start min-w-0">
         {showBack ? (
           <button
             type="button"
             onClick={handleBack}
-            className="w-8 h-8 -ml-1 flex items-center justify-center rounded-full text-slate-700 hover:bg-slate-100 active:scale-95 transition"
+            className="w-9 h-9 -ml-1.5 flex items-center justify-center rounded-full text-slate-700 hover:bg-slate-100 active:scale-95 transition"
             aria-label="Go back"
           >
             <ArrowLeft className="w-5 h-5" />
@@ -43,7 +43,7 @@ export function HeaderBrand({
       </div>
 
       {/* Center Brand Logo & Text */}
-      <div className="flex items-center gap-1.5 justify-center">
+      <div className="flex items-center gap-1.5 justify-center shrink-0">
         {/* Brand Logo Image */}
         <div className="w-6 h-6 rounded-full overflow-hidden flex items-center justify-center shrink-0">
           <Image
@@ -64,7 +64,7 @@ export function HeaderBrand({
       </div>
 
       {/* Right Element (Help icon or Step 2 of 2 pill) */}
-      <div className="w-16 flex items-center justify-end">
+      <div className="flex items-center justify-end min-w-0">
         {rightElement === 'help' ? (
           <button
             type="button"

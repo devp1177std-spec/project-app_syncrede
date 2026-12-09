@@ -22,7 +22,8 @@ import {
   PhoneOff,
   Maximize2,
 } from 'lucide-react';
-import { MobileShell } from '@/components/mobile-shell';
+import { ResponsiveDialog } from '@/components/ui/responsive-dialog';
+import { ToastBanner } from '@/components/ui/toast-banner';
 import { useNavigation } from '@/providers/navigation-provider';
 
 interface ChatMessage {
@@ -609,107 +610,192 @@ export function ChatView({ chatId = 'mohan-vit' }: { chatId?: string }) {
     showToast(`Downloading ${fileName}...`);
   };
 
+  const sidebarContacts = [
+    CONTACTS['mohan-vit'],
+    CONTACTS['daniel'],
+    CONTACTS['nixtio'],
+    CONTACTS['anna'],
+    CONTACTS['nathan'],
+    CONTACTS['elena'],
+  ];
+
+  const contactSlugMap: Record<string, string> = {
+    user_mohan: 'mohan-vit',
+    user_daniel: 'daniel',
+    user_nixtio: 'nixtio',
+    user_anna: 'anna',
+    user_nathan: 'nathan',
+    user_elena: 'elena',
+  };
+
   return (
-    <MobileShell bgWhite className="p-0 overflow-hidden">
+    <div className="min-h-[100dvh] h-[100dvh] w-full bg-slate-100 md:p-4 lg:p-6 flex items-stretch justify-center select-none overflow-hidden">
       {/* Active Toast Notification */}
       {toastMessage && (
-        <div className="fixed top-12 left-1/2 -translate-x-1/2 z-50 bg-slate-900/95 backdrop-blur-md text-white text-xs font-medium px-4 py-2 rounded-full shadow-lg shadow-black/25 flex items-center gap-2 animate-in fade-in slide-in-from-top-2 duration-200">
-          <Check className="w-3.5 h-3.5 text-emerald-400 stroke-[2.5]" />
-          <span>{toastMessage}</span>
-        </div>
+        <ToastBanner
+          message={toastMessage}
+          icon={<Check className="w-3.5 h-3.5 text-emerald-400 stroke-[2.5] shrink-0" />}
+        />
       )}
 
-      {/* Main Container */}
-      <div className="flex-1 flex flex-col h-full bg-[#f8fafc] overflow-hidden select-none">
-        {/* Top Header Bar */}
-        <header className="w-full h-14 px-3 bg-white border-b border-slate-100 flex items-center justify-between shrink-0 shadow-xs z-30">
-          {/* Left: Back Button + Avatar + Name */}
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                startNavigation('/social');
-                router.push('/social');
-              }}
-              className="p-1 -ml-1 text-slate-700 hover:text-slate-900 active:scale-95 rounded-full transition"
-              aria-label="Back to Social"
-            >
-              <ChevronLeft className="w-6 h-6 stroke-[2.2]" />
-            </button>
+      {/* Responsive Chat Workspace (Single pane on Mobile, Split-Pane on Tablet/Desktop) */}
+      <div className="w-full max-w-[1200px] h-full bg-white md:rounded-3xl md:border md:border-slate-200/80 md:shadow-card flex overflow-hidden">
+        {/* Left Conversation Sidebar (Tablet / Laptop / Desktop) */}
+        <aside className="hidden md:flex flex-col w-72 lg:w-80 shrink-0 border-r border-slate-100 bg-white">
+          <div className="h-14 px-4 border-b border-slate-100 flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  startNavigation('/social');
+                  router.push('/social');
+                }}
+                className="p-1.5 -ml-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-full transition"
+                aria-label="Back to Social"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+              <h2 className="font-bold text-base text-slate-900">Messages</h2>
+            </div>
+            <span className="text-[11px] font-semibold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full">
+              {sidebarContacts.length}
+            </span>
+          </div>
 
-            {/* Avatar with Gradient/Image & Online Dot + Name (Linked to profile) */}
-            <Link
-              href={`/profile/${contact.userId || chatId}`}
-              className="flex items-center gap-2 hover:opacity-90 active:scale-98 transition cursor-pointer"
-              aria-label={`View ${contact.name}'s profile`}
-            >
-              <div className="relative">
-                {contact.avatar ? (
-                  <div className="w-10 h-10 rounded-full overflow-hidden shadow-xs border border-slate-100">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={contact.avatar}
-                      alt={contact.name}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                ) : (
-                  <div
-                    className={`w-10 h-10 rounded-full bg-gradient-to-tr ${contact.avatarBg || 'from-[#3b82f6] to-[#7c3aed]'} flex items-center justify-center text-white font-bold text-sm shadow-xs tracking-tight`}
-                  >
-                    {contact.avatarChar || contact.name.slice(0, 2).toUpperCase()}
-                  </div>
-                )}
-                {/* Online Indicator Dot */}
-                {contact.isOnline && (
-                  <span className="w-3 h-3 bg-emerald-500 rounded-full border-2 border-white absolute bottom-0 right-0 shadow-xs" />
-                )}
-              </div>
-
-              {/* Name and Status */}
-              <div className="flex flex-col ml-1">
-                <h1 className="font-bold text-[15px] text-slate-900 leading-tight">
-                  {contact.name}
-                </h1>
-                <span
-                  className={`text-xs font-semibold leading-tight mt-0.5 ${
-                    contact.isOnline ? 'text-emerald-500' : 'text-slate-400'
+          <div className="flex-1 overflow-y-auto p-2 space-y-1">
+            {sidebarContacts.map((item) => {
+              const slug = contactSlugMap[item.userId] || item.userId;
+              const isSelected = contact.userId === item.userId;
+              return (
+                <Link
+                  key={item.userId}
+                  href={`/chat/${slug}`}
+                  className={`flex items-center gap-3 p-2.5 rounded-2xl transition-colors ${
+                    isSelected ? 'bg-blue-50/90 text-blue-950' : 'hover:bg-slate-50 text-slate-900'
                   }`}
                 >
-                  {contact.status}
-                </span>
-              </div>
-            </Link>
+                  <div className="relative shrink-0">
+                    {item.avatar ? (
+                      <div className="w-10 h-10 rounded-full overflow-hidden border border-slate-100">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={item.avatar} alt={item.name} className="w-full h-full object-cover" />
+                      </div>
+                    ) : (
+                      <div
+                        className={`w-10 h-10 rounded-full bg-gradient-to-tr ${item.avatarBg || 'from-[#3b82f6] to-[#7c3aed]'} flex items-center justify-center text-white font-bold text-xs`}
+                      >
+                        {item.avatarChar}
+                      </div>
+                    )}
+                    {item.isOnline && (
+                      <span className="w-2.5 h-2.5 bg-emerald-500 rounded-full border-2 border-white absolute bottom-0 right-0" />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-xs font-bold truncate">{item.name}</span>
+                    </div>
+                    <span className={`text-[11px] truncate block ${item.isOnline ? 'text-emerald-600 font-medium' : 'text-slate-400'}`}>
+                      {item.status}
+                    </span>
+                  </div>
+                </Link>
+              );
+            })}
           </div>
+        </aside>
 
-          {/* Right Action Icons: Video Call, Phone Call, More Menu */}
-          <div className="flex items-center gap-4 text-slate-600 pr-1">
-            <button
-              type="button"
-              onClick={() => setShowCallModal('video')}
-              className="hover:text-blue-600 active:scale-95 transition p-1"
-              aria-label="Video Call"
-            >
-              <Video className="w-5 h-5 stroke-[1.8]" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowCallModal('audio')}
-              className="hover:text-blue-600 active:scale-95 transition p-1"
-              aria-label="Audio Call"
-            >
-              <Phone className="w-5 h-5 stroke-[1.8]" />
-            </button>
-            <button
-              type="button"
-              onClick={() => showToast('Chat details & options')}
-              className="hover:text-slate-900 active:scale-95 transition p-1"
-              aria-label="More Options"
-            >
-              <MoreVertical className="w-5 h-5 stroke-[1.8]" />
-            </button>
-          </div>
-        </header>
+        {/* Main Active Chat Thread */}
+        <div className="flex-1 min-w-0 flex flex-col h-full bg-[#f8fafc] overflow-hidden">
+          {/* Top Header Bar */}
+          <header className="w-full h-14 px-2.5 xs:px-3 sm:px-4 bg-white border-b border-slate-100 flex items-center justify-between gap-2 shrink-0 shadow-xs z-30">
+            {/* Left: Back Button + Avatar + Name */}
+            <div className="flex items-center gap-1.5 xs:gap-2 min-w-0 flex-1">
+              <button
+                type="button"
+                onClick={() => {
+                  startNavigation('/social');
+                  router.push('/social');
+                }}
+                className="p-1 -ml-1 text-slate-700 hover:text-slate-900 active:scale-95 rounded-full transition md:hidden shrink-0"
+                aria-label="Back to Social"
+              >
+                <ChevronLeft className="w-6 h-6 stroke-[2.2]" />
+              </button>
+
+              {/* Avatar with Gradient/Image & Online Dot + Name (Linked to profile) */}
+              <Link
+                href={`/profile/${contact.userId || chatId}`}
+                className="flex items-center gap-2 hover:opacity-90 active:scale-98 transition cursor-pointer min-w-0 flex-1"
+                aria-label={`View ${contact.name}'s profile`}
+              >
+                <div className="relative shrink-0">
+                  {contact.avatar ? (
+                    <div className="w-9 h-9 xs:w-10 xs:h-10 rounded-full overflow-hidden shadow-xs border border-slate-100">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={contact.avatar}
+                        alt={contact.name}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                  ) : (
+                    <div
+                      className={`w-9 h-9 xs:w-10 xs:h-10 rounded-full bg-gradient-to-tr ${contact.avatarBg || 'from-[#3b82f6] to-[#7c3aed]'} flex items-center justify-center text-white font-bold text-sm shadow-xs tracking-tight`}
+                    >
+                      {contact.avatarChar || contact.name.slice(0, 2).toUpperCase()}
+                    </div>
+                  )}
+                  {/* Online Indicator Dot */}
+                  {contact.isOnline && (
+                    <span className="w-2.5 h-2.5 xs:w-3 xs:h-3 bg-emerald-500 rounded-full border-2 border-white absolute bottom-0 right-0 shadow-xs" />
+                  )}
+                </div>
+
+                {/* Name and Status */}
+                <div className="flex flex-col ml-0.5 min-w-0 flex-1">
+                  <h1 className="font-bold text-sm xs:text-[15px] text-slate-900 leading-tight truncate">
+                    {contact.name}
+                  </h1>
+                  <span
+                    className={`text-[11px] xs:text-xs font-semibold leading-tight mt-0.5 truncate ${
+                      contact.isOnline ? 'text-emerald-500' : 'text-slate-400'
+                    }`}
+                  >
+                    {contact.status}
+                  </span>
+                </div>
+              </Link>
+            </div>
+
+            {/* Right Action Icons: Video Call, Phone Call, More Menu */}
+            <div className="flex items-center gap-1.5 xs:gap-3 sm:gap-4 text-slate-600 pr-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowCallModal('video')}
+                className="hover:text-blue-600 active:scale-95 transition p-1"
+                aria-label="Video Call"
+              >
+                <Video className="w-5 h-5 stroke-[1.8]" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCallModal('audio')}
+                className="hover:text-blue-600 active:scale-95 transition p-1"
+                aria-label="Audio Call"
+              >
+                <Phone className="w-5 h-5 stroke-[1.8]" />
+              </button>
+              <button
+                type="button"
+                onClick={() => showToast('Chat details & options')}
+                className="hover:text-slate-900 active:scale-95 transition p-1"
+                aria-label="More Options"
+              >
+                <MoreVertical className="w-5 h-5 stroke-[1.8]" />
+              </button>
+            </div>
+          </header>
 
         {/* Chat Feed Scroll Area */}
         <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3.5 no-scrollbar bg-slate-50/60">
@@ -745,7 +831,7 @@ export function ChatView({ chatId = 'mohan-vit' }: { chatId?: string }) {
 
                 {/* 1. PDF Attachment Message */}
                 {msg.type === 'pdf' && msg.pdfData && (
-                  <div className="bg-[#2563eb] text-white rounded-[20px] rounded-tr-xs p-3 max-w-[88%] sm:max-w-[310px] shadow-sm">
+                  <div className="bg-[#2563eb] text-white rounded-[20px] rounded-tr-xs p-3 max-w-[88%] sm:max-w-[360px] lg:max-w-[420px] shadow-sm min-w-0">
                     {/* Forwarded Header */}
                     {msg.isForwarded && (
                       <div className="flex items-center gap-1 text-[11px] text-blue-100 italic mb-2 font-medium">
@@ -793,7 +879,7 @@ export function ChatView({ chatId = 'mohan-vit' }: { chatId?: string }) {
 
                 {/* 2. Document Preview + Sub-PDF Attachment */}
                 {msg.type === 'doc-preview' && msg.docData && (
-                  <div className="bg-[#2563eb] text-white rounded-[20px] rounded-tr-xs p-3 max-w-[88%] sm:max-w-[310px] shadow-sm space-y-2.5">
+                  <div className="bg-[#2563eb] text-white rounded-[20px] rounded-tr-xs p-3 max-w-[88%] sm:max-w-[360px] lg:max-w-[420px] shadow-sm space-y-2.5 min-w-0">
                     {/* Forwarded Header */}
                     {msg.isForwarded && (
                       <div className="flex items-center gap-1 text-[11px] text-blue-100 italic font-medium">
@@ -851,18 +937,18 @@ export function ChatView({ chatId = 'mohan-vit' }: { chatId?: string }) {
                 {msg.type === 'architecture-diagram' && (
                   <div
                     onClick={() => setShowDiagramModal(true)}
-                    className="border-[3px] border-[#2563eb] rounded-[22px] bg-white p-3 shadow-md max-w-[92%] sm:max-w-[330px] cursor-pointer hover:scale-[1.01] transition-transform relative overflow-hidden"
+                    className="border-[3px] border-[#2563eb] rounded-[22px] bg-white p-3 shadow-md max-w-[92%] sm:max-w-[380px] lg:max-w-[440px] cursor-pointer hover:scale-[1.01] transition-transform relative overflow-hidden"
                   >
                     {/* Header */}
-                    <div className="flex items-center justify-between border-b border-slate-100 pb-2 mb-2.5">
-                      <span className="font-mono text-[8.5px] font-bold text-slate-900 uppercase tracking-wide text-center w-full">
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-2 mb-2.5 pr-4">
+                      <span className="font-mono text-[8.5px] sm:text-[9.5px] font-bold text-slate-900 uppercase tracking-wide text-center w-full">
                         ONLINE SHOPPING SYSTEM - ARCHITECTURE FLOW
                       </span>
                       <Maximize2 className="w-3 h-3 text-slate-400 absolute top-2 right-2" />
                     </div>
 
                     {/* 3 Columns Top Tier */}
-                    <div className="grid grid-cols-3 gap-1.5">
+                    <div className="grid grid-cols-1 xs:grid-cols-3 gap-1.5">
                       {/* Box 1 */}
                       <div className="border border-slate-300 rounded p-1 text-center bg-slate-50/50">
                         <span className="font-mono text-[7.5px] font-bold text-slate-800 block">
@@ -927,9 +1013,9 @@ export function ChatView({ chatId = 'mohan-vit' }: { chatId?: string }) {
                       isMe
                         ? 'bg-[#2563eb] text-white rounded-[20px] rounded-tr-xs'
                         : 'bg-white text-slate-900 rounded-[20px] rounded-tl-xs border border-slate-100 shadow-sm'
-                    } p-3.5 max-w-[85%] sm:max-w-[310px]`}
+                    } p-3.5 max-w-[85%] sm:max-w-[70%] lg:max-w-[500px] min-w-0`}
                   >
-                    <p className="text-xs leading-relaxed font-normal">{msg.text}</p>
+                    <p className="text-xs leading-relaxed font-normal break-words">{msg.text}</p>
                     <div
                       className={`flex items-center justify-end gap-1 text-[10px] font-medium mt-1.5 ${
                         isMe ? 'text-blue-100' : 'text-slate-400'
@@ -959,14 +1045,14 @@ export function ChatView({ chatId = 'mohan-vit' }: { chatId?: string }) {
         </div>
 
         {/* Bottom Message Input Bar */}
-        <footer className="w-full px-3 py-2 bg-white border-t border-slate-100 flex items-center gap-2 shrink-0 z-30">
+        <footer className="w-full px-2.5 xs:px-3 sm:px-4 py-2 pb-safe bg-white border-t border-slate-100 flex items-center gap-1.5 xs:gap-2 shrink-0 z-30">
           {/* Rounded Input Pill */}
-          <div className="flex-1 h-11 bg-slate-100/90 rounded-full px-3 flex items-center gap-2 border border-slate-200/40 focus-within:border-blue-400 focus-within:bg-white focus-within:ring-2 focus-within:ring-blue-500/15 transition-all">
+          <div className="flex-1 min-w-0 h-11 bg-slate-100/90 rounded-full px-2.5 xs:px-3 flex items-center gap-1.5 xs:gap-2 border border-slate-200/40 focus-within:border-blue-400 focus-within:bg-white focus-within:ring-2 focus-within:ring-blue-500/15 transition-all">
             {/* Smile / Emoji Button */}
             <button
               type="button"
               onClick={() => showToast('Emoji picker opened')}
-              className="text-slate-400 hover:text-slate-600 active:scale-95 transition"
+              className="text-slate-400 hover:text-slate-600 active:scale-95 transition shrink-0"
               aria-label="Insert Emoji"
             >
               <Smile className="w-5 h-5 stroke-[1.8]" />
@@ -976,7 +1062,7 @@ export function ChatView({ chatId = 'mohan-vit' }: { chatId?: string }) {
             <button
               type="button"
               onClick={() => showToast('Select file to attach')}
-              className="text-slate-400 hover:text-slate-600 active:scale-95 transition rotate-45"
+              className="text-slate-400 hover:text-slate-600 active:scale-95 transition rotate-45 shrink-0"
               aria-label="Attach File"
             >
               <Paperclip className="w-5 h-5 stroke-[1.8]" />
@@ -989,14 +1075,14 @@ export function ChatView({ chatId = 'mohan-vit' }: { chatId?: string }) {
               onChange={(e) => setInputValue(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleSendMessage()}
               placeholder="Type a message..."
-              className="flex-1 bg-transparent text-xs text-slate-800 placeholder:text-slate-400 font-normal outline-none"
+              className="flex-1 min-w-0 bg-transparent text-xs text-slate-800 placeholder:text-slate-400 font-normal outline-none"
             />
 
             {/* Camera Button */}
             <button
               type="button"
               onClick={() => showToast('Open camera to capture')}
-              className="text-slate-400 hover:text-slate-600 active:scale-95 transition"
+              className="text-slate-400 hover:text-slate-600 active:scale-95 transition shrink-0"
               aria-label="Take Photo"
             >
               <Camera className="w-5 h-5 stroke-[1.8]" />
@@ -1029,90 +1115,97 @@ export function ChatView({ chatId = 'mohan-vit' }: { chatId?: string }) {
             </button>
           )}
         </footer>
+        </div>
       </div>
 
       {/* Call Dialog Modal */}
-      {showCallModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="w-full max-w-[340px] bg-slate-900 text-white rounded-3xl p-6 flex flex-col items-center text-center shadow-2xl border border-slate-800 animate-in zoom-in-95 duration-200">
-            <div
-              className={`w-20 h-20 rounded-full bg-gradient-to-tr ${contact.avatarBg} flex items-center justify-center text-2xl font-bold mb-4 shadow-xl`}
-            >
-              {contact.avatarChar}
-            </div>
-            <h3 className="text-lg font-bold">{contact.name}</h3>
-            <span className="text-xs text-blue-400 mt-1 animate-pulse">
-              {showCallModal === 'video' ? 'Connecting video call...' : 'Calling mobile...'}
-            </span>
-
-            <div className="flex gap-4 mt-8">
-              <button
-                type="button"
-                onClick={() => setShowCallModal(null)}
-                className="w-12 h-12 rounded-full bg-red-600 hover:bg-red-700 text-white flex items-center justify-center active:scale-95 shadow-lg shadow-red-500/30 transition"
-              >
-                <PhoneOff className="w-5 h-5" />
-              </button>
-            </div>
-          </div>
+      <ResponsiveDialog
+        isOpen={Boolean(showCallModal)}
+        onClose={() => setShowCallModal(null)}
+        maxWidth="sm"
+        ariaLabel="Call dialog"
+        className="bg-slate-900 border-slate-800 text-white p-6 items-center text-center"
+      >
+        <div
+          className={`w-20 h-20 rounded-full bg-gradient-to-tr ${contact.avatarBg || 'from-[#3b82f6] to-[#7c3aed]'} flex items-center justify-center text-2xl font-bold mb-4 shadow-xl`}
+        >
+          {contact.avatarChar || contact.name.slice(0, 2).toUpperCase()}
         </div>
-      )}
+        <h3 className="text-lg font-bold">{contact.name}</h3>
+        <span className="text-xs text-blue-400 mt-1 animate-pulse">
+          {showCallModal === 'video' ? 'Connecting video call...' : 'Calling mobile...'}
+        </span>
+
+        <div className="flex gap-4 mt-8">
+          <button
+            type="button"
+            onClick={() => setShowCallModal(null)}
+            aria-label="End call"
+            className="w-12 h-12 rounded-full bg-red-600 hover:bg-red-700 text-white flex items-center justify-center active:scale-95 shadow-lg shadow-red-500/30 transition"
+          >
+            <PhoneOff className="w-5 h-5" />
+          </button>
+        </div>
+      </ResponsiveDialog>
 
       {/* Architecture Diagram Full View Modal */}
-      {showDiagramModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="w-full max-w-[370px] bg-white rounded-2xl p-5 shadow-2xl border border-slate-200 relative animate-in zoom-in-95 duration-200">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3">
-              <h3 className="font-bold text-xs text-slate-800 uppercase font-mono">
-                System Architecture Flow
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowDiagramModal(false)}
-                className="p-1 rounded-full text-slate-400 hover:text-slate-600"
-              >
-                <X className="w-5 h-5" />
-              </button>
+      <ResponsiveDialog
+        isOpen={showDiagramModal}
+        onClose={() => setShowDiagramModal(false)}
+        maxWidth="md"
+        ariaLabel="System Architecture Flow"
+        className="p-5"
+      >
+        <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3">
+          <h3 className="font-bold text-xs text-slate-800 uppercase font-mono">
+            System Architecture Flow
+          </h3>
+          <button
+            type="button"
+            onClick={() => setShowDiagramModal(false)}
+            aria-label="Close diagram"
+            className="p-1 rounded-full text-slate-400 hover:text-slate-600"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="space-y-3 py-2 font-mono text-[10px]">
+          <div className="grid grid-cols-1 xs:grid-cols-3 gap-2">
+            <div className="p-2 border border-slate-300 rounded text-center">
+              <strong>User Module</strong>
+              <div className="text-slate-500 text-[8px]">Auth / Profile</div>
             </div>
-
-            <div className="space-y-3 py-2 font-mono text-[10px]">
-              <div className="grid grid-cols-3 gap-2">
-                <div className="p-2 border border-slate-300 rounded text-center">
-                  <strong>User Module</strong>
-                  <div className="text-slate-500 text-[8px]">Auth / Profile</div>
-                </div>
-                <div className="p-2 border-2 border-blue-600 bg-blue-50 rounded text-center">
-                  <strong className="text-blue-700">Catalog &amp; Search</strong>
-                  <div className="text-blue-600 text-[8px]">Inventory Sync</div>
-                </div>
-                <div className="p-2 border border-slate-300 rounded text-center">
-                  <strong>Checkout</strong>
-                  <div className="text-slate-500 text-[8px]">Stripe Gateway</div>
-                </div>
-              </div>
-
-              <div className="text-center text-slate-400 text-[9px] py-1">
-                ↕ REST APIs / WebSocket Realtime Bridge ↕
-              </div>
-
-              <div className="p-3 border border-dashed border-blue-500 bg-blue-50/50 rounded-lg text-center text-blue-900 font-semibold text-[10px]">
-                Central Database &amp; Distributed Microservices Layer
-              </div>
+            <div className="p-2 border-2 border-blue-600 bg-blue-50 rounded text-center">
+              <strong className="text-blue-700">Catalog &amp; Search</strong>
+              <div className="text-blue-600 text-[8px]">Inventory Sync</div>
             </div>
+            <div className="p-2 border border-slate-300 rounded text-center">
+              <strong>Checkout</strong>
+              <div className="text-slate-500 text-[8px]">Stripe Gateway</div>
+            </div>
+          </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                showToast('Diagram export saved');
-                setShowDiagramModal(false);
-              }}
-              className="w-full mt-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-semibold hover:bg-blue-700 transition"
-            >
-              Export Diagram Specification
-            </button>
+          <div className="text-center text-slate-400 text-[9px] py-1">
+            ↕ REST APIs / WebSocket Realtime Bridge ↕
+          </div>
+
+          <div className="p-3 border border-dashed border-blue-500 bg-blue-50/50 rounded-lg text-center text-blue-900 font-semibold text-[10px]">
+            Central Database &amp; Distributed Microservices Layer
           </div>
         </div>
-      )}
-    </MobileShell>
+
+        <button
+          type="button"
+          onClick={() => {
+            showToast('Diagram export saved');
+            setShowDiagramModal(false);
+          }}
+          className="w-full mt-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-semibold hover:bg-blue-700 transition"
+        >
+          Export Diagram Specification
+        </button>
+      </ResponsiveDialog>
+    </div>
   );
 }

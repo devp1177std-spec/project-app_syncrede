@@ -146,16 +146,15 @@ export function ProfileStats({
   };
 
   return (
-    <div className="w-full px-5 mt-4 flex justify-center select-none">
-      <div className="w-full max-w-[342px] perspective-1000">
+    <div className="w-full px-4 sm:px-5 mt-4 flex justify-center select-none">
+      <div className="w-full max-w-full md:max-w-2xl perspective-1000">
         <div
           className={cn(
-            'relative w-full rounded-2xl transition-[transform,height] duration-500 transform-style-3d',
+            'grid w-full rounded-2xl transition-transform duration-500 transform-style-3d',
             isFlipped ? 'rotate-y-180' : 'rotate-y-0'
           )}
           style={{
-            height: isBioExpanded ? '118px' : '92px',
-            transition: 'transform 0.55s cubic-bezier(0.4, 0, 0.2, 1), height 0.3s ease',
+            transition: 'transform 0.55s cubic-bezier(0.4, 0, 0.2, 1)',
           }}
         >
           {/* ======================================================== */}
@@ -163,7 +162,7 @@ export function ProfileStats({
           {/* ======================================================== */}
           <div
             className={cn(
-              'absolute inset-0 w-full h-full rounded-2xl bg-white border border-slate-100/90 shadow-card backface-hidden flex items-center overflow-hidden',
+              'col-start-1 row-start-1 w-full min-h-[92px] rounded-2xl bg-white border border-slate-100/90 shadow-card backface-hidden flex items-center overflow-hidden',
               isFlipped ? 'pointer-events-none' : 'pointer-events-auto z-10'
             )}
             aria-hidden={isFlipped}
@@ -234,7 +233,7 @@ export function ProfileStats({
           {/* ======================================================== */}
           <div
             className={cn(
-              'absolute inset-0 w-full h-full rounded-2xl bg-white border border-slate-100/90 shadow-card backface-hidden rotate-y-180 flex items-center overflow-hidden',
+              'col-start-1 row-start-1 w-full min-h-[92px] rounded-2xl bg-white border border-slate-100/90 shadow-card backface-hidden rotate-y-180 flex items-center overflow-hidden',
               !isFlipped ? 'pointer-events-none' : 'pointer-events-auto z-10'
             )}
             aria-hidden={!isFlipped}
@@ -249,7 +248,7 @@ export function ProfileStats({
             />
 
             {/* Content Area: Bio & Website (left) + Location (right) */}
-            <div className="flex-1 min-w-0 h-full flex items-center justify-between px-3 py-2 gap-2">
+            <div className="flex-1 min-w-0 flex items-center justify-between px-2.5 xs:px-3 py-2.5 gap-2">
               {/* Left Column: Bio & Website */}
               <div className="flex-1 min-w-0 flex flex-col justify-center pr-1">
                 {/* Bio text with smart truncation and 'more' option */}
@@ -299,7 +298,7 @@ export function ProfileStats({
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={(e) => e.stopPropagation()}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-600 hover:text-blue-700 hover:underline max-w-[175px] truncate transition"
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-600 hover:text-blue-700 hover:underline max-w-full truncate transition"
                       title={websiteHref}
                     >
                       <Link2 className="w-3 h-3 text-blue-500 shrink-0" />
@@ -315,7 +314,7 @@ export function ProfileStats({
               </div>
 
               {/* Right Column: Location pin badge + name */}
-              <div className="shrink-0 flex flex-col items-center justify-center pl-2.5 border-l border-slate-100 min-w-[76px] max-w-[95px]">
+              <div className="shrink-0 flex flex-col items-center justify-center pl-2 xs:pl-2.5 border-l border-slate-100 min-w-[64px] xs:min-w-[76px] max-w-[105px]">
                 <div className="w-8 h-8 rounded-full bg-blue-50 border border-blue-100/80 flex items-center justify-center text-blue-600 shadow-2xs">
                   <MapPin className="w-4 h-4 text-blue-600" />
                 </div>

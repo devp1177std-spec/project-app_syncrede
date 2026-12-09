@@ -15,6 +15,8 @@ import type { UserStoryGroup } from '@/lib/stories-data';
 import { api } from '@/lib/api-client';
 import { PostCard } from '@/components/post-card';
 import type { Post, CommentItem } from '@/types/post';
+import { ResponsiveDialog } from '@/components/ui/responsive-dialog';
+import { ToastBanner } from '@/components/ui/toast-banner';
 
 const ReportBottomSheet = dynamic(
   () => import('@/components/report-bottom-sheet').then((m) => m.ReportBottomSheet),
@@ -259,21 +261,17 @@ export function HomeFeedClient({
   const showLoggedOutBanner = isLoading ? !hasSessionCookie : !user;
 
   return (
-    <div className="flex-1 flex flex-col bg-white select-none relative pb-2">
+    <div className="flex-1 flex flex-col bg-white select-none relative pb-4 md:pb-8">
       {/* Toast Notification */}
-      {toastMessage && (
-        <div className="fixed top-12 left-1/2 -translate-x-1/2 z-50 bg-slate-900/90 text-white text-xs px-4 py-2 rounded-full shadow-lg backdrop-blur-md animate-in fade-in zoom-in-95 duration-150">
-          {toastMessage}
-        </div>
-      )}
+      {toastMessage && <ToastBanner message={toastMessage} />}
 
-      {/* 1. Top Header Bar */}
-      <header className="w-full h-12 px-4 flex items-center justify-between bg-white shrink-0 sticky top-0 z-30">
+      {/* 1. Top Header Bar (Mobile only; desktop uses SideNav) */}
+      <header className="md:hidden w-full h-12 px-3 xs:px-4 flex items-center justify-between bg-white shrink-0 sticky top-0 z-30 border-b border-slate-50">
         {/* Left: Brand Knot circular emblem */}
         <button
           type="button"
           onClick={() => showToast('SocialFeed v1.0')}
-          className="w-9 h-9 rounded-full border border-slate-200/80 bg-white flex items-center justify-center shadow-xs overflow-hidden active:scale-95 transition-transform"
+          className="w-9 h-9 rounded-full border border-slate-200/80 bg-white flex items-center justify-center shadow-xs overflow-hidden active:scale-95 transition-transform shrink-0"
           aria-label="Feed brand menu"
         >
           <Image
@@ -289,7 +287,7 @@ export function HomeFeedClient({
         </button>
 
         {/* Center: SocialFeed brand title */}
-        <h1 className="text-[19px] font-bold text-blue-600 tracking-tight text-center">
+        <h1 className="text-[19px] font-bold text-blue-600 tracking-tight text-center truncate px-2">
           SocialFeed
         </h1>
 
@@ -321,7 +319,7 @@ export function HomeFeedClient({
         ) : (
           <Link
             href="/login"
-            className="h-8 px-3.5 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-xs font-semibold rounded-full shadow-xs flex items-center justify-center gap-1.5 transition-all shrink-0"
+            className="h-8 px-3 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-xs font-semibold rounded-full shadow-xs flex items-center justify-center gap-1.5 transition-all shrink-0"
             aria-label="Log in to sign in"
           >
             <LogIn className="w-3.5 h-3.5" />
@@ -330,160 +328,260 @@ export function HomeFeedClient({
         )}
       </header>
 
-      {/* Top Banner when user profile is not available */}
-      {showLoggedOutBanner && (
-        <div className="mx-4 mt-1 mb-2 p-3 bg-blue-50/80 border border-blue-100 rounded-2xl flex items-center justify-between gap-3 shadow-xs">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-full bg-blue-600/10 text-blue-600 flex items-center justify-center shrink-0">
-              <LogIn className="w-4 h-4" />
+      {/* Main Responsive Workspace (Centered Feed + Desktop Right Rail) */}
+      <div className="w-full max-w-[1060px] mx-auto flex-1 flex flex-col xl:flex-row xl:items-start xl:justify-center xl:gap-8 md:px-6 md:py-5">
+        {/* Primary Feed Column */}
+        <div className="w-full max-w-[630px] mx-auto xl:mx-0 flex-1 min-w-0 flex flex-col">
+          {/* Top Banner when user profile is not available (shown inline below xl, or in right rail on xl+) */}
+          {showLoggedOutBanner && (
+            <div className="mx-3 xs:mx-4 md:mx-0 mt-2 md:mt-0 mb-2 md:mb-4 p-3 bg-blue-50/80 border border-blue-100 rounded-2xl flex items-center justify-between gap-3 shadow-xs xl:hidden">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-full bg-blue-600/10 text-blue-600 flex items-center justify-center shrink-0">
+                  <LogIn className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-slate-900 truncate">
+                    Sign in to SocialFeed
+                  </p>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    Connect with creators, like, and comment
+                  </p>
+                </div>
+              </div>
+              <Link
+                href="/login"
+                className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-full shadow-xs shrink-0 active:scale-95 transition-all"
+              >
+                Sign In
+              </Link>
             </div>
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-slate-900 truncate">
-                Sign in to SocialFeed
-              </p>
-              <p className="text-[11px] text-slate-500 truncate">
-                Connect with creators, like, and comment
-              </p>
-            </div>
-          </div>
-          <Link
-            href="/login"
-            className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-full shadow-xs shrink-0 active:scale-95 transition-all"
-          >
-            Sign In
-          </Link>
-        </div>
-      )}
+          )}
 
-      {/* 2. Search Bar with Smart Dropdown */}
-      <div className="px-4 pt-1 pb-3 shrink-0">
-        <SearchBar
-          placeholder="Search feed, creators, and tags..."
-          onSearchSubmit={(q) => setSearchQuery(q)}
-        />
-        {searchQuery && (
-          <div className="pt-2 flex items-center justify-between text-xs text-slate-500">
-            <span>Filtering feed for &quot;<strong className="text-slate-800">{searchQuery}</strong>&quot;</span>
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              className="text-blue-600 font-semibold hover:underline"
-            >
-              Show all
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* 3. Stories Row */}
-      <div className="px-4 pb-2 flex items-start gap-2.5 overflow-x-auto no-scrollbar shrink-0">
-        {filteredStories.map((story, index) => (
-          <Link
-            key={story.id}
-            href={`/stories/${story.username}`}
-            className="flex flex-col items-center gap-1 shrink-0 cursor-pointer group"
-            aria-label={`View @${story.username}'s story`}
-          >
-            <div className="w-[42px] h-[54px] rounded-[13px] border-2 border-blue-500 overflow-hidden shadow-xs group-hover:scale-105 group-active:scale-95 transition-transform shrink-0">
-              <Image
-                src={story.image}
-                alt={story.username}
-                width={42}
-                height={54}
-                sizes="42px"
-                quality={75}
-                loading={index < 6 ? 'eager' : 'lazy'}
-                className="w-full h-full object-cover block"
-              />
-            </div>
-            <span className="text-[10px] text-slate-500 tracking-tight font-normal truncate max-w-[46px] text-center">
-              {story.username}
-            </span>
-          </Link>
-        ))}
-      </div>
-
-      {/* 4. Section Tabs: "For you" / "Following" */}
-      <div className="px-4 py-2 flex items-center justify-between shrink-0">
-        <button
-          type="button"
-          onClick={() => setActiveTab('for-you')}
-          className={`text-[17px] font-bold transition-colors ${
-            activeTab === 'for-you'
-              ? 'text-slate-900'
-              : 'text-slate-400 hover:text-slate-600'
-          }`}
-        >
-          For you
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('following')}
-          className={`text-xs font-medium transition-colors ${
-            activeTab === 'following'
-              ? 'text-blue-600 font-bold'
-              : 'text-blue-500 hover:text-blue-600'
-          }`}
-        >
-          Following
-        </button>
-      </div>
-
-      {/* 5. Main Feed Posts (10 Unique Creators) */}
-      <div className="flex-1 flex flex-col divide-y divide-slate-100">
-        {displayedPosts.length > 0 ? (
-          displayedPosts.map((post, index) => (
-            <PostCard
-              key={post.id}
-              post={post}
-              isPriority={index === 0}
-              animatingHeart={animatingHeartPostId === post.id}
-              onToggleLike={handleToggleLike}
-              onDoubleTap={handleDoubleTap}
-              onToggleSave={handleToggleSave}
-              onShare={handleShare}
-              onToggleFollow={handleToggleFollow}
-              onOpenComments={handleOpenComments}
-              onSearchTag={(tag) => setSearchQuery(tag)}
-              onReport={handleReport}
-              onRemove={handleRemovePost}
+          {/* 2. Search Bar with Smart Dropdown */}
+          <div className="px-3 xs:px-4 md:px-0 pt-2 md:pt-0 pb-3 shrink-0">
+            <SearchBar
+              placeholder="Search feed, creators, and tags..."
+              onSearchSubmit={(q) => setSearchQuery(q)}
             />
-          ))
-        ) : (
-          /* Empty Search / Following Tab State */
-          <div className="p-8 text-center flex flex-col items-center justify-center min-h-[300px] space-y-2">
-            <div className="w-12 h-12 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center">
-              <Sparkles className="w-6 h-6" />
-            </div>
-            <h3 className="text-sm font-bold text-slate-900">
-              {activeTab === 'following' ? 'No Following Posts Yet' : 'No Results Found'}
-            </h3>
-            <p className="text-xs text-slate-500 max-w-[220px]">
-              {activeTab === 'following'
-                ? 'Follow more creators from "For you" to see their updates here.'
-                : `We couldn't find any posts matching "${searchQuery}".`}
-            </p>
+            {searchQuery && (
+              <div className="pt-2 flex items-center justify-between gap-2 text-xs text-slate-500">
+                <span className="truncate">
+                  Filtering feed for &quot;<strong className="text-slate-800">{searchQuery}</strong>&quot;
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="text-blue-600 font-semibold hover:underline shrink-0"
+                >
+                  Show all
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* 3. Stories Row */}
+          <div className="px-3 xs:px-4 md:px-0 pb-2 md:pb-3 flex items-start gap-2.5 md:gap-3.5 overflow-x-auto no-scrollbar shrink-0">
+            {filteredStories.map((story, index) => (
+              <Link
+                key={story.id}
+                href={`/stories/${story.username}`}
+                className="flex flex-col items-center gap-1 shrink-0 cursor-pointer group"
+                aria-label={`View @${story.username}'s story`}
+              >
+                <div className="w-[46px] h-[58px] md:w-[54px] md:h-[68px] rounded-[13px] md:rounded-2xl border-2 border-blue-500 overflow-hidden shadow-xs group-hover:scale-105 group-active:scale-95 transition-transform shrink-0">
+                  <Image
+                    src={story.image}
+                    alt={story.username}
+                    width={54}
+                    height={68}
+                    sizes="54px"
+                    quality={75}
+                    loading={index < 6 ? 'eager' : 'lazy'}
+                    className="w-full h-full object-cover block"
+                  />
+                </div>
+                <span className="text-[10px] md:text-[11px] text-slate-500 tracking-tight font-normal truncate max-w-[52px] md:max-w-[60px] text-center">
+                  {story.username}
+                </span>
+              </Link>
+            ))}
+          </div>
+
+          {/* 4. Section Tabs: "For you" / "Following" */}
+          <div className="px-3 xs:px-4 md:px-0 py-2 md:py-3 flex items-center justify-between shrink-0 border-b border-slate-100 md:border-b-0">
             <button
               type="button"
-              onClick={() => {
-                setActiveTab('for-you');
-                setSearchQuery('');
-              }}
-              className="text-xs font-semibold text-blue-600 hover:underline pt-2"
+              onClick={() => setActiveTab('for-you')}
+              className={`text-[17px] md:text-lg font-bold transition-colors ${
+                activeTab === 'for-you'
+                  ? 'text-slate-900'
+                  : 'text-slate-400 hover:text-slate-600'
+              }`}
             >
-              Reset Filters
+              For you
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('following')}
+              className={`text-xs md:text-sm font-medium transition-colors ${
+                activeTab === 'following'
+                  ? 'text-blue-600 font-bold'
+                  : 'text-blue-500 hover:text-blue-600'
+              }`}
+            >
+              Following
             </button>
           </div>
-        )}
 
-        {/* Feed Footer */}
-        {displayedPosts.length > 0 && (
-          <div className="py-8 text-center text-xs text-slate-400 flex items-center justify-center gap-1.5">
-            <Sparkles className="w-4 h-4 text-blue-500" />
-            <span>You&apos;ve viewed all {displayedPosts.length} posts!</span>
+          {/* 5. Main Feed Posts (10 Unique Creators) */}
+          <div className="flex-1 flex flex-col divide-y divide-slate-100 md:divide-y-0 md:gap-5">
+            {displayedPosts.length > 0 ? (
+              displayedPosts.map((post, index) => (
+                <PostCard
+                  key={post.id}
+                  post={post}
+                  isPriority={index === 0}
+                  animatingHeart={animatingHeartPostId === post.id}
+                  onToggleLike={handleToggleLike}
+                  onDoubleTap={handleDoubleTap}
+                  onToggleSave={handleToggleSave}
+                  onShare={handleShare}
+                  onToggleFollow={handleToggleFollow}
+                  onOpenComments={handleOpenComments}
+                  onSearchTag={(tag) => setSearchQuery(tag)}
+                  onReport={handleReport}
+                  onRemove={handleRemovePost}
+                />
+              ))
+            ) : (
+              /* Empty Search / Following Tab State */
+              <div className="p-8 text-center flex flex-col items-center justify-center min-h-[300px] space-y-2">
+                <div className="w-12 h-12 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center">
+                  <Sparkles className="w-6 h-6" />
+                </div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  {activeTab === 'following' ? 'No Following Posts Yet' : 'No Results Found'}
+                </h3>
+                <p className="text-xs text-slate-500 max-w-[260px]">
+                  {activeTab === 'following'
+                    ? 'Follow more creators from "For you" to see their updates here.'
+                    : `We couldn't find any posts matching "${searchQuery}".`}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('for-you');
+                    setSearchQuery('');
+                  }}
+                  className="text-xs font-semibold text-blue-600 hover:underline pt-2"
+                >
+                  Reset Filters
+                </button>
+              </div>
+            )}
+
+            {/* Feed Footer */}
+            {displayedPosts.length > 0 && (
+              <div className="py-8 text-center text-xs text-slate-400 flex items-center justify-center gap-1.5">
+                <Sparkles className="w-4 h-4 text-blue-500" />
+                <span>You&apos;ve viewed all {displayedPosts.length} posts!</span>
+              </div>
+            )}
           </div>
-        )}
+        </div>
+
+        {/* Desktop Right Rail (1280px+ / 1440px+) */}
+        <aside className="hidden xl:flex flex-col gap-4 w-72 desktop:w-80 shrink-0 sticky top-6">
+          {showLoggedOutBanner ? (
+            <div className="p-4 bg-blue-50/80 border border-blue-100 rounded-2xl flex flex-col gap-3 shadow-xs">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-full bg-blue-600/10 text-blue-600 flex items-center justify-center shrink-0">
+                  <LogIn className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-slate-900">Sign in to SocialFeed</p>
+                  <p className="text-xs text-slate-500">Connect with creators, like, and comment</p>
+                </div>
+              </div>
+              <Link
+                href="/login"
+                className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-xl text-center shadow-xs transition-all"
+              >
+                Sign In
+              </Link>
+            </div>
+          ) : user ? (
+            <Link
+              href="/profile"
+              className="p-4 bg-slate-50/70 hover:bg-slate-50 border border-slate-100 rounded-2xl flex items-center gap-3 transition-colors"
+            >
+              <div className="w-11 h-11 rounded-full ring-2 ring-blue-500 overflow-hidden shrink-0 bg-slate-100 flex items-center justify-center">
+                {user.avatarUrl ? (
+                  <Image
+                    src={user.avatarUrl}
+                    alt={user.name || user.username || 'Profile'}
+                    width={44}
+                    height={44}
+                    sizes="44px"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <span className="text-sm font-bold text-blue-600 uppercase">
+                    {(user.name || user.username || 'U').charAt(0)}
+                  </span>
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-bold text-slate-900 truncate">
+                  {user.name || user.username}
+                </p>
+                {user.username && (
+                  <p className="text-xs text-slate-400 truncate">@{user.username}</p>
+                )}
+              </div>
+            </Link>
+          ) : null}
+
+          <div className="p-4 bg-white border border-slate-100 rounded-2xl shadow-card space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+                Active Stories
+              </h2>
+              <Link href="/stories" className="text-xs font-semibold text-blue-600 hover:underline">
+                Watch all
+              </Link>
+            </div>
+            <div className="space-y-2.5">
+              {filteredStories.slice(0, 5).map((story) => (
+                <Link
+                  key={`rail-${story.id}`}
+                  href={`/stories/${story.username}`}
+                  className="flex items-center gap-3 p-1.5 -mx-1.5 rounded-xl hover:bg-slate-50 transition-colors"
+                >
+                  <div className="w-9 h-9 rounded-full ring-2 ring-blue-500 overflow-hidden shrink-0">
+                    <Image
+                      src={story.image}
+                      alt={story.username}
+                      width={36}
+                      height={36}
+                      sizes="36px"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-semibold text-slate-900 truncate">
+                      @{story.username}
+                    </p>
+                    <p className="text-[11px] text-slate-400 truncate">
+                      {story.stories.length} {story.stories.length === 1 ? 'story' : 'stories'}
+                    </p>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </div>
+        </aside>
       </div>
 
       {/* Report Content Bottom Sheet */}
@@ -496,43 +594,44 @@ export function HomeFeedClient({
         />
       )}
 
-      {/* Interactive Comments Drawer */}
-      {activeCommentPost && (
-        <div
-          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex flex-col justify-end"
-          onClick={() => setActiveCommentPost(null)}
-        >
-          <div
-            className="w-full bg-white rounded-t-3xl max-h-[75%] flex flex-col p-4 shadow-2xl animate-in slide-in-from-bottom duration-200"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="w-12 h-1 bg-slate-300 rounded-full mx-auto mb-3" />
+      {/* Interactive Comments Drawer / Modal */}
+      <ResponsiveDialog
+        isOpen={Boolean(activeCommentPost)}
+        onClose={() => setActiveCommentPost(null)}
+        maxWidth="md"
+        ariaLabel="Comments"
+        className="p-4 xs:p-5"
+      >
+        {activeCommentPost && (
+          <>
+            <div className="w-12 h-1 bg-slate-300 rounded-full mx-auto mb-3 md:hidden" />
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div>
+              <div className="min-w-0">
                 <h4 className="font-bold text-sm text-slate-900">Comments</h4>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-slate-400 truncate">
                   Post by @{activeCommentPost.author.username}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setActiveCommentPost(null)}
-                className="p-1 text-slate-400 hover:text-slate-600 rounded-full"
+                className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-full shrink-0"
+                aria-label="Close comments"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto py-3 space-y-3 max-h-64 no-scrollbar">
+            <div className="flex-1 overflow-y-auto py-3 space-y-3 max-h-64 md:max-h-80 no-scrollbar">
               {activeCommentPost.comments.map((c) => (
                 <div key={c.id} className="text-xs space-y-0.5">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-slate-900 mr-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-900 truncate">
                       @{c.user}
                     </span>
-                    <span className="text-[10px] text-slate-400">{c.timeAgo}</span>
+                    <span className="text-[10px] text-slate-400 shrink-0">{c.timeAgo}</span>
                   </div>
-                  <p className="text-slate-600">{c.text}</p>
+                  <p className="text-slate-600 break-words">{c.text}</p>
                 </div>
               ))}
             </div>
@@ -546,19 +645,19 @@ export function HomeFeedClient({
                 value={commentInput}
                 onChange={(e) => setCommentInput(e.target.value)}
                 placeholder="Add a comment..."
-                className="flex-1 bg-slate-100 px-3 py-2 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="flex-1 min-w-0 bg-slate-100 px-3 py-2 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
               />
               <button
                 type="submit"
-                className="text-xs font-semibold text-blue-600 px-3 py-2 disabled:opacity-50"
+                className="text-xs font-semibold text-blue-600 px-3 py-2 disabled:opacity-50 shrink-0"
                 disabled={!commentInput.trim()}
               >
                 Post
               </button>
             </form>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </ResponsiveDialog>
     </div>
   );
 }

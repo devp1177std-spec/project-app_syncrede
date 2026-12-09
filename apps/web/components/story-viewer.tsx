@@ -21,6 +21,8 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { Spinner } from '@/components/ui/spinner';
+import { ToastBanner } from '@/components/ui/toast-banner';
+import { VerifiedBadge } from '@/components/ui/verified-badge';
 import {
   USER_STORIES,
   UserStoryGroup,
@@ -823,10 +825,11 @@ export function StoryViewer({
 
       {/* Floating Toast Notification */}
       {toastMessage && (
-        <div className="fixed top-8 left-1/2 -translate-x-1/2 z-50 bg-slate-900/95 border border-slate-700/60 text-white text-xs font-semibold px-4 py-2.5 rounded-full shadow-2xl backdrop-blur-md flex items-center gap-2 animate-in fade-in slide-in-from-top-3 duration-200">
-          <Check className="w-4 h-4 text-emerald-400 stroke-[2.5]" />
-          <span>{toastMessage}</span>
-        </div>
+        <ToastBanner
+          message={toastMessage}
+          icon={<Check className="w-4 h-4 text-emerald-400 stroke-[2.5] shrink-0" />}
+          className="border border-slate-700/60"
+        />
       )}
 
       {/* Desktop Navigation: Previous User Card / Chevron */}
@@ -834,10 +837,10 @@ export function StoryViewer({
         <button
           type="button"
           onClick={handlePrevUser}
-          className="hidden md:flex flex-col items-center gap-2 absolute left-6 lg:left-12 z-30 group p-3 rounded-2xl hover:bg-white/5 active:scale-95 transition"
+          className="hidden md:flex flex-col items-center gap-2 absolute left-3 lg:left-10 z-30 group p-2.5 lg:p-3 rounded-2xl hover:bg-white/5 active:scale-95 transition max-w-[130px]"
           aria-label={`View @${prevUser.username}'s stories`}
         >
-          <div className="w-12 h-12 rounded-full border-2 border-blue-500/60 p-0.5 group-hover:border-blue-400 group-hover:scale-105 transition">
+          <div className="w-11 h-11 lg:w-12 lg:h-12 rounded-full border-2 border-blue-500/60 p-0.5 group-hover:border-blue-400 group-hover:scale-105 transition">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={prevUser.avatarUrl}
@@ -845,9 +848,9 @@ export function StoryViewer({
               className="w-full h-full rounded-full object-cover"
             />
           </div>
-          <div className="flex items-center gap-1 text-slate-400 group-hover:text-white text-xs font-medium">
-            <ChevronLeft className="w-4 h-4" />
-            <span>@{prevUser.username}</span>
+          <div className="flex items-center gap-1 text-slate-400 group-hover:text-white text-xs font-medium max-w-full">
+            <ChevronLeft className="w-4 h-4 shrink-0" />
+            <span className="truncate">@{prevUser.username}</span>
           </div>
         </button>
       )}
@@ -857,10 +860,10 @@ export function StoryViewer({
         <button
           type="button"
           onClick={handleNextUser}
-          className="hidden md:flex flex-col items-center gap-2 absolute right-6 lg:right-12 z-30 group p-3 rounded-2xl hover:bg-white/5 active:scale-95 transition"
+          className="hidden md:flex flex-col items-center gap-2 absolute right-3 lg:right-10 z-30 group p-2.5 lg:p-3 rounded-2xl hover:bg-white/5 active:scale-95 transition max-w-[130px]"
           aria-label={`View @${nextUser.username}'s stories`}
         >
-          <div className="w-12 h-12 rounded-full border-2 border-blue-500/60 p-0.5 group-hover:border-blue-400 group-hover:scale-105 transition">
+          <div className="w-11 h-11 lg:w-12 lg:h-12 rounded-full border-2 border-blue-500/60 p-0.5 group-hover:border-blue-400 group-hover:scale-105 transition">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={nextUser.avatarUrl}
@@ -868,9 +871,9 @@ export function StoryViewer({
               className="w-full h-full rounded-full object-cover"
             />
           </div>
-          <div className="flex items-center gap-1 text-slate-400 group-hover:text-white text-xs font-medium">
-            <span>@{nextUser.username}</span>
-            <ChevronRight className="w-4 h-4" />
+          <div className="flex items-center gap-1 text-slate-400 group-hover:text-white text-xs font-medium max-w-full">
+            <span className="truncate">@{nextUser.username}</span>
+            <ChevronRight className="w-4 h-4 shrink-0" />
           </div>
         </button>
       )}
@@ -880,7 +883,7 @@ export function StoryViewer({
         onPointerDown={handlePointerDown}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerCancel}
-        className="w-full h-full sm:h-[92vh] sm:max-h-[860px] sm:max-w-[420px] bg-black sm:rounded-[36px] overflow-hidden relative flex flex-col justify-between shadow-2xl sm:border sm:border-slate-800/80 cursor-pointer"
+        className="w-full h-full md:h-[92dvh] md:max-h-[860px] md:max-w-[420px] bg-black md:rounded-[36px] overflow-hidden relative flex flex-col justify-between shadow-2xl md:border md:border-slate-800/80 cursor-pointer"
       >
         {/* Visual Story Media (Image, Video, or Text-Only Canvas) */}
         <div className="absolute inset-0 z-0 bg-black flex items-center justify-center overflow-hidden">
@@ -1005,7 +1008,7 @@ export function StoryViewer({
                   transform: 'translate(-50%, -50%)',
                   zIndex: 25,
                 }}
-                className="w-[220px] bg-white/95 text-slate-900 rounded-2xl p-3 shadow-2xl backdrop-blur-md border border-white/40 cursor-pointer select-none active:scale-95 transition"
+                className="w-[min(220px,78%)] bg-white/95 text-slate-900 rounded-2xl p-3 shadow-2xl backdrop-blur-md border border-white/40 cursor-pointer select-none active:scale-95 transition"
               >
                 <div className="flex items-center gap-1.5 mb-1">
                   <span className="text-sm">💬</span>
@@ -1038,7 +1041,7 @@ export function StoryViewer({
               transform: 'translate(-50%, -50%)',
               zIndex: 25,
             }}
-            className="w-[280px] bg-black/60 backdrop-blur-md rounded-2xl p-4 border border-white/20 shadow-2xl text-white select-none transition-all"
+            className="w-[min(280px,84%)] bg-black/60 backdrop-blur-md rounded-2xl p-4 border border-white/20 shadow-2xl text-white select-none transition-all"
           >
             <h3 className="text-sm font-bold text-center text-white mb-3 drop-shadow">
               {currentStory.poll.question}
@@ -1173,9 +1176,9 @@ export function StoryViewer({
           </div>
 
           {/* Story Author Header */}
-          <div className="flex items-center justify-between px-1">
+          <div className="flex items-center justify-between gap-2 px-1">
             {/* Left: Back Button + Avatar + Username + Time + Location */}
-            <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-center gap-1.5 xs:gap-2 min-w-0 flex-1">
               <button
                 type="button"
                 onClick={(e) => {
@@ -1213,15 +1216,7 @@ export function StoryViewer({
                     {currentUserGroup.username}
                   </Link>
 
-                  {currentUserGroup.isVerified && (
-                    <svg
-                      className="w-3.5 h-3.5 text-blue-500 shrink-0"
-                      viewBox="0 0 24 24"
-                      fill="currentColor"
-                    >
-                      <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 14.5l-4-4 1.41-1.41L11 13.67l6.59-6.59L19 8.5l-8 8z" />
-                    </svg>
-                  )}
+                  {currentUserGroup.isVerified && <VerifiedBadge className="text-blue-500" />}
 
                   <span className="text-white/60 text-[11px] font-normal shrink-0">
                     • {currentStory.timestamp}
@@ -1236,7 +1231,7 @@ export function StoryViewer({
                 )}
 
                 {currentStory.audio && (
-                  <div className="flex items-center gap-1 text-[10px] text-white/90 font-medium mt-0.5 truncate max-w-[180px]">
+                  <div className="flex items-center gap-1 text-[10px] text-white/90 font-medium mt-0.5 truncate max-w-[120px] xs:max-w-[180px]">
                     <span className="animate-pulse">🎵</span>
                     <span className="truncate">{currentStory.audio.title} • {currentStory.audio.artist}</span>
                   </div>
@@ -1330,7 +1325,7 @@ export function StoryViewer({
                   triggerReaction(emoji);
                   showToast(`Sent ${emoji} to @${currentUserGroup.username}`);
                 }}
-                className="text-xl p-1 hover:scale-125 active:scale-95 transition-transform"
+                className="text-lg xs:text-xl p-1 hover:scale-125 active:scale-95 transition-transform"
                 aria-label={`React ${emoji}`}
               >
                 {emoji}
@@ -1339,10 +1334,10 @@ export function StoryViewer({
           </div>
 
           {/* Interactive Bottom Bar: Message Input, Like, Share */}
-          <div className="flex items-center gap-2 px-1">
+          <div className="flex items-center gap-1.5 xs:gap-2 px-1">
             <form
               onSubmit={handleSendReply}
-              className="flex-1 flex items-center bg-white/10 hover:bg-white/15 focus-within:bg-white/20 border border-white/20 rounded-full px-3.5 py-1.5 transition"
+              className="flex-1 min-w-0 flex items-center bg-white/10 hover:bg-white/15 focus-within:bg-white/20 border border-white/20 rounded-full px-3 xs:px-3.5 py-1.5 transition"
               onClick={(e) => e.stopPropagation()}
             >
               <input
@@ -1356,7 +1351,7 @@ export function StoryViewer({
                 }}
                 onChange={(e) => setReplyText(e.target.value)}
                 placeholder={`Reply to @${currentUserGroup.username}...`}
-                className="flex-1 bg-transparent text-white text-xs placeholder:text-white/60 focus:outline-none"
+                className="flex-1 min-w-0 bg-transparent text-white text-xs placeholder:text-white/60 focus:outline-none"
               />
               <button
                 type="submit"

@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import React, { forwardRef } from 'react';
 
@@ -37,9 +37,15 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             {label}
           </label>
         )}
-        <div className="relative flex items-center">
+        <div
+          className={`flex items-center gap-2 w-full h-11 px-3 bg-white border rounded-xl transition-colors focus-within:ring-2 focus-within:ring-blue-600/20 focus-within:border-blue-600 ${
+            error
+              ? 'border-red-500 focus-within:border-red-500 focus-within:ring-red-500/20'
+              : 'border-slate-200 hover:border-slate-300'
+          }`}
+        >
           {leftIcon && (
-            <div className="absolute left-3.5 flex items-center justify-center text-slate-400 pointer-events-none">
+            <div className="flex items-center justify-center text-slate-400 pointer-events-none shrink-0">
               {leftIcon}
             </div>
           )}
@@ -47,19 +53,11 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             id={inputId}
             ref={ref}
             type={type}
-            className={`w-full h-11 ${
-              leftIcon ? 'pl-10' : 'pl-3.5'
-            } ${
-              rightAdornment ? 'pr-24' : 'pr-3.5'
-            } text-sm bg-white text-slate-900 border rounded-xl placeholder:text-slate-400 transition-colors focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 disabled:opacity-50 disabled:bg-slate-50 ${
-              error
-                ? 'border-red-500 focus:border-red-500 focus:ring-red-500/20'
-                : 'border-slate-200 hover:border-slate-300'
-            } ${className}`}
+            className={`flex-1 min-w-0 h-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none disabled:opacity-50 disabled:bg-slate-50 ${className}`}
             {...props}
           />
           {rightAdornment && (
-            <div className="absolute right-3 flex items-center justify-center">
+            <div className="flex items-center justify-center shrink-0">
               {rightAdornment}
             </div>
           )}

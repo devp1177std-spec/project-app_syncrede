@@ -18,7 +18,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body className="font-sans antialiased bg-[#121214]">
+      <body className="font-sans antialiased bg-slate-50 text-slate-900 min-h-[100dvh]">
         <AppProviders>{children}</AppProviders>
       </body>
     </html>

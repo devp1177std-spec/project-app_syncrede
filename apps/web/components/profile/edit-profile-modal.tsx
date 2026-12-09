@@ -18,6 +18,7 @@ import {
 } from '@social/validation';
 import { Button } from '@/components/ui/button';
 import { ImageCropperModal } from '@/components/image-cropper-modal';
+import { ResponsiveDialog } from '@/components/ui/responsive-dialog';
 import { useAuth } from '@/providers/auth-provider';
 import { useUsernameCheck } from '@/hooks/use-username-check';
 import { useAvatarUpload, useCoverUpload } from '@/hooks/use-avatar-upload';
@@ -225,28 +226,30 @@ export function EditProfileModal({
   const isBusy = isSubmitting || avatarUpload.isUploading || coverUpload.isUploading;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
-      <div className="absolute inset-0" onClick={onClose} />
-
-      <div className="relative w-full sm:max-w-md max-h-[92vh] flex flex-col bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl z-10 border border-slate-100 overflow-hidden animate-in slide-in-from-bottom-6 duration-200">
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 shrink-0">
-          <div>
-            <h2 className="text-base font-bold text-slate-900 tracking-tight">Edit Profile</h2>
-            <p className="text-xs text-slate-400">Update your public profile details</p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-w-[44px] min-h-[44px] -mr-2 rounded-full text-slate-500 hover:bg-slate-100 flex items-center justify-center transition"
-            aria-label="Close"
-          >
-            <X className="w-4 h-4 stroke-[2.2]" />
-          </button>
+    <ResponsiveDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      maxWidth="lg"
+      ariaLabel="Edit Profile"
+    >
+      {/* Header */}
+      <div className="flex items-center justify-between px-4 xs:px-6 py-4 border-b border-slate-100 shrink-0">
+        <div>
+          <h2 className="text-base font-bold text-slate-900 tracking-tight">Edit Profile</h2>
+          <p className="text-xs text-slate-400">Update your public profile details</p>
         </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="min-w-[44px] min-h-[44px] -mr-2 rounded-full text-slate-500 hover:bg-slate-100 flex items-center justify-center transition"
+          aria-label="Close"
+        >
+          <X className="w-4 h-4 stroke-[2.2]" />
+        </button>
+      </div>
 
-        {/* Scrollable Form Body */}
-        <div className="flex-1 overflow-y-auto px-6 py-4 space-y-5 no-scrollbar">
+      {/* Scrollable Form Body */}
+      <div className="flex-1 overflow-y-auto px-4 xs:px-6 py-4 space-y-5 no-scrollbar">
           {formError && (
             <div className="p-3 text-xs bg-red-50 border border-red-200 text-red-600 rounded-xl">
               {formError}
@@ -337,27 +340,26 @@ export function EditProfileModal({
           </form>
         </div>
 
-        {/* Modal Footer */}
-        <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-end gap-3 shrink-0 bg-slate-50/50">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onClose}
-            className="h-11 px-4 rounded-full text-xs font-semibold text-slate-700 hover:bg-slate-100"
-          >
-            Cancel
-          </Button>
-          <Button
-            type="submit"
-            form="edit-profile-form"
-            isLoading={isSubmitting}
-            loadingText="Saving..."
-            disabled={isBusy}
-            className="h-11 px-5 bg-blue-600 hover:bg-blue-700 text-white rounded-full text-xs font-semibold shadow-sm flex items-center gap-1.5"
-          >
-            Save Changes
-          </Button>
-        </div>
+      {/* Modal Footer */}
+      <div className="px-4 xs:px-6 py-4 border-t border-slate-100 flex items-center justify-end gap-3 shrink-0 bg-slate-50/50">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={onClose}
+          className="h-11 px-4 rounded-full text-xs font-semibold text-slate-700 hover:bg-slate-100"
+        >
+          Cancel
+        </Button>
+        <Button
+          type="submit"
+          form="edit-profile-form"
+          isLoading={isSubmitting}
+          loadingText="Saving..."
+          disabled={isBusy}
+          className="h-11 px-5 bg-blue-600 hover:bg-blue-700 text-white rounded-full text-xs font-semibold shadow-sm flex items-center gap-1.5"
+        >
+          Save Changes
+        </Button>
       </div>
 
       <ImageCropperModal
@@ -367,6 +369,6 @@ export function EditProfileModal({
         onClose={avatarUpload.closeCropper}
         onCropComplete={avatarUpload.handleCropComplete}
       />
-    </div>
+    </ResponsiveDialog>
   );
 }

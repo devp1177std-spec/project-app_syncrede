@@ -25,6 +25,7 @@ import {
 import { useCamera } from '@/hooks/use-camera';
 import { apiClient } from '@/lib/api-client';
 import { Spinner } from '@/components/ui/spinner';
+import { ToastBanner } from '@/components/ui/toast-banner';
 import { AudioSelectorSheet, AudioTrack } from './audio-selector-sheet';
 import { TextOverlayEditor, TextOverlayData } from './text-overlay-editor';
 import { MessageStickerModal, MessageStickerData } from './message-sticker-modal';
@@ -595,7 +596,7 @@ export function CreateCameraView() {
             )}
 
             {status === 'denied' && (
-              <div className="absolute top-20 left-4 right-4 z-20 bg-slate-900/95 border border-slate-700/80 rounded-2xl p-4 text-center shadow-xl backdrop-blur-md">
+              <div className="absolute top-28 left-4 right-4 z-20 bg-slate-900/95 border border-slate-700/80 rounded-2xl p-4 text-center shadow-xl backdrop-blur-md">
                 <AlertCircle className="w-6 h-6 text-amber-400 mx-auto mb-2" />
                 <p className="text-sm font-semibold text-slate-100 mb-1">Camera Permission Denied</p>
                 <p className="text-xs text-slate-400 mb-3 leading-relaxed">
@@ -612,7 +613,7 @@ export function CreateCameraView() {
             )}
 
             {(status === 'unsupported' || status === 'error') && (
-              <div className="absolute top-20 left-4 right-4 z-20 bg-slate-900/95 border border-slate-700/80 rounded-2xl p-4 text-center shadow-xl backdrop-blur-md">
+              <div className="absolute top-28 left-4 right-4 z-20 bg-slate-900/95 border border-slate-700/80 rounded-2xl p-4 text-center shadow-xl backdrop-blur-md">
                 <AlertCircle className="w-6 h-6 text-slate-400 mx-auto mb-2" />
                 <p className="text-sm font-semibold text-slate-100 mb-1">Camera Unavailable</p>
                 <p className="text-xs text-slate-400 mb-3 leading-relaxed">
@@ -676,12 +677,12 @@ export function CreateCameraView() {
 
       {/* Floating Restore Draft Banner */}
       {existingDraft && (
-        <div className="fixed top-24 left-4 right-4 z-50 bg-slate-900/95 border border-blue-500/50 rounded-2xl p-3 shadow-2xl flex items-center justify-between backdrop-blur-md animate-in fade-in slide-in-from-top-3">
-          <div className="flex items-center gap-2.5">
+        <div className="absolute top-16 xs:top-20 left-3 right-3 xs:left-4 xs:right-4 max-w-md mx-auto z-50 bg-slate-900/95 border border-blue-500/50 rounded-2xl p-3 shadow-2xl flex items-center justify-between gap-2 backdrop-blur-md animate-in fade-in slide-in-from-top-3">
+          <div className="flex items-center gap-2 min-w-0">
             <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
-            <span className="text-xs text-white/90 font-medium">Unfinished story draft found</span>
+            <span className="text-xs text-white/90 font-medium truncate">Unfinished story draft found</span>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={handleRestoreDraft}
@@ -692,7 +693,7 @@ export function CreateCameraView() {
             <button
               type="button"
               onClick={handleDiscardDraftPrompt}
-              className="px-2.5 py-1 text-white/50 hover:text-white text-[11px] transition"
+              className="px-2 py-1 text-white/50 hover:text-white text-[11px] transition"
             >
               Discard
             </button>
@@ -702,29 +703,30 @@ export function CreateCameraView() {
 
       {/* Toast Notification */}
       {toastMessage && (
-        <div
-          className={`fixed top-12 left-1/2 -translate-x-1/2 z-50 border text-white text-xs font-semibold px-4 py-2.5 rounded-full shadow-2xl backdrop-blur-md flex items-center gap-2 animate-in fade-in slide-in-from-top-3 duration-200 ${
+        <ToastBanner
+          message={toastMessage}
+          icon={
+            toastType === 'success' ? (
+              <Check className="w-4 h-4 text-emerald-400 stroke-[2.5] shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 text-red-400 stroke-[2.5] shrink-0" />
+            )
+          }
+          className={
             toastType === 'success'
-              ? 'bg-slate-900/95 border-emerald-500/60'
-              : 'bg-red-950/95 border-red-500/60'
-          }`}
-        >
-          {toastType === 'success' ? (
-            <Check className="w-4 h-4 text-emerald-400 stroke-[2.5]" />
-          ) : (
-            <AlertCircle className="w-4 h-4 text-red-400 stroke-[2.5]" />
-          )}
-          <span>{toastMessage}</span>
-        </div>
+              ? 'bg-slate-900/95 border border-emerald-500/60'
+              : 'bg-red-950/95 border border-red-500/60'
+          }
+        />
       )}
 
       {/* 2. Top Controls Header */}
-      <div className="relative z-20 px-4 pt-12 pb-3 flex items-center justify-between">
+      <div className="relative z-20 px-3 xs:px-4 pt-3 xs:pt-4 pt-safe pb-3 flex items-center justify-between gap-2">
         {/* Top-Left Back Button */}
         <button
           type="button"
           onClick={handleBack}
-          className="w-9 h-9 rounded-full bg-white text-black flex items-center justify-center shadow-lg active:scale-95 transition"
+          className="w-9 h-9 rounded-full bg-white text-black flex items-center justify-center shadow-lg active:scale-95 transition shrink-0"
           aria-label="Go back"
         >
           <ChevronLeft className="w-5 h-5 stroke-[2.5]" />
@@ -734,7 +736,7 @@ export function CreateCameraView() {
         <button
           type="button"
           onClick={() => setIsAudioSheetOpen(true)}
-          className="bg-black/60 hover:bg-black/80 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-white/10 flex items-center gap-2 text-white text-xs font-medium cursor-pointer shadow-lg active:scale-95 transition max-w-[170px]"
+          className="bg-black/60 hover:bg-black/80 backdrop-blur-md px-3 xs:px-3.5 py-1.5 rounded-full border border-white/10 flex items-center gap-2 text-white text-xs font-medium cursor-pointer shadow-lg active:scale-95 transition max-w-[140px] xs:max-w-[180px] min-w-0"
           aria-label="Select background audio"
         >
           <div className="flex items-center gap-0.5 h-3 shrink-0">
@@ -750,7 +752,7 @@ export function CreateCameraView() {
         </button>
 
         {/* Top-Right Controls */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 xs:gap-2 shrink-0">
           {activeMode === 'camera' && (
             <>
               <button
@@ -870,7 +872,7 @@ export function CreateCameraView() {
       )}
 
       {/* 5. Bottom Control Bar */}
-      <div className="relative z-20 px-6 pb-6 pt-1">
+      <div className="relative z-20 px-4 xs:px-6 pb-5 pb-safe pt-1">
         {capturedMedia || activeMode === 'text' ? (
           // Post-Capture / Text Mode Action Bar
           <div className="flex items-center justify-between gap-4">
@@ -994,8 +996,8 @@ export function CreateCameraView() {
 
       {/* Confirmation Bottom Sheet on Exit */}
       {isConfirmExitOpen && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex flex-col justify-end p-4 animate-in fade-in">
-          <div className="bg-[#1c1c1e] border border-white/10 rounded-3xl p-5 space-y-3 text-center shadow-2xl">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex flex-col justify-end md:justify-center items-center p-4 animate-in fade-in">
+          <div className="w-full max-w-sm bg-[#1c1c1e] border border-white/10 rounded-3xl p-5 space-y-3 text-center shadow-2xl">
             <h3 className="font-bold text-base text-white">Save your story as a draft?</h3>
             <p className="text-xs text-white/60 leading-relaxed">
               You can resume editing this story anytime within the next 48 hours.

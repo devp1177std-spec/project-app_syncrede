@@ -4,13 +4,13 @@ import React from 'react';
 
 export function ProfileSkeleton() {
   return (
-    <div className="w-full flex flex-col items-center animate-pulse">
+    <div className="w-full max-w-4xl mx-auto flex flex-col items-center animate-pulse">
       {/* Cover Skeleton */}
-      <div className="w-full h-52 bg-slate-200/80 relative" />
+      <div className="w-full h-44 xs:h-48 sm:h-52 md:h-60 lg:h-64 md:rounded-b-3xl bg-slate-200/80 relative" />
 
       {/* Avatar Skeleton */}
-      <div className="relative -mt-16 flex flex-col items-center">
-        <div className="w-24 h-24 rounded-full border-4 border-white bg-slate-300 shadow-md" />
+      <div className="relative -mt-12 xs:-mt-14 md:-mt-16 flex flex-col items-center">
+        <div className="w-20 h-20 xs:w-24 xs:h-24 md:w-28 md:h-28 rounded-full border-4 border-white bg-slate-300 shadow-md" />
 
         {/* Identity Skeleton */}
         <div className="mt-3 flex flex-col items-center gap-1.5 w-48">
@@ -20,19 +20,19 @@ export function ProfileSkeleton() {
       </div>
 
       {/* Stats Card Skeleton */}
-      <div className="w-full px-5 mt-4 flex justify-center">
-        <div className="w-full max-w-[342px] bg-slate-100 rounded-2xl h-[92px] border border-slate-200/50" />
+      <div className="w-full px-4 sm:px-5 mt-4 flex justify-center">
+        <div className="w-full max-w-full md:max-w-2xl bg-slate-100 rounded-2xl h-[92px] border border-slate-200/50" />
       </div>
 
       {/* Tabs / Chips Skeleton */}
-      <div className="w-full px-5 mt-4 flex justify-between items-center max-w-[342px]">
+      <div className="w-full px-4 sm:px-5 mt-4 flex justify-between items-center max-w-full md:max-w-2xl">
         <div className="h-7 w-20 bg-slate-200 rounded-full" />
         <div className="h-7 w-20 bg-slate-100 rounded-full" />
         <div className="h-7 w-20 bg-slate-100 rounded-full" />
       </div>
 
       {/* Grid Skeleton */}
-      <div className="w-full px-5 mt-4 grid grid-cols-3 gap-2 pb-6">
+      <div className="w-full px-4 sm:px-5 mt-4 grid grid-cols-3 lg:grid-cols-4 gap-1.5 xs:gap-2 md:gap-3 pb-6">
         {Array.from({ length: 9 }).map((_, i) => (
           <div
             key={i}

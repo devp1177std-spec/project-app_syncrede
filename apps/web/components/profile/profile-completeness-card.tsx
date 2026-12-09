@@ -57,8 +57,8 @@ export function ProfileCompletenessCard({
   );
 
   return (
-    <div className="w-full px-5 mt-3.5 flex justify-center">
-      <div className="w-full max-w-[342px] bg-[#eff6ff] border border-blue-600/20 rounded-[14px] px-3 py-2.5 flex flex-col gap-2">
+    <div className="w-full px-4 sm:px-5 lg:px-0 mt-3.5 lg:mt-0 flex justify-center">
+      <div className="w-full max-w-full md:max-w-2xl lg:max-w-none bg-[#eff6ff] border border-blue-600/20 rounded-[14px] px-3.5 py-3 flex flex-col gap-2">
         <div className="flex items-center justify-between w-full text-xs font-bold leading-normal">
           <span className="text-slate-900">Profile completeness</span>
           <span className="text-blue-600">{effectivePercent}% complete</span>

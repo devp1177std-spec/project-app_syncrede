@@ -1,6 +1,5 @@
 import React from 'react';
-import { MobileShell } from '@/components/mobile-shell';
-import { BottomTabBar } from '@/components/bottom-tab-bar';
+import { BottomTabBar, SideNav } from '@/components/bottom-tab-bar';
 import { NavigationOverlay } from '@/providers/navigation-provider';
 
 export default function AppLayout({
@@ -9,14 +8,19 @@ export default function AppLayout({
   children: React.ReactNode;
 }) {
   return (
-    <MobileShell bgWhite className="pb-0 overflow-hidden" showNavigationLoader={false}>
-      <div className="flex-1 relative flex flex-col min-h-0">
-        <div className="flex-1 flex flex-col overflow-y-auto no-scrollbar min-h-0">
-          {children}
+    <div className="min-h-[100dvh] w-full bg-slate-50 md:bg-slate-50 flex flex-col">
+      <div className="w-full max-w-[1440px] mx-auto flex-1 flex flex-col md:flex-row bg-white md:shadow-xs min-h-[100dvh]">
+        <SideNav />
+
+        <div className="flex-1 min-w-0 relative flex flex-col">
+          <main className="flex-1 flex flex-col min-w-0">
+            {children}
+          </main>
+          <NavigationOverlay />
         </div>
-        <NavigationOverlay />
+
+        <BottomTabBar />
       </div>
-      <BottomTabBar />
-    </MobileShell>
+    </div>
   );
 }

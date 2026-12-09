@@ -46,7 +46,7 @@ export default function ForgotPasswordPage() {
   };
 
   return (
-    <div className="flex-1 flex flex-col justify-between p-6 pt-2">
+    <div className="flex-1 flex flex-col justify-between p-4 xs:p-6 pt-2">
       <div className="w-full space-y-6">
         {/* Header Branding */}
         <HeaderBrand showBack />

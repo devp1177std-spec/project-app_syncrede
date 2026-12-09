@@ -1,5 +1,6 @@
 import {
   Injectable,
+  BadRequestException,
   NotFoundException,
   ForbiddenException,
   Logger,
@@ -7,7 +8,7 @@ import {
 import { PrismaClient } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
-import { CreateStoryDto } from './dto/create-story.dto';
+import { CreateStoryDto, UpdateStoryDto } from './dto/create-story.dto';
 import {
   StoryDto,
   StoryMediaType,
@@ -308,6 +309,22 @@ export class StoriesService {
       throw new NotFoundException('User not found');
     }
 
+    let verifiedMediaPath = dto.mediaPath || null;
+    if (dto.mediaUrl || dto.mediaPath) {
+      const check = await this.storageService.verifyOwnedStoryMediaFile({
+        mediaUrl: dto.mediaUrl,
+        mediaPath: dto.mediaPath,
+        mediaType: dto.mediaType || 'IMAGE',
+        mediaMimeType: dto.mediaMimeType,
+        mediaSize: dto.mediaSize,
+        userId,
+      });
+      if (!check.valid) {
+        throw new BadRequestException(check.reason || 'Invalid story media upload');
+      }
+      verifiedMediaPath = check.fileKey || verifiedMediaPath;
+    }
+
     // Stories expire 24 hours from creation
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
 
@@ -315,7 +332,7 @@ export class StoriesService {
       data: {
         userId,
         mediaUrl: dto.mediaUrl || null,
-        mediaPath: dto.mediaPath || null,
+        mediaPath: verifiedMediaPath,
         mediaSize: dto.mediaSize || null,
         mediaMimeType: dto.mediaMimeType || null,
         mediaType: dto.mediaType || 'IMAGE',
@@ -494,12 +511,87 @@ export class StoriesService {
   }
 
   /**
-   * Deletes a story and its associated physical file on local disk.
+   * Modifies an existing story (creator only).
+   */
+  async updateStory(
+    storyId: string,
+    userId: string,
+    dto: UpdateStoryDto,
+  ): Promise<StoryDto> {
+    const existing = await this.prisma.story.findUnique({
+      where: { id: storyId },
+      include: {
+        poll: true,
+        _count: { select: { views: true } },
+      },
+    });
+
+    if (!existing || existing.expiresAt <= new Date()) {
+      throw new NotFoundException('Story not found or expired');
+    }
+
+    if (existing.userId !== userId) {
+      throw new ForbiddenException('You can only modify your own stories');
+    }
+
+    let nextMediaPath = dto.mediaPath !== undefined ? dto.mediaPath : existing.mediaPath;
+    if (dto.mediaUrl || dto.mediaPath) {
+      const check = await this.storageService.verifyOwnedStoryMediaFile({
+        mediaUrl: dto.mediaUrl !== undefined ? dto.mediaUrl : existing.mediaUrl,
+        mediaPath: dto.mediaPath !== undefined ? dto.mediaPath : existing.mediaPath,
+        mediaType: dto.mediaType || (existing.mediaType as 'IMAGE' | 'VIDEO'),
+        mediaMimeType:
+          dto.mediaMimeType !== undefined ? dto.mediaMimeType : existing.mediaMimeType,
+        mediaSize: dto.mediaSize !== undefined ? dto.mediaSize : existing.mediaSize,
+        userId,
+      });
+      if (!check.valid) {
+        throw new BadRequestException(check.reason || 'Invalid story media upload');
+      }
+      nextMediaPath = check.fileKey || nextMediaPath;
+    }
+
+    const updated = await this.prisma.story.update({
+      where: { id: storyId },
+      data: {
+        ...(dto.mediaUrl !== undefined && { mediaUrl: dto.mediaUrl }),
+        ...(dto.mediaPath !== undefined && { mediaPath: nextMediaPath }),
+        ...(dto.mediaSize !== undefined && { mediaSize: dto.mediaSize }),
+        ...(dto.mediaMimeType !== undefined && { mediaMimeType: dto.mediaMimeType }),
+        ...(dto.mediaType !== undefined && { mediaType: dto.mediaType }),
+        ...(dto.duration !== undefined && { duration: dto.duration }),
+        ...(dto.caption !== undefined && { caption: dto.caption }),
+        ...(dto.location !== undefined && { location: dto.location }),
+        ...(dto.linkText !== undefined && { linkText: dto.linkText }),
+        ...(dto.linkUrl !== undefined && { linkUrl: dto.linkUrl }),
+        ...(dto.textOverlays !== undefined && { textOverlays: dto.textOverlays as any }),
+        ...(dto.stickers !== undefined && { stickers: dto.stickers as any }),
+        ...(dto.audio !== undefined && { audio: dto.audio as any }),
+        ...(dto.background !== undefined && { background: dto.background as any }),
+      },
+      include: {
+        poll: true,
+        _count: { select: { views: true } },
+      },
+    });
+
+    if (
+      existing.mediaPath &&
+      nextMediaPath !== existing.mediaPath &&
+      (dto.mediaUrl !== undefined || dto.mediaPath !== undefined)
+    ) {
+      await this.storageService.deleteFile(existing.mediaPath).catch(() => {});
+    }
+
+    return this.mapStoryToDto(updated, userId);
+  }
+
+  /**
+   * Deletes a story and its associated physical file on local disk (creator only).
    */
   async deleteStory(
     storyId: string,
     userId: string,
-    isAdmin = false,
   ): Promise<{ success: boolean; deletedStoryId: string }> {
     const story = await this.prisma.story.findUnique({
       where: { id: storyId },
@@ -510,8 +602,8 @@ export class StoriesService {
       throw new NotFoundException('Story not found');
     }
 
-    if (story.userId !== userId && !isAdmin) {
-      throw new ForbiddenException('You do not have permission to delete this story');
+    if (story.userId !== userId) {
+      throw new ForbiddenException('You can only delete your own stories');
     }
 
     if (story.mediaPath) {

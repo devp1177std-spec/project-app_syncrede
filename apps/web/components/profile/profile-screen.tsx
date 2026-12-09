@@ -3,10 +3,12 @@
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
+import { Link2, Phone, Mail, Compass, Clock, MapPin } from 'lucide-react';
 import { useProfile } from '@/hooks/use-profile';
 import { useUserPosts } from '@/hooks/use-user-posts';
 import { useFollowMutation } from '@/hooks/use-follow-mutation';
 import { useShareProfile } from '@/hooks/use-share-profile';
+import { buildDirectionsUrl, computeOpenNowStatus } from '@/lib/onboarding';
 import { ProfileHeader } from './profile-header';
 import { ProfileStats } from './profile-stats';
 import { ProfileActions } from './profile-actions';
@@ -16,6 +18,11 @@ import { ProfileSkeleton } from './profile-skeleton';
 import { ProfileMoreSheet } from './profile-more-sheet';
 import { ProfileModeToggle } from './profile-mode-toggle';
 import { EditProfileModal } from './edit-profile-modal';
+import {
+  ProfileCompletenessCard,
+  PresenceSectionId,
+} from './profile-completeness-card';
+import { ProfilePresenceManagement } from './profile-presence-management';
 import { Button } from '@/components/ui/button';
 
 import { useAuth } from '@/providers/auth-provider';
@@ -41,6 +48,11 @@ export function ProfileScreen({
   const [activeTab, setActiveTab] = useState<'posts' | 'following'>('posts');
   const [isMoreOpen, setIsMoreOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [activePresenceSection, setActivePresenceSection] =
+    useState<PresenceSectionId | null>(null);
+  const [completedPresenceIds, setCompletedPresenceIds] = useState<
+    PresenceSectionId[]
+  >([]);
 
   // Queries & Mutations
   const {
@@ -145,7 +157,6 @@ export function ProfileScreen({
       {/* 1. Header with Cover, Avatar, Name, Verified Badge, Location & Website */}
       <ProfileHeader
         profile={profile}
-        onShare={handleShare}
         onOpenMore={() => setIsMoreOpen(true)}
       />
 
@@ -155,9 +166,133 @@ export function ProfileScreen({
         followingCount={profile.followingCount}
         postCount={profile.postCount}
         bio={profile.bio}
-        website={profile.website}
+        website={profile.links?.[0]?.url || profile.website}
         location={profile.location}
       />
+
+      {/* Profile Links */}
+      {profile.links && profile.links.length > 0 && (
+        <div className="w-full px-5 mt-3 flex justify-center">
+          <div className="w-full max-w-[342px] flex flex-wrap gap-1.5">
+            {profile.links.map((link, idx) => (
+              <a
+                key={link.id || `${link.url}-${idx}`}
+                href={link.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-600 text-[11px] font-semibold px-3 py-1.5 rounded-full transition max-w-full"
+              >
+                <Link2 className="w-3 h-3 shrink-0" />
+                <span className="truncate">
+                  {link.url.replace(/^https?:\/\/(www\.)?/, '')}
+                </span>
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Business Contact Card */}
+      {profile.accountType === 'BUSINESS' &&
+        (profile.businessDetails || profile.directionsUrl || profile.location) && (() => {
+          const openStatus = computeOpenNowStatus(
+            profile.businessDetails?.hours,
+            profile.businessDetails?.timezone,
+          );
+          const phone = profile.businessDetails?.phone?.trim();
+          const email = profile.businessDetails?.contactEmail?.trim();
+          const publicAddress = profile.businessDetails?.address?.trim() || '';
+          const directions =
+            buildDirectionsUrl(publicAddress || profile.location) ||
+            profile.directionsUrl;
+
+          return (
+            <div className="w-full px-5 mt-3 flex justify-center">
+              <div className="w-full max-w-[342px] rounded-2xl border border-slate-100 bg-slate-50/70 p-3 space-y-2.5">
+                {(profile.businessDetails?.category || openStatus) && (
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    {profile.businessDetails?.category && (
+                      <span className="text-xs font-bold text-slate-900">
+                        {profile.businessDetails.category}
+                      </span>
+                    )}
+                    {openStatus && (
+                      <span
+                        className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+                          openStatus.isOpen
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : 'bg-slate-200/70 text-slate-600'
+                        }`}
+                      >
+                        <Clock className="w-3 h-3" />
+                        {openStatus.label}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {publicAddress && (
+                  <div className="flex items-start gap-1.5 text-xs text-slate-700">
+                    <MapPin className="w-3.5 h-3.5 text-blue-600 shrink-0 mt-0.5" />
+                    <span className="leading-snug break-words">{publicAddress}</span>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-3 gap-2">
+                  <a
+                    href={phone ? `tel:${phone}` : undefined}
+                    aria-disabled={!phone}
+                    onClick={(e) => {
+                      if (!phone) e.preventDefault();
+                    }}
+                    className={`min-h-[38px] rounded-full px-2 flex items-center justify-center gap-1.5 text-xs font-semibold transition ${
+                      phone
+                        ? 'bg-white border border-slate-200 text-slate-900 hover:bg-blue-50 hover:text-blue-600'
+                        : 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                    }`}
+                  >
+                    <Phone className="w-3.5 h-3.5 shrink-0" />
+                    <span>Call</span>
+                  </a>
+
+                  <a
+                    href={email ? `mailto:${email}` : undefined}
+                    aria-disabled={!email}
+                    onClick={(e) => {
+                      if (!email) e.preventDefault();
+                    }}
+                    className={`min-h-[38px] rounded-full px-2 flex items-center justify-center gap-1.5 text-xs font-semibold transition ${
+                      email
+                        ? 'bg-white border border-slate-200 text-slate-900 hover:bg-blue-50 hover:text-blue-600'
+                        : 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                    }`}
+                  >
+                    <Mail className="w-3.5 h-3.5 shrink-0" />
+                    <span>Email</span>
+                  </a>
+
+                  <a
+                    href={directions || undefined}
+                    target={directions ? '_blank' : undefined}
+                    rel={directions ? 'noopener noreferrer' : undefined}
+                    aria-disabled={!directions}
+                    onClick={(e) => {
+                      if (!directions) e.preventDefault();
+                    }}
+                    className={`min-h-[38px] rounded-full px-2 flex items-center justify-center gap-1 text-[11px] font-semibold transition ${
+                      directions
+                        ? 'bg-white border border-slate-200 text-slate-900 hover:bg-blue-50 hover:text-blue-600'
+                        : 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                    }`}
+                  >
+                    <Compass className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">Get Directions</span>
+                  </a>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
       {/* Skipped Onboarding Completion Banner */}
       {isOwnProfile && profile?.onboardingStatus === 'SKIPPED' && (
@@ -210,6 +345,7 @@ export function ProfileScreen({
             onFetchNextPage={() => fetchNextPage()}
             onRetry={() => refetchPosts()}
             onPostClick={(post) => console.log('Tapped post:', post.id)}
+            compactBottom={isOwnProfile}
           />
         </>
       ) : (
@@ -219,6 +355,30 @@ export function ProfileScreen({
             Viewing users followed by @{profile.username}
           </p>
         </div>
+      )}
+
+      {/* 6. Profile Completeness & Presence Management (Own Profile) */}
+      {isOwnProfile && (
+        <>
+          <ProfileCompletenessCard
+            percentage={Math.min(100, 80 + completedPresenceIds.length * 5)}
+            completeness={profile.completeness}
+            completedIds={completedPresenceIds}
+            onActionClick={(sectionId) => setActivePresenceSection(sectionId)}
+            onEditProfileNudge={() => setIsEditModalOpen(true)}
+          />
+          <ProfilePresenceManagement
+            postCount={profile.postCount}
+            activeSection={activePresenceSection}
+            completedIds={completedPresenceIds}
+            onSelectSection={setActivePresenceSection}
+            onMarkComplete={(sectionId) =>
+              setCompletedPresenceIds((prev) =>
+                prev.includes(sectionId) ? prev : [...prev, sectionId],
+              )
+            }
+          />
+        </>
       )}
 
       {/* More Options Modal Sheet */}

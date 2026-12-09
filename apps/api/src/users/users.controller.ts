@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Post,
+  Put,
   Delete,
   Patch,
   Param,
@@ -25,7 +26,11 @@ import { UsersService, getOnboardingStatus } from './users.service';
 import { AuthGuard } from '../common/guards/auth.guard';
 import { OptionalAuthGuard } from '../common/guards/optional-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { onboardingProfileSchema } from '@social/validation';
+import {
+  onboardingProfileSchema,
+  replaceLinksSchema,
+  businessDetailsSchema,
+} from '@social/validation';
 import {
   UserProfile,
   UsernameCheckResponse,
@@ -35,6 +40,10 @@ import {
   FollowActionResult,
   FollowRequestItem,
   VerificationRequestResponse,
+  OnboardingStateResponse,
+  ProfileLinkDto,
+  ProfileCompletenessDto,
+  BusinessDetailsDto,
 } from '@social/types';
 import { GetUserPostsDto } from './dto/get-user-posts.dto';
 import { CursorPaginationQueryDto } from './dto/cursor-pagination.dto';
@@ -58,14 +67,18 @@ export class UsersController {
   // ==========================================
 
   @Get('check-username')
+  @UseGuards(OptionalAuthGuard)
   @ApiOperation({ summary: 'Check username availability' })
   @ApiResponse({ status: 200, description: 'Username availability and suggestions' })
-  @Throttle({ default: { limit: 10, ttl: 60 } })
-  async checkUsername(@Query('u') u: string): Promise<UsernameCheckResponse> {
+  @Throttle({ default: { limit: 30, ttl: 60 } })
+  async checkUsername(
+    @Query('u') u: string,
+    @CurrentUser() user?: any,
+  ): Promise<UsernameCheckResponse> {
     if (!u) {
       throw new BadRequestException('Username query parameter "u" is required');
     }
-    return this.usersService.checkUsername(u);
+    return this.usersService.checkUsername(u, user?.id);
   }
 
   @Get('me')
@@ -77,6 +90,35 @@ export class UsersController {
     return this.usersService.getProfileByUsername(user.id, user.id);
   }
 
+  @Get('me/onboarding')
+  @UseGuards(AuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Get current user onboarding state, saved values, and completeness' })
+  @ApiResponse({ status: 200, description: 'Current onboarding state' })
+  async getOnboardingState(@CurrentUser() user: any): Promise<OnboardingStateResponse> {
+    return this.usersService.getOnboardingState(user.id);
+  }
+
+  @Post('me/onboarding/complete')
+  @UseGuards(AuthGuard)
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Validate required fields and mark onboarding completed' })
+  @ApiResponse({ status: 200, type: UserProfileResponseDto })
+  async completeOnboarding(@CurrentUser() user: any): Promise<UserProfileResponse> {
+    return this.usersService.completeOnboarding(user.id);
+  }
+
+  @Post('me/onboarding/skip')
+  @UseGuards(AuthGuard)
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Mark onboarding as skipped for later completion' })
+  @ApiResponse({ status: 200, description: 'Onboarding marked skipped' })
+  async skipOnboarding(@CurrentUser() user: any): Promise<{ status: 'SKIPPED' }> {
+    return this.usersService.skipOnboarding(user.id);
+  }
+
   @Patch('me/profile')
   @UseGuards(AuthGuard)
   @ApiBearerAuth()
@@ -86,7 +128,7 @@ export class UsersController {
     @CurrentUser() user: any,
     @Body() body: unknown,
   ): Promise<UserProfile> {
-    const result = onboardingProfileSchema.safeParse(body);
+    const result = onboardingProfileSchema.strict().safeParse(body);
 
     if (!result.success) {
       throw new BadRequestException({
@@ -95,7 +137,7 @@ export class UsersController {
       });
     }
 
-    const updatedUser = await this.usersService.updateProfile(user.id, result.data);
+    const updatedUser: any = await this.usersService.updateProfile(user.id, result.data);
 
     return {
       id: updatedUser.id,
@@ -103,6 +145,11 @@ export class UsersController {
       email: updatedUser.email,
       username: updatedUser.username,
       avatarUrl: updatedUser.image,
+      coverImage: updatedUser.coverImage,
+      avatarCrop: updatedUser.avatarCrop,
+      coverFocal: updatedUser.coverFocal,
+      accountType: updatedUser.accountType,
+      onboardingStep: updatedUser.onboardingStep,
       bio: updatedUser.bio,
       location: updatedUser.location,
       website: updatedUser.website,
@@ -113,6 +160,48 @@ export class UsersController {
       createdAt: updatedUser.createdAt,
       updatedAt: updatedUser.updatedAt,
     };
+  }
+
+  @Put('me/links')
+  @UseGuards(AuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Replace profile website links (max 5, HTTPS only)' })
+  @ApiResponse({ status: 200, description: 'Updated links and completeness' })
+  async replaceLinks(
+    @CurrentUser() user: any,
+    @Body() body: unknown,
+  ): Promise<{ links: ProfileLinkDto[]; completeness: ProfileCompletenessDto }> {
+    const result = replaceLinksSchema.strict().safeParse(body);
+
+    if (!result.success) {
+      throw new BadRequestException({
+        message: result.error.errors.map((e) => e.message),
+        error: 'Validation failed',
+      });
+    }
+
+    return this.usersService.replaceLinks(user.id, result.data);
+  }
+
+  @Put('me/business')
+  @UseGuards(AuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Upsert business or creator details for the current user' })
+  @ApiResponse({ status: 200, description: 'Updated business details and completeness' })
+  async upsertBusinessDetails(
+    @CurrentUser() user: any,
+    @Body() body: unknown,
+  ): Promise<{ businessDetails: BusinessDetailsDto; completeness: ProfileCompletenessDto }> {
+    const result = businessDetailsSchema.strict().safeParse(body);
+
+    if (!result.success) {
+      throw new BadRequestException({
+        message: result.error.errors.map((e) => e.message),
+        error: 'Validation failed',
+      });
+    }
+
+    return this.usersService.upsertBusinessDetails(user.id, result.data);
   }
 
   @Get('me/follow-requests')

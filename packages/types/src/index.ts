@@ -18,6 +18,83 @@ export interface ApiResponse<T = unknown> {
 // Onboarding & Profile Completion Status
 export type OnboardingStatus = 'COMPLETED' | 'SKIPPED' | 'NOT_COMPLETED';
 
+export type AccountType = 'PERSONAL' | 'CREATOR' | 'BUSINESS';
+
+export interface AvatarCrop {
+  zoom: number;
+  x: number;
+  y: number;
+}
+
+export interface CoverFocal {
+  x: number;
+  y: number;
+}
+
+export type DayOfWeek = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
+
+export interface BusinessDayHours {
+  open: string;
+  close: string;
+  closed?: boolean;
+}
+
+export type BusinessHoursMap = Partial<Record<DayOfWeek, BusinessDayHours>>;
+
+export interface BusinessDetailsDto {
+  category?: string | null;
+  address?: string | null;
+  hours?: BusinessHoursMap | null;
+  phone?: string | null;
+  contactEmail?: string | null;
+  timezone?: string | null;
+}
+
+export interface ProfileLinkDto {
+  id?: string;
+  url: string;
+  title?: string | null;
+  position: number;
+}
+
+export interface ProfileCompletenessBreakdown {
+  avatar: boolean;
+  cover: boolean;
+  bio: boolean;
+  links: boolean;
+  location: boolean;
+  businessDetails: boolean;
+}
+
+export interface ProfileCompletenessDto {
+  percentage: number;
+  missing: string[];
+  breakdown: ProfileCompletenessBreakdown;
+}
+
+export interface OnboardingValuesDto {
+  name: string;
+  username: string | null;
+  avatarUrl: string | null;
+  coverImage: string | null;
+  avatarCrop: AvatarCrop | null;
+  coverFocal: CoverFocal | null;
+  bio: string | null;
+  accountType: AccountType;
+  location: string | null;
+  lat: number | null;
+  lng: number | null;
+  links: ProfileLinkDto[];
+  businessDetails: BusinessDetailsDto | null;
+}
+
+export interface OnboardingStateResponse {
+  step: number;
+  status: OnboardingStatus;
+  values: OnboardingValuesDto;
+  completeness: ProfileCompletenessDto;
+}
+
 // User Entity
 export interface UserProfile {
   id: string;
@@ -25,9 +102,17 @@ export interface UserProfile {
   email: string;
   username: string | null;
   avatarUrl?: string | null;
+  coverImage?: string | null;
+  avatarCrop?: AvatarCrop | null;
+  coverFocal?: CoverFocal | null;
   bio?: string | null;
   location?: string | null;
   website?: string | null;
+  accountType?: AccountType;
+  onboardingStep?: number;
+  links?: ProfileLinkDto[];
+  businessDetails?: BusinessDetailsDto | null;
+  completeness?: ProfileCompletenessDto;
   isVerified: boolean;
   onboardingCompletedAt?: Date | string | null;
   onboardingSkipped?: boolean;
@@ -36,8 +121,11 @@ export interface UserProfile {
   updatedAt: Date | string;
 }
 
+export type UsernameCheckReason = 'AVAILABLE' | 'TAKEN' | 'RESERVED' | 'INVALID';
+
 export interface UsernameCheckResponse {
   available: boolean;
+  reason?: UsernameCheckReason;
   suggestions?: string[];
 }
 
@@ -123,6 +211,14 @@ export interface UserProfileResponse {
   postCount: number;
   relationship: UserRelationship;
   email?: string;
+  accountType?: AccountType;
+  onboardingStep?: number;
+  avatarCrop?: AvatarCrop | null;
+  coverFocal?: CoverFocal | null;
+  links?: ProfileLinkDto[];
+  businessDetails?: BusinessDetailsDto | null;
+  directionsUrl?: string | null;
+  completeness?: ProfileCompletenessDto;
   onboardingCompletedAt?: Date | string | null;
   onboardingSkipped?: boolean;
   onboardingStatus?: OnboardingStatus;
@@ -332,6 +428,23 @@ export interface CreateStoryDto {
     optionA: string;
     optionB: string;
   };
+}
+
+export interface UpdateStoryDto {
+  mediaUrl?: string | null;
+  mediaPath?: string | null;
+  mediaSize?: number | null;
+  mediaMimeType?: string | null;
+  mediaType?: StoryMediaType;
+  duration?: number;
+  caption?: string | null;
+  location?: string | null;
+  linkText?: string | null;
+  linkUrl?: string | null;
+  textOverlays?: StoryTextOverlayDto[] | null;
+  stickers?: StoryStickerDto[] | null;
+  audio?: StoryAudioDto | null;
+  background?: StoryBackgroundDto | null;
 }
 
 export interface StoryViewUserDto {

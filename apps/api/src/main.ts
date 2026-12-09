@@ -1,3 +1,4 @@
+
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
@@ -19,7 +20,10 @@ async function bootstrap() {
   app.setGlobalPrefix('api');
 
   app.enableCors({
-    origin: process.env.CORS_ORIGIN || 'http://localhost:3000',
+    origin: [
+      'http://localhost:3000',
+      'http://192.168.1.10:3000', // Replace with your PC IPv4 address
+    ],
     credentials: true,
   });
 
@@ -47,7 +51,8 @@ async function bootstrap() {
   SwaggerModule.setup('api/docs', app, document);
 
   const port = process.env.PORT || 4000;
-  await app.listen(port);
+  await app.listen(port, '0.0.0.0');
+
   pinoLogger.log('API running on http://localhost:' + port + '/api');
   pinoLogger.log('OpenAPI documentation available on http://localhost:' + port + '/api/docs');
 }

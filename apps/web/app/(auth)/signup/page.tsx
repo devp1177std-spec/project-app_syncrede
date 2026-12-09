@@ -29,7 +29,7 @@ import { useUsernameCheck } from '@/hooks/use-username-check';
 function SignUpForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { signUp, loginWithGoogle, user, isLoading } = useAuth();
+  const { signUp, loginWithGoogle, isOnboarded, user, isLoading } = useAuth();
   const redirectTarget = searchParams.get('redirect') || '/';
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -37,12 +37,16 @@ function SignUpForm() {
   const [isSocialLoading, setIsSocialLoading] = useState(false);
   const isActionPending = useRef(false);
 
-  // If user is already authenticated on the client, redirect away from signup
+  // If user is already authenticated on the client, redirect based on onboarding status
   useEffect(() => {
     if (!isLoading && user) {
-      router.replace(redirectTarget);
+      if (isOnboarded) {
+        router.replace(redirectTarget);
+      } else {
+        router.replace('/create-profile');
+      }
     }
-  }, [user, isLoading, router, redirectTarget]);
+  }, [user, isLoading, isOnboarded, router, redirectTarget]);
 
   const {
     register,

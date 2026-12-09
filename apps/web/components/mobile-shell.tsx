@@ -32,10 +32,14 @@ export function MobileShell({
 }: MobileShellProps) {
   const pathname = usePathname();
   const { isNavigating } = useNavigation();
-  // Automatically use white status bar on profile and create screens (unless white loading overlay is active)
+  // Automatically use white status bar on profile and create-story screens (not /create-profile)
   const isWhiteStatus = isNavigating
     ? false
-    : (statusBarWhite ?? (pathname.startsWith('/profile') || pathname.startsWith('/create')));
+    : (statusBarWhite ??
+        (pathname === '/profile' ||
+          pathname.startsWith('/profile/') ||
+          pathname === '/create' ||
+          pathname.startsWith('/create/')));
 
   return (
     <div

@@ -1,27 +1,40 @@
 'use client';
 
-import React, { useRef, useState, useEffect } from 'react';
-import { useForm } from 'react-hook-form';
+import React, { useState, useEffect } from 'react';
+import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { X } from 'lucide-react';
+import { z } from 'zod';
 import {
-  User,
-  AtSign,
-  MapPin,
-  Link2,
-  Camera,
-  Check,
-  X,
-} from 'lucide-react';
-import { clientProfileSchema, ClientProfileInput } from '@social/shared';
-import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
+  AccountType,
+  BusinessDetailsDto,
+  ProfileLinkDto,
+  UserProfileResponse,
+} from '@social/types';
+import {
+  countGraphemes,
+  isValidHttpsUrl,
+  E164_PHONE_REGEX,
+} from '@social/validation';
 import { Button } from '@/components/ui/button';
-import { Spinner } from '@/components/ui/spinner';
 import { ImageCropperModal } from '@/components/image-cropper-modal';
 import { useAuth } from '@/providers/auth-provider';
 import { useUsernameCheck } from '@/hooks/use-username-check';
-import { useAvatarUpload } from '@/hooks/use-avatar-upload';
-import { UserProfileResponse } from '@social/types';
+import { useAvatarUpload, useCoverUpload } from '@/hooks/use-avatar-upload';
+import { DisplayNameField, UsernameField } from './fields/handle-fields';
+import { VisualsFields } from './fields/visuals-fields';
+import { BioFields } from './fields/bio-fields';
+import { AccountContactFields } from './fields/account-contact-fields';
+
+const editModalSchema = z.object({
+  name: z.string().trim().min(2, 'Display name must be at least 2 characters').max(50),
+  username: z.string(),
+  bio: z.string().refine((val) => countGraphemes(val) <= 150, 'Bio cannot exceed 150 characters'),
+  accountType: z.enum(['PERSONAL', 'CREATOR', 'BUSINESS']),
+  location: z.string().max(100),
+});
+
+type EditModalFormValues = z.infer<typeof editModalSchema>;
 
 interface EditProfileModalProps {
   isOpen: boolean;
@@ -37,85 +50,164 @@ export function EditProfileModal({
   onProfileUpdated,
 }: EditProfileModalProps) {
   const { updateProfile } = useAuth();
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const [contactError, setContactError] = useState<string | null>(null);
+
+  const [links, setLinks] = useState<ProfileLinkDto[]>([]);
+  const [businessDetails, setBusinessDetails] = useState<BusinessDetailsDto>({});
+  const [coords, setCoords] = useState<{ lat: number | null; lng: number | null }>({
+    lat: null,
+    lng: null,
+  });
+
+  const avatarUpload = useAvatarUpload({
+    initialUrl: profile.avatar || null,
+    initialCrop: profile.avatarCrop || { zoom: 1.15, x: 0.5, y: 0.5 },
+  });
+
+  const coverUpload = useCoverUpload({
+    initialUrl: profile.cover || null,
+    initialFocal: profile.coverFocal || { x: 0.5, y: 0.5 },
+  });
 
   const {
-    avatarUrl,
-    setAvatarUrl,
-    isUploading,
-    isCropperOpen,
-    selectedRawImage,
-    handleFileSelect,
-    handleCropComplete,
-    closeCropper,
-  } = useAvatarUpload();
-
-  const {
-    register,
+    control,
     handleSubmit,
     watch,
     setValue,
     reset,
     formState: { errors, isSubmitting },
-  } = useForm<ClientProfileInput>({
-    resolver: zodResolver(clientProfileSchema),
+  } = useForm<EditModalFormValues>({
+    resolver: zodResolver(editModalSchema),
     defaultValues: {
       name: profile.displayName || '',
       username: profile.username || '',
       bio: profile.bio || '',
+      accountType: profile.accountType || 'PERSONAL',
       location: profile.location || '',
-      website: profile.website || '',
-      avatarUrl: profile.avatar || '',
-      skip: false,
     },
   });
 
-  // Sync initial values when modal opens or profile changes
   useEffect(() => {
     if (isOpen) {
       reset({
         name: profile.displayName || '',
         username: profile.username || '',
         bio: profile.bio || '',
+        accountType: profile.accountType || 'PERSONAL',
         location: profile.location || '',
-        website: profile.website || '',
-        avatarUrl: profile.avatar || '',
-        skip: false,
       });
-      setAvatarUrl(profile.avatar || null);
+      avatarUpload.setAvatarUrl(profile.avatar || null);
+      avatarUpload.setAvatarCrop(profile.avatarCrop || { zoom: 1.15, x: 0.5, y: 0.5 });
+      coverUpload.setCoverUrl(
+        profile.cover && !profile.cover.startsWith('linear-gradient') ? profile.cover : null,
+      );
+      coverUpload.setCoverFocal(profile.coverFocal || { x: 0.5, y: 0.5 });
+
+      const initialLinks =
+        profile.links && profile.links.length > 0
+          ? profile.links
+          : profile.website
+            ? [{ url: profile.website, position: 0, title: null }]
+            : [{ url: '', position: 0, title: null }];
+      setLinks(initialLinks);
+      setBusinessDetails(profile.businessDetails || {});
+      setCoords({ lat: null, lng: null });
       setFormError(null);
+      setLinkError(null);
+      setContactError(null);
     }
-  }, [isOpen, profile, reset, setAvatarUrl]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, profile]);
 
   const usernameValue = watch('username') || '';
-  const bioValue = watch('bio') || '';
+  const accountTypeValue = watch('accountType') || 'PERSONAL';
+  const locationValue = watch('location') || '';
 
-  const isUsernameChanged = usernameValue.toLowerCase() !== (profile.username || '').toLowerCase();
-  const { isChecking, isAvailable, suggestions, isValidFormat } =
-    useUsernameCheck(isUsernameChanged ? usernameValue : '');
+  const isUsernameChanged =
+    usernameValue.trim().toLowerCase() !== (profile.username || '').toLowerCase();
 
-  const onFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      handleFileSelect(e.target.files[0]);
-    }
-  };
+  const usernameCheck = useUsernameCheck(usernameValue, profile.username);
 
-  const onSubmit = async (data: ClientProfileInput) => {
+  const onSubmit = async (data: EditModalFormValues) => {
     setFormError(null);
+    setLinkError(null);
+    setContactError(null);
 
-    if (isUsernameChanged && isAvailable === false) {
-      setFormError('Please select an available username');
+    if (isUsernameChanged && usernameCheck.status !== 'available') {
+      setFormError('Please select a valid, available username.');
       return;
     }
 
+    const nonEmptyLinks = links
+      .map((l, idx) => ({ ...l, url: l.url.trim(), position: idx }))
+      .filter((l) => l.url.length > 0);
+
+    for (const item of nonEmptyLinks) {
+      if (!isValidHttpsUrl(item.url)) {
+        setLinkError('All website links must be valid https:// URLs.');
+        return;
+      }
+    }
+
+    if (accountTypeValue === 'BUSINESS') {
+      const phone = businessDetails.phone?.trim() || '';
+      if (phone && !E164_PHONE_REGEX.test(phone)) {
+        setContactError('Phone must be in E.164 format (e.g. +14155551234).');
+        return;
+      }
+      const email = businessDetails.contactEmail?.trim() || '';
+      if (email && !z.string().email().safeParse(email).success) {
+        setContactError('Please enter a valid contact email address.');
+        return;
+      }
+    }
+
     const res = await updateProfile({
-      name: data.name || undefined,
-      username: data.username || undefined,
-      bio: data.bio || undefined,
-      location: data.location || undefined,
-      website: data.website || undefined,
-      avatarUrl: avatarUrl || undefined,
+      name: data.name,
+      username: isUsernameChanged ? data.username : undefined,
+      bio: data.bio,
+      location: data.location.trim() || null,
+      lat: coords.lat ?? undefined,
+      lng: coords.lng ?? undefined,
+      avatarUrl:
+        avatarUpload.avatarUrl && avatarUpload.avatarUrl !== profile.avatar
+          ? avatarUpload.avatarUrl
+          : undefined,
+      avatarCrop: avatarUpload.avatarCrop || undefined,
+      coverImage:
+        coverUpload.coverUrl && coverUpload.coverUrl !== profile.cover
+          ? coverUpload.coverUrl
+          : undefined,
+      coverFocal: coverUpload.coverFocal,
+      accountType: data.accountType as AccountType,
+      links: nonEmptyLinks.map((l, idx) => ({
+        url: l.url,
+        title: l.title ?? null,
+        position: idx,
+      })),
+      businessDetails:
+        data.accountType === 'PERSONAL'
+          ? null
+          : {
+              category: businessDetails.category?.trim() || null,
+              address:
+                data.accountType === 'BUSINESS'
+                  ? businessDetails.address?.trim() || null
+                  : null,
+              hours: data.accountType === 'BUSINESS' ? businessDetails.hours || null : null,
+              phone:
+                data.accountType === 'BUSINESS'
+                  ? businessDetails.phone?.trim() || null
+                  : null,
+              contactEmail:
+                data.accountType === 'BUSINESS'
+                  ? businessDetails.contactEmail?.trim() || null
+                  : null,
+              timezone:
+                data.accountType === 'BUSINESS' ? businessDetails.timezone || null : null,
+            },
       completeOnboarding: true,
       skip: false,
     });
@@ -130,12 +222,12 @@ export function EditProfileModal({
 
   if (!isOpen) return null;
 
+  const isBusy = isSubmitting || avatarUpload.isUploading || coverUpload.isUploading;
+
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
-      {/* Backdrop */}
       <div className="absolute inset-0" onClick={onClose} />
 
-      {/* Modal Dialog Sheet */}
       <div className="relative w-full sm:max-w-md max-h-[92vh] flex flex-col bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl z-10 border border-slate-100 overflow-hidden animate-in slide-in-from-bottom-6 duration-200">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 shrink-0">
@@ -146,7 +238,7 @@ export function EditProfileModal({
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center transition"
+            className="min-w-[44px] min-h-[44px] -mr-2 rounded-full text-slate-500 hover:bg-slate-100 flex items-center justify-center transition"
             aria-label="Close"
           >
             <X className="w-4 h-4 stroke-[2.2]" />
@@ -154,146 +246,93 @@ export function EditProfileModal({
         </div>
 
         {/* Scrollable Form Body */}
-        <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4 no-scrollbar">
+        <div className="flex-1 overflow-y-auto px-6 py-4 space-y-5 no-scrollbar">
           {formError && (
             <div className="p-3 text-xs bg-red-50 border border-red-200 text-red-600 rounded-xl">
               {formError}
             </div>
           )}
 
-          {/* Avatar Upload */}
-          <div className="flex flex-col items-center justify-center py-2 space-y-2">
-            <input
-              type="file"
-              ref={fileInputRef}
-              onChange={onFileChange}
-              accept="image/*"
-              className="hidden"
-            />
+          <VisualsFields
+            coverUrl={coverUpload.coverUrl}
+            coverFocal={coverUpload.coverFocal}
+            onCoverFocalChange={coverUpload.setCoverFocal}
+            onCoverFileSelect={coverUpload.handleCoverFileSelect}
+            isCoverUploading={coverUpload.isUploading}
+            coverUploadError={coverUpload.uploadError}
+            avatarUrl={avatarUpload.avatarUrl}
+            avatarCrop={avatarUpload.avatarCrop}
+            onAvatarFileSelect={avatarUpload.handleFileSelect}
+            isAvatarUploading={avatarUpload.isUploading}
+            avatarUploadError={avatarUpload.uploadError}
+            disabled={isBusy}
+          />
 
-            <div
-              onClick={() => fileInputRef.current?.click()}
-              className="relative cursor-pointer group"
-            >
-              <div className="relative w-24 h-24 rounded-full bg-slate-100 border-2 border-slate-200 overflow-hidden flex items-center justify-center text-slate-300 shadow-sm transition group-hover:border-blue-400">
-                {avatarUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={avatarUrl}
-                    alt="Profile Avatar"
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <User className="w-12 h-12 stroke-[1.25]" />
-                )}
-                {isUploading && (
-                  <div className="absolute inset-0 bg-black/45 flex items-center justify-center">
-                    <Spinner size="md" tone="white" label="Uploading avatar" />
-                  </div>
-                )}
-              </div>
-
-              <div className="absolute bottom-0 right-0 w-7 h-7 bg-blue-600 rounded-full border-2 border-white flex items-center justify-center text-white shadow-md transition-transform group-hover:scale-110">
-                <Camera className="w-3.5 h-3.5 stroke-[2.5]" />
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="text-xs font-semibold text-blue-600 hover:text-blue-700 transition"
-            >
-              Change profile photo
-            </button>
-          </div>
-
-          <form id="edit-profile-form" onSubmit={handleSubmit(onSubmit)} className="space-y-3.5">
-            {/* Full Name */}
-            <Input
-              id="name"
-              label="Full Name"
-              placeholder="Your Name"
-              leftIcon={<User className="w-4 h-4 text-slate-400" />}
-              error={errors.name?.message}
-              {...register('name')}
-            />
-
-            {/* Username with Live Check */}
-            <div className="space-y-1">
-              <Input
-                id="username"
-                label="Username"
-                placeholder="username"
-                leftIcon={<AtSign className="w-4 h-4 text-slate-400" />}
-                rightAdornment={
-                  isUsernameChanged && isValidFormat ? (
-                    isChecking ? (
-                      <span className="flex items-center gap-1 text-[11px] text-slate-400 bg-slate-50 px-2 py-0.5 rounded-full">
-                        <Spinner size="xs" tone="muted" label="Checking username" />
-                      </span>
-                    ) : isAvailable === true ? (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200/60 animate-in fade-in">
-                        <Check className="w-3 h-3 stroke-[3]" /> Available
-                      </span>
-                    ) : isAvailable === false ? (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 bg-red-50 px-2 py-0.5 rounded-full border border-red-200/60">
-                        Taken
-                      </span>
-                    ) : null
-                  ) : null
-                }
-                error={errors.username?.message}
-                {...register('username')}
-              />
-
-              {isUsernameChanged && isAvailable === false && suggestions.length > 0 && (
-                <div className="text-[11px] text-slate-500 pl-1 pt-0.5">
-                  <span>Suggestions:{' '}</span>
-                  <span className="inline-flex flex-wrap gap-1 mt-1">
-                    {suggestions.map((sug) => (
-                      <button
-                        key={sug}
-                        type="button"
-                        onClick={() => setValue('username', sug, { shouldValidate: true })}
-                        className="px-1.5 py-0.5 bg-slate-100 hover:bg-slate-200 text-blue-600 font-medium rounded text-[11px]"
-                      >
-                        {sug}
-                      </button>
-                    ))}
-                  </span>
-                </div>
+          <form id="edit-profile-form" onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+            <Controller
+              name="name"
+              control={control}
+              render={({ field }) => (
+                <DisplayNameField
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                  error={errors.name?.message}
+                  disabled={isBusy}
+                />
               )}
-            </div>
-
-            {/* Bio with Live 0/150 Counter */}
-            <Textarea
-              id="bio"
-              label="Bio"
-              charCount={bioValue.length}
-              maxChars={150}
-              placeholder="Write a short bio to introduce yourself..."
-              error={errors.bio?.message}
-              {...register('bio')}
             />
 
-            {/* Location */}
-            <Input
-              id="location"
-              label="Location (Optional)"
-              placeholder="e.g. San Francisco, CA"
-              leftIcon={<MapPin className="w-4 h-4 text-slate-400" />}
-              error={errors.location?.message}
-              {...register('location')}
+            <Controller
+              name="username"
+              control={control}
+              render={({ field }) => (
+                <UsernameField
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                  status={isUsernameChanged ? usernameCheck.status : 'available'}
+                  reason={usernameCheck.reason}
+                  suggestions={usernameCheck.suggestions}
+                  normalizedUsername={usernameCheck.normalizedUsername}
+                  error={errors.username?.message}
+                  disabled={isBusy}
+                  onApplySuggestion={(sug) =>
+                    setValue('username', sug, { shouldValidate: true, shouldDirty: true })
+                  }
+                />
+              )}
             />
 
-            {/* Website */}
-            <Input
-              id="website"
-              label="Website (Optional)"
-              placeholder="https://yourwebsite.com"
-              leftIcon={<Link2 className="w-4 h-4 text-slate-400" />}
-              error={errors.website?.message}
-              {...register('website')}
+            <Controller
+              name="bio"
+              control={control}
+              render={({ field }) => (
+                <BioFields
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                  error={errors.bio?.message}
+                  disabled={isBusy}
+                />
+              )}
+            />
+
+            <AccountContactFields
+              accountType={accountTypeValue as AccountType}
+              onAccountTypeChange={(val) => setValue('accountType', val)}
+              businessDetails={businessDetails}
+              onBusinessDetailsChange={setBusinessDetails}
+              links={links}
+              onLinksChange={setLinks}
+              location={locationValue}
+              onLocationChange={(val) => setValue('location', val)}
+              lat={coords.lat}
+              lng={coords.lng}
+              onCoordsChange={(lat, lng) => setCoords({ lat, lng })}
+              disabled={isBusy}
+              linkErrors={linkError}
+              contactError={contactError}
             />
           </form>
         </div>
@@ -304,7 +343,7 @@ export function EditProfileModal({
             type="button"
             variant="outline"
             onClick={onClose}
-            className="h-10 px-4 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100"
+            className="h-11 px-4 rounded-full text-xs font-semibold text-slate-700 hover:bg-slate-100"
           >
             Cancel
           </Button>
@@ -313,20 +352,20 @@ export function EditProfileModal({
             form="edit-profile-form"
             isLoading={isSubmitting}
             loadingText="Saving..."
-            disabled={isUploading}
-            className="h-10 px-5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold shadow-sm flex items-center gap-1.5"
+            disabled={isBusy}
+            className="h-11 px-5 bg-blue-600 hover:bg-blue-700 text-white rounded-full text-xs font-semibold shadow-sm flex items-center gap-1.5"
           >
             Save Changes
           </Button>
         </div>
       </div>
 
-      {/* Image Cropper Modal */}
       <ImageCropperModal
-        isOpen={isCropperOpen}
-        imageSrc={selectedRawImage}
-        onClose={closeCropper}
-        onCropComplete={handleCropComplete}
+        isOpen={avatarUpload.isCropperOpen}
+        imageSrc={avatarUpload.selectedRawImage}
+        initialCrop={avatarUpload.avatarCrop}
+        onClose={avatarUpload.closeCropper}
+        onCropComplete={avatarUpload.handleCropComplete}
       />
     </div>
   );

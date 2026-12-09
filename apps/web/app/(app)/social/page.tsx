@@ -30,7 +30,9 @@ import {
   Check,
   SendHorizontal,
   Share2,
+  LogIn,
 } from 'lucide-react';
+import { useAuth } from '@/providers/auth-provider';
 
 interface ChatItem {
   id: string;
@@ -327,6 +329,7 @@ const INITIAL_POSTS: SocialPost[] = [
 
 export default function SocialPage() {
   const router = useRouter();
+  const { user, isLoading: isAuthLoading } = useAuth();
   const [searchQuery, setSearchQuery] = useState('');
   const [chats, setChats] = useState<ChatItem[]>(INITIAL_CHATS);
   const [posts, setPosts] = useState<SocialPost[]>(INITIAL_POSTS);
@@ -427,7 +430,7 @@ export default function SocialPage() {
     if (!commentInput.trim() || !activeCommentPost) return;
     const newComment: CommentItem = {
       id: `c-${Date.now()}`,
-      user: 'you',
+      user: user?.username || user?.name || 'you',
       text: commentInput.trim(),
       timeAgo: 'Just now',
     };
@@ -490,7 +493,7 @@ export default function SocialPage() {
       {/* 1. Header Bar: Logo, Brand Text, User Avatar */}
       <header className="w-full h-12 px-4 flex items-center justify-between shrink-0 bg-white sticky top-0 z-30 border-b border-slate-50">
         {/* Left App Logo Icon */}
-        <div className="flex items-center justify-start w-9">
+        <div className="flex items-center justify-start min-w-[36px]">
           <div className="w-8 h-8 rounded-full overflow-hidden flex items-center justify-center shrink-0 border border-slate-100 shadow-xs">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
@@ -508,20 +511,39 @@ export default function SocialPage() {
           </h1>
         </div>
 
-        {/* Right User Avatar */}
-        <div className="flex items-center justify-end w-9">
-          <Link
-            href="/profile"
-            className="w-8 h-8 rounded-full overflow-hidden border border-slate-200/80 shadow-xs active:scale-95 transition-transform"
-            aria-label="View your profile"
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/images/avatars/avatar-olivia.jpg"
-              alt="My Avatar"
-              className="w-full h-full object-cover"
-            />
-          </Link>
+        {/* Right User Avatar / Login */}
+        <div className="flex items-center justify-end min-w-[36px]">
+          {isAuthLoading ? (
+            <div className="w-8 h-8 rounded-full bg-slate-100 animate-pulse shrink-0" />
+          ) : user ? (
+            <Link
+              href="/profile"
+              className="w-8 h-8 rounded-full ring-2 ring-blue-500 overflow-hidden active:scale-95 transition-transform shrink-0 flex items-center justify-center bg-slate-100"
+              aria-label="View your profile"
+            >
+              {user.avatarUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={user.avatarUrl}
+                  alt={user.name || user.username || 'My Avatar'}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <span className="text-xs font-bold text-blue-600 uppercase">
+                  {(user.name || user.username || 'U').charAt(0)}
+                </span>
+              )}
+            </Link>
+          ) : (
+            <Link
+              href="/login"
+              className="h-8 px-3 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-xs font-semibold rounded-full shadow-xs flex items-center justify-center gap-1.5 transition-all shrink-0"
+              aria-label="Log in to view profile"
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              <span>Log In</span>
+            </Link>
+          )}
         </div>
       </header>
 
@@ -845,7 +867,10 @@ export default function SocialPage() {
             <article key={post.id} className="w-full">
               {/* Post Author Row */}
               <div className="px-4 flex items-center justify-between mb-2">
-                <div className="flex items-center gap-2.5">
+                <Link
+                  href={`/profile/${post.author.username}`}
+                  className="flex items-center gap-2.5 group"
+                >
                   <div className="w-9 h-9 rounded-full overflow-hidden border border-slate-200/80 shrink-0">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
@@ -856,7 +881,7 @@ export default function SocialPage() {
                   </div>
                   <div className="flex flex-col">
                     <div className="flex items-center gap-1">
-                      <span className="text-xs font-bold text-slate-900">
+                      <span className="text-xs font-bold text-slate-900 group-hover:underline">
                         {post.author.username}
                       </span>
                       {post.author.isVerified && (
@@ -867,7 +892,7 @@ export default function SocialPage() {
                       {post.author.location} • {post.author.timeAgo}
                     </span>
                   </div>
-                </div>
+                </Link>
 
                 {/* More Options */}
                 <button

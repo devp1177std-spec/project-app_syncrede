@@ -12,6 +12,7 @@ describe('StoriesController', () => {
     getStoriesFeed: jest.fn(),
     getUserStories: jest.fn(),
     createStory: jest.fn(),
+    updateStory: jest.fn(),
     recordStoryView: jest.fn(),
     deleteStory: jest.fn(),
     getStoryViews: jest.fn(),
@@ -170,20 +171,38 @@ describe('StoriesController', () => {
     });
   });
 
+  describe('updateStory', () => {
+    it('should update a story owned by the authenticated user', async () => {
+      const dto = { caption: 'Updated caption' };
+      const mockUpdated = {
+        id: 's1',
+        userId: 'u1',
+        caption: 'Updated caption',
+      };
+      mockStoriesService.updateStory.mockResolvedValue(mockUpdated);
+
+      const result = await controller.updateStory('s1', { id: 'u1' }, dto);
+      expect(result).toEqual(mockUpdated);
+      expect(mockStoriesService.updateStory).toHaveBeenCalledWith('s1', 'u1', dto);
+    });
+  });
+
   describe('deleteStory', () => {
-    it('should delete a story', async () => {
+    it('should delete a story for its creator', async () => {
       mockStoriesService.deleteStory.mockResolvedValue({ success: true, deletedStoryId: 's1' });
 
       const result = await controller.deleteStory('s1', { id: 'u1', role: 'user' });
       expect(result).toEqual({ success: true, deletedStoryId: 's1' });
-      expect(mockStoriesService.deleteStory).toHaveBeenCalledWith('s1', 'u1', false);
+      expect(mockStoriesService.deleteStory).toHaveBeenCalledWith('s1', 'u1');
     });
 
-    it('should pass admin flag when caller is admin', async () => {
-      mockStoriesService.deleteStory.mockResolvedValue({ success: true, deletedStoryId: 's1' });
-
-      await controller.deleteStory('s1', { id: 'admin_1', role: 'admin' });
-      expect(mockStoriesService.deleteStory).toHaveBeenCalledWith('s1', 'admin_1', true);
+    it('should protect createStory, updateStory, and deleteStory with AuthGuard', () => {
+      const createGuards = Reflect.getMetadata('__guards__', StoriesController.prototype.createStory);
+      const updateGuards = Reflect.getMetadata('__guards__', StoriesController.prototype.updateStory);
+      const deleteGuards = Reflect.getMetadata('__guards__', StoriesController.prototype.deleteStory);
+      expect(createGuards).toContain(AuthGuard);
+      expect(updateGuards).toContain(AuthGuard);
+      expect(deleteGuards).toContain(AuthGuard);
     });
   });
 

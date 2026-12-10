@@ -8,6 +8,48 @@ import { Home, Plus, Search, User, LogIn } from 'lucide-react';
 import { useNavigation } from '@/providers/navigation-provider';
 import { useAuth } from '@/providers/auth-provider';
 
+export function ReelsNavIcon({
+  className = 'w-5 h-5',
+  isActive = false,
+}: {
+  className?: string;
+  isActive?: boolean;
+}) {
+  if (isActive) {
+    return (
+      <svg
+        className={className}
+        viewBox="0 0 24 24"
+        fill="none"
+        aria-hidden="true"
+      >
+        <rect x="3" y="3" width="18" height="18" rx="4" fill="currentColor" />
+        <path d="M3 8.5h18" stroke="#0B0D12" strokeWidth="1.8" />
+        <path d="M9.5 3.5l-2 5M15.5 3.5l-2 5" stroke="#0B0D12" strokeWidth="1.8" strokeLinecap="round" />
+        <path d="M10.2 12.2l5 2.8-5 2.8v-5.6z" fill="#0B0D12" />
+      </svg>
+    );
+  }
+
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3" y="3" width="18" height="18" rx="4" />
+      <path d="M3 8.5h18" />
+      <path d="M9.5 3.5l-2 5M15.5 3.5l-2 5" />
+      <path d="M10.2 12.2l5 2.8-5 2.8v-5.6z" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
 export function SocialCommunityIcon({
   className = 'w-5 h-5',
   isActive = false,
@@ -47,22 +89,34 @@ export function SocialCommunityIcon({
 interface TabItemContentProps {
   label: string;
   isMatched: boolean;
+  isDarkBar?: boolean;
   icon: React.ComponentType<{ className?: string; isActive?: boolean }>;
 }
 
-function TabItemContent({ label, isMatched, icon: Icon }: TabItemContentProps) {
+function TabItemContent({
+  label,
+  isMatched,
+  isDarkBar = false,
+  icon: Icon,
+}: TabItemContentProps) {
   const { pending } = useLinkStatus();
   const isActive = pending || isMatched;
 
   return (
     <span
       className={`flex flex-col items-center justify-center w-full h-full py-1 text-[10px] font-medium transition-colors ${
-        isActive ? 'text-blue-600 font-semibold' : 'text-slate-400 hover:text-slate-600'
+        isActive
+          ? isDarkBar
+            ? 'text-white font-semibold'
+            : 'text-blue-600 font-semibold'
+          : isDarkBar
+            ? 'text-slate-400 hover:text-slate-200'
+            : 'text-slate-400 hover:text-slate-600'
       }`}
     >
       <Icon
         className={`w-5 h-5 mb-0.5 ${isActive ? 'stroke-[2.2]' : 'stroke-[1.8]'}`}
-        {...(label === 'social' ? { isActive } : {})}
+        {...(label === 'social' || label === 'reels' ? { isActive } : {})}
       />
       <span>{label}</span>
     </span>
@@ -86,8 +140,9 @@ function CenterCreateButton({ isMatched }: { isMatched: boolean }) {
 
 const MOBILE_TABS = [
   { label: 'home', href: '/', icon: Home, match: (path: string) => path === '/' },
-  { label: 'social', href: '/social', icon: SocialCommunityIcon, match: (path: string) => path.startsWith('/social') },
+  { label: 'reels', href: '/reels', icon: ReelsNavIcon, match: (path: string) => path === '/reels' || path.startsWith('/reels/') },
   { label: '', href: '/create', icon: Plus, isCenter: true, match: (path: string) => path.startsWith('/create') },
+  { label: 'social', href: '/social', icon: SocialCommunityIcon, match: (path: string) => path.startsWith('/social') },
   { label: 'profile', href: '/profile', icon: User, match: (path: string) => path === '/profile' || path.startsWith('/profile/') },
 ];
 
@@ -96,11 +151,16 @@ export function BottomTabBar() {
   const { pendingPath, startNavigation } = useNavigation();
 
   const activePathname = (pendingPath ? pendingPath.split('?')[0] : null) ?? pathname;
+  const isReelsRoute = activePathname === '/reels' || activePathname.startsWith('/reels/');
 
   return (
     <nav
       aria-label="Mobile navigation"
-      className="md:hidden w-full min-h-[56px] pb-safe bg-white/95 backdrop-blur-md border-t border-slate-100 px-2 xs:px-4 flex items-center justify-between shrink-0 sticky bottom-0 z-40 select-none"
+      className={`md:hidden w-full min-h-[56px] pb-safe backdrop-blur-md border-t px-2 xs:px-4 flex items-center justify-between shrink-0 sticky bottom-0 z-40 select-none transition-colors ${
+        isReelsRoute
+          ? 'bg-slate-950/95 border-white/10'
+          : 'bg-white/95 border-slate-100'
+      }`}
     >
       {MOBILE_TABS.map((tab) => {
         const isMatched = tab.match ? tab.match(activePathname) : false;
@@ -131,6 +191,7 @@ export function BottomTabBar() {
             <TabItemContent
               label={tab.label}
               isMatched={isMatched}
+              isDarkBar={isReelsRoute}
               icon={tab.icon}
             />
           </Link>
@@ -142,6 +203,7 @@ export function BottomTabBar() {
 
 const SIDEBAR_ITEMS = [
   { label: 'Home', href: '/', icon: Home, match: (path: string) => path === '/' },
+  { label: 'Reels', href: '/reels', icon: ReelsNavIcon, match: (path: string) => path === '/reels' || path.startsWith('/reels/') },
   { label: 'Social', href: '/social', icon: SocialCommunityIcon, match: (path: string) => path.startsWith('/social') },
   { label: 'Search', href: '/search', icon: Search, match: (path: string) => path.startsWith('/search') },
   { label: 'Profile', href: '/profile', icon: User, match: (path: string) => path === '/profile' || path.startsWith('/profile/') },
@@ -204,7 +266,7 @@ export function SideNav() {
               >
                 <Icon
                   className={`w-5 h-5 shrink-0 ${isActive ? 'stroke-[2.2]' : 'stroke-[1.8]'}`}
-                  {...(item.label === 'Social' ? { isActive } : {})}
+                  {...(item.label === 'Social' || item.label === 'Reels' ? { isActive } : {})}
                 />
                 <span className="hidden lg:inline truncate">{item.label}</span>
               </Link>

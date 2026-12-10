@@ -235,14 +235,36 @@ describe('Responsive Design System — Unit & Component Tests', () => {
       expect(screen.getByText('social').parentElement!.className).toContain('text-blue-600');
 
       expect(screen.getByRole('link', { name: /home/i })).toHaveAttribute('href', '/');
+      expect(screen.getByRole('link', { name: /reels/i })).toHaveAttribute('href', '/reels');
       expect(screen.getByRole('link', { name: 'Create new post' })).toHaveAttribute(
         'href',
         '/create',
       );
       expect(screen.getByRole('link', { name: /profile/i })).toHaveAttribute('href', '/profile');
+
+      const links = screen.getAllByRole('link');
+      expect(links.map((el) => el.getAttribute('href'))).toEqual([
+        '/',
+        '/reels',
+        '/create',
+        '/social',
+        '/profile',
+      ]);
     });
 
-    it('renders SideNav for md+ screens with Search link and auth-aware footer', () => {
+    it('highlights Reels tab and applies dark surface on /reels', () => {
+      mockPathname = '/reels';
+      render(<BottomTabBar />);
+
+      const nav = screen.getByRole('navigation', { name: 'Mobile navigation' });
+      expect(nav.className).toContain('bg-slate-950/95');
+
+      const reelsLink = screen.getByRole('link', { name: /reels/i });
+      expect(reelsLink).toHaveAttribute('aria-current', 'page');
+      expect(screen.getByText('reels').parentElement!.className).toContain('text-white');
+    });
+
+    it('renders SideNav for md+ screens with Reels next to Home, Search link, and auth-aware footer', () => {
       mockPathname = '/search';
       const { rerender } = render(<SideNav />);
 
@@ -250,6 +272,17 @@ describe('Responsive Design System — Unit & Component Tests', () => {
       expect(aside.className).toContain('hidden');
       expect(aside.className).toContain('md:flex');
 
+      const navLinks = aside.querySelectorAll('nav a');
+      expect(Array.from(navLinks).map((el) => el.getAttribute('href'))).toEqual([
+        '/',
+        '/reels',
+        '/social',
+        '/search',
+        '/profile',
+        '/create',
+      ]);
+
+      expect(screen.getByRole('link', { name: /reels/i })).toHaveAttribute('href', '/reels');
       expect(screen.getByRole('link', { name: /search/i })).toHaveAttribute('href', '/search');
       expect(screen.getByRole('link', { name: /create story/i })).toHaveAttribute(
         'href',

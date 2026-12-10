@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { X, Check, BarChart2, Trash2, Plus } from 'lucide-react';
+import { X, Check, BarChart2, Trash2 } from 'lucide-react';
 
 export interface PollStickerData {
   id?: string;
@@ -70,8 +70,7 @@ export function PollStickerModal({
     <div className="absolute inset-0 z-50 bg-black/75 backdrop-blur-md flex flex-col justify-end text-white animate-in fade-in duration-200">
       <div className="flex-1" onClick={onClose} />
 
-      <div className="bg-[#1c1c1e] border-t border-white/10 rounded-t-3xl max-h-[85%] flex flex-col overflow-hidden shadow-2xl p-4 xs:p-5 pb-safe animate-in slide-in-from-bottom duration-200">
-        {/* Header */}
+      <div className="bg-[#181d24] border-t border-white/10 rounded-t-3xl max-h-[85%] flex flex-col overflow-hidden shadow-2xl p-4 min-[375px]:p-5 pb-safe animate-in slide-in-from-bottom duration-200">
         <div className="flex items-center justify-between pb-3 border-b border-white/10">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-full bg-blue-600/30 text-blue-400 flex items-center justify-center">
@@ -86,12 +85,12 @@ export function PollStickerModal({
             type="button"
             onClick={onClose}
             className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 active:scale-95 flex items-center justify-center transition"
+            aria-label="Close poll modal"
           >
             <X className="w-4 h-4 text-white" />
           </button>
         </div>
 
-        {/* Live Sticker Preview */}
         <div className="my-4 flex flex-col items-center justify-center p-4 bg-white/5 rounded-2xl border border-white/10">
           <span className="text-[10px] text-white/50 mb-2 uppercase tracking-wider font-semibold">Live Preview</span>
           <div className="w-full max-w-[240px] bg-white/95 backdrop-blur-md text-slate-800 p-3 rounded-2xl shadow-lg border border-slate-200/50">
@@ -110,7 +109,6 @@ export function PollStickerModal({
           </div>
         </div>
 
-        {/* Inputs */}
         <div className="space-y-3 overflow-y-auto no-scrollbar">
           <div>
             <label className="text-xs font-semibold text-white/80 block mb-1">Poll Question</label>
@@ -120,7 +118,7 @@ export function PollStickerModal({
               onChange={(e) => setQuestion(e.target.value)}
               placeholder="e.g. Which design looks cleaner?"
               maxLength={80}
-              className="w-full bg-white/10 border border-white/15 rounded-xl px-3.5 py-2 text-sm text-white placeholder:text-white/40 focus:outline-none focus:border-blue-500"
+              className="w-full bg-white/10 border border-white/15 rounded-xl px-3.5 py-2 text-base sm:text-sm text-white placeholder:text-white/40 focus:outline-none focus:border-blue-500"
             />
           </div>
 
@@ -133,7 +131,7 @@ export function PollStickerModal({
                 onChange={(e) => setOptionA(e.target.value)}
                 placeholder="Yes"
                 maxLength={30}
-                className="w-full bg-white/10 border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder:text-white/40 focus:outline-none focus:border-blue-500"
+                className="w-full bg-white/10 border border-white/15 rounded-xl px-3 py-2 text-base sm:text-xs text-white placeholder:text-white/40 focus:outline-none focus:border-blue-500"
               />
             </div>
             <div>
@@ -144,19 +142,18 @@ export function PollStickerModal({
                 onChange={(e) => setOptionB(e.target.value)}
                 placeholder="No"
                 maxLength={30}
-                className="w-full bg-white/10 border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder:text-white/40 focus:outline-none focus:border-blue-500"
+                className="w-full bg-white/10 border border-white/15 rounded-xl px-3 py-2 text-base sm:text-xs text-white placeholder:text-white/40 focus:outline-none focus:border-blue-500"
               />
             </div>
           </div>
         </div>
 
-        {/* Action Buttons */}
         <div className="flex items-center gap-3 pt-5 mt-auto">
           {initialData.isActive && (
             <button
               type="button"
               onClick={handleRemove}
-              className="flex-1 py-2.5 rounded-xl bg-red-600/20 hover:bg-red-600/30 text-red-400 text-xs font-semibold flex items-center justify-center gap-1.5 border border-red-500/30 active:scale-98 transition"
+              className="flex-1 py-2.5 rounded-xl bg-red-600/20 hover:bg-red-600/30 text-red-400 text-xs font-semibold flex items-center justify-center gap-1.5 border border-red-500/30 active:scale-[0.98] transition"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>Remove</span>
@@ -166,7 +163,7 @@ export function PollStickerModal({
           <button
             type="button"
             onClick={handleSave}
-            className="flex-2 w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-lg shadow-blue-600/30 active:scale-98 transition"
+            className="flex-[2] w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-lg shadow-blue-600/30 active:scale-[0.98] transition"
           >
             <Check className="w-4 h-4 stroke-[2.5]" />
             <span>Apply Poll</span>
@@ -176,4 +173,3 @@ export function PollStickerModal({
     </div>
   );
 }
-

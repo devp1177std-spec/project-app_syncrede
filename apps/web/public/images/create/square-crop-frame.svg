@@ -1,0 +1,23 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="393" height="393" viewBox="0 0 393 393" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="1:1 Square Crop Frame" clip-path="url(#clip0_0_108)">
+<path id="Vector" d="M131 0V393" stroke="white" stroke-opacity="0.18"/>
+<path id="Vector_2" d="M262 0V393" stroke="white" stroke-opacity="0.18"/>
+<path id="Vector_3" d="M0 131H393" stroke="white" stroke-opacity="0.18"/>
+<path id="Vector_4" d="M0 262H393" stroke="white" stroke-opacity="0.18"/>
+<path id="Vector_5" d="M0 0L393 393" stroke="white" stroke-opacity="0.22"/>
+<path id="Vector_6" d="M393 0L0 393" stroke="white" stroke-opacity="0.22"/>
+<path id="Vector_7" d="M6 28V6H28" stroke-width="2.5" stroke-linecap="square" stroke="white"/>
+<path id="Vector_8" d="M365 6H387V28" stroke-width="2.5" stroke-linecap="square" stroke="white"/>
+<path id="Vector_9" d="M6 365V387H28" stroke-width="2.5" stroke-linecap="square" stroke="white"/>
+<path id="Vector_10" d="M365 387H387V365" stroke-width="2.5" stroke-linecap="square" stroke="white"/>
+<path id="Vector_11" d="M174 184V174H184" stroke-width="2" stroke-linecap="round" stroke="white" stroke-opacity="0.85"/>
+<path id="Vector_12" d="M209 174H219V184" stroke-width="2" stroke-linecap="round" stroke="white" stroke-opacity="0.85"/>
+<path id="Vector_13" d="M174 209V219H184" stroke-width="2" stroke-linecap="round" stroke="white" stroke-opacity="0.85"/>
+<path id="Vector_14" d="M209 219H219V209" stroke-width="2" stroke-linecap="round" stroke="white" stroke-opacity="0.85"/>
+</g>
+<defs>
+<clipPath id="clip0_0_108">
+<rect width="393" height="393" fill="white"/>
+</clipPath>
+</defs>
+</svg>

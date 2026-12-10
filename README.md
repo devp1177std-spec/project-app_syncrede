@@ -79,8 +79,11 @@ npx prisma migrate resolve --applied 0000_baseline --schema packages/database/pr
 npm run db:migrate:deploy
 ```
 
-### 6. FFmpeg Configuration (Worker Video Processing)
-The worker resolves `FFMPEG_PATH` / `FFPROBE_PATH` environment variables first, and falls back to `ffmpeg-static` (dev fallback) or system `ffmpeg`/`ffprobe` on `PATH`.
+### 6. FFmpeg & Storage Configuration (Worker Video Processing & Cleanup)
+- **Media binaries**: `apps/worker` checks `FFMPEG_PATH` and `FFPROBE_PATH` first, then falls back to `ffmpeg-static` / `ffprobe-static` (dev fallback) or system `ffmpeg` / `ffprobe` on `PATH`. The worker exits fast on startup if neither is available.
+- **Storage path & limits**: `LOCAL_STORAGE_DIR` resolves identically in API and worker via `resolveLocalStorageDir()` (`<repo>/uploads` by default). Direct uploads stay capped at `50MB`; larger videos up to `MAX_VIDEO_UPLOAD_MB` use S3/MinIO presigned URLs (`POST /api/storage/presigned-url`).
+- **Duration & concurrency**: `MAX_REEL_DURATION_SEC` (default `30`), `MAX_VIDEO_DURATION_SEC` (default `180`), `FFMPEG_TIMEOUT_MS` (default `300000`), `VIDEO_WORKER_CONCURRENCY` (default `2`), `STUCK_PROCESSING_MINUTES` (default `15`).
+- **Orphan sweeper (local storage only in M3)**: Daily `storage:cleanup_orphans` runs in **dry-run log-only mode** by default. Real file deletion only happens when `ENABLE_ORPHAN_CLEANUP_DELETE=true`, and never touches files younger than 24 hours, DB-referenced media, or `UPLOADING`/`PROCESSING` post assets. `SOFT_DELETE_MEDIA_GRACE_DAYS` (default `7`) controls delayed media purge after soft-delete.
 
 ### 7. Run the Application
 Run all services simultaneously using Turbo:

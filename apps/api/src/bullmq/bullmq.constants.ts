@@ -12,6 +12,8 @@ export const NOTIFICATION_JOBS = {
   VERIFICATION_REJECTED: 'notification:verification_rejected',
   POST_LIKED: 'notification:post_liked',
   POST_COMMENTED: 'notification:post_commented',
+  POST_READY: 'notification:post_ready',
+  POST_FAILED: 'notification:post_failed',
 } as const;
 
 // Stories Queue Job Names
@@ -27,6 +29,8 @@ export const VIDEO_PROCESSING_JOBS = {
 // Maintenance Queue Job Names
 export const MAINTENANCE_JOBS = {
   POST_PURGE_MEDIA: 'post:purge_media',
+  FAIL_STUCK_PROCESSING: 'post:fail_stuck_processing',
+  CLEANUP_ORPHANS: 'storage:cleanup_orphans',
 } as const;
 
 export const VIDEO_PROCESSING_QUEUE_TOKEN = 'BullQueue_video-processing';

@@ -2,10 +2,13 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Inject,
   Injectable,
   Logger,
   NotFoundException,
+  OnModuleInit,
   Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -50,8 +53,12 @@ function isPrismaUniqueConstraintError(err: unknown): boolean {
   );
 }
 
+const MAX_CONCURRENT_PROCESSING_PER_USER = 3;
+const STUCK_SWEEPER_INTERVAL_MS = 5 * 60 * 1000;
+const ORPHAN_SWEEPER_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
 @Injectable()
-export class PostsService {
+export class PostsService implements OnModuleInit {
   private readonly logger = new Logger(PostsService.name);
 
   constructor(
@@ -62,6 +69,40 @@ export class PostsService {
     @Optional() @Inject(VIDEO_PROCESSING_QUEUE_TOKEN) private readonly videoProcessingQueue?: Queue,
     @Optional() @Inject(MAINTENANCE_QUEUE_TOKEN) private readonly maintenanceQueue?: Queue,
   ) {}
+
+  async onModuleInit(): Promise<void> {
+    if (!this.maintenanceQueue) {
+      return;
+    }
+
+    try {
+      await Promise.all([
+        this.maintenanceQueue.add(
+          MAINTENANCE_JOBS.FAIL_STUCK_PROCESSING,
+          {},
+          {
+            jobId: 'post-fail-stuck-processing-repeatable',
+            repeat: { every: STUCK_SWEEPER_INTERVAL_MS },
+            removeOnComplete: true,
+            removeOnFail: 50,
+          },
+        ),
+        this.maintenanceQueue.add(
+          MAINTENANCE_JOBS.CLEANUP_ORPHANS,
+          {},
+          {
+            jobId: 'storage-cleanup-orphans-repeatable',
+            repeat: { every: ORPHAN_SWEEPER_INTERVAL_MS },
+            removeOnComplete: true,
+            removeOnFail: 50,
+          },
+        ),
+      ]);
+      this.logger.log('Scheduled repeatable post:fail_stuck_processing and storage:cleanup_orphans jobs');
+    } catch (err: any) {
+      this.logger.warn(`Failed to schedule maintenance jobs: ${err?.message}`);
+    }
+  }
 
   public get prisma(): PrismaClient {
     return this.prismaService.client;
@@ -270,6 +311,24 @@ export class PostsService {
     }
 
     const type: PostType = dto.type ?? 'IMAGE';
+    const isAsyncVideo = type === 'VIDEO' || type === 'REEL';
+
+    if (isAsyncVideo) {
+      const inFlightCount = await this.prisma.post.count({
+        where: {
+          authorId: userId,
+          deletedAt: null,
+          processingStatus: { in: ['UPLOADING', 'PROCESSING'] },
+        },
+      });
+      if (inFlightCount >= MAX_CONCURRENT_PROCESSING_PER_USER) {
+        throw new HttpException(
+          'You already have 3 videos processing. Please wait for an existing upload to finish.',
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+    }
+
     const mediaInputs = dto.media ?? [];
 
     const verifiedMedia: Array<typeof mediaInputs[number] & { verifiedPath: string | null }> = [];
@@ -291,7 +350,6 @@ export class PostsService {
       });
     }
 
-    const isAsyncVideo = type === 'VIDEO' || type === 'REEL';
     const initialStatus: MediaProcessingStatus = isAsyncVideo ? 'PROCESSING' : 'READY';
 
     const cleanTags = Array.from(
@@ -392,6 +450,7 @@ export class PostsService {
     if (!isAsyncVideo) {
       await this.invalidatePopularCache(userId);
     } else if (this.videoProcessingQueue && created.media[0]) {
+      const requestedLimitSec = dto.durationMs ? Math.ceil(dto.durationMs / 1000) : undefined;
       try {
         await this.videoProcessingQueue.add(
           VIDEO_PROCESSING_JOBS.PROCESS_VIDEO,
@@ -401,12 +460,21 @@ export class PostsService {
             userId,
             fileKey: created.media[0].path,
             type,
-            maxDurationSec: type === 'REEL' ? this.getMaxReelDurationSec() : 180,
+            requestedLimitSec,
+            maxDurationSec:
+              type === 'REEL'
+                ? this.getMaxReelDurationSec()
+                : (this.configService?.get<number>('MAX_VIDEO_DURATION_SEC') ?? 180),
           },
           {
             jobId: `video-process-${created.id}`,
-            removeOnComplete: true,
-            removeOnFail: 50,
+            attempts: 3,
+            backoff: {
+              type: 'exponential',
+              delay: 5000,
+            },
+            removeOnComplete: { count: 100 },
+            removeOnFail: { count: 200 },
           },
         );
       } catch (err: any) {

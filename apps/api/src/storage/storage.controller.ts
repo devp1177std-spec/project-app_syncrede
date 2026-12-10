@@ -16,9 +16,9 @@ import {
   ValidationPipe,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiConsumes, ApiOperation, ApiResponse as SwaggerResponse, ApiTags } from '@nestjs/swagger';
+import { ApiConsumes, ApiOperation, ApiQuery, ApiResponse as SwaggerResponse, ApiTags } from '@nestjs/swagger';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
-import { ApiResponse, PresignedUrlResponse, UploadedMediaResponse } from '@social/types';
+import { ApiResponse, PresignedUrlResponse, StorageUploadPurpose, UploadedMediaResponse } from '@social/types';
 import * as fs from 'fs';
 import * as path from 'path';
 import { CreatePresignedUrlDto } from './dto/create-presigned-url.dto';
@@ -62,7 +62,25 @@ const EXTENSION_MIME_MAP: Record<string, string> = {
 const PROFILE_IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const MAX_PROFILE_IMAGE_SIZE = 10 * 1024 * 1024;
 const MAX_STORY_IMAGE_SIZE = 10 * 1024 * 1024;
-const MAX_STORY_VIDEO_SIZE = 50 * 1024 * 1024;
+const MAX_DIRECT_VIDEO_SIZE = 50 * 1024 * 1024;
+const ALLOWED_PURPOSES = new Set<StorageUploadPurpose>(['avatar', 'cover', 'story', 'post', 'reel']);
+
+function resolveUploadSubfolder(userId: string, mime: string, purpose?: string): string {
+  const isVideo = ALLOWED_STORY_VIDEO_MIMES.has(mime);
+  switch (purpose) {
+    case 'avatar':
+      return path.posix.join('users', userId, 'avatars');
+    case 'cover':
+      return path.posix.join('users', userId, 'covers');
+    case 'post':
+      return path.posix.join('users', userId, 'posts', isVideo ? 'videos' : 'images');
+    case 'reel':
+      return path.posix.join('users', userId, 'reels', 'videos');
+    case 'story':
+    default:
+      return path.posix.join('users', userId, 'stories', isVideo ? 'videos' : 'images');
+  }
+}
 
 @ApiTags('storage')
 @Controller('storage')
@@ -93,9 +111,29 @@ export class StorageController {
       };
     }
 
+    if ((dto.purpose === 'avatar' || dto.purpose === 'cover') && !PROFILE_IMAGE_MIME_TYPES.has(normalizedMime)) {
+      return {
+        success: false,
+        error: {
+          code: 'UNSUPPORTED_MIME_TYPE',
+          message: 'Profile images must be JPEG, PNG, or WebP.',
+        },
+      };
+    }
+
+    if (dto.purpose === 'reel' && !ALLOWED_STORY_VIDEO_MIMES.has(normalizedMime)) {
+      return {
+        success: false,
+        error: {
+          code: 'UNSUPPORTED_MIME_TYPE',
+          message: 'Reel uploads must be MP4, WebM, or QuickTime MOV videos.',
+        },
+      };
+    }
+
     const maxAllowed = normalizedMime.startsWith('image/')
       ? MAX_STORY_IMAGE_SIZE
-      : MAX_STORY_VIDEO_SIZE;
+      : this.storageService.getMaxVideoUploadBytes();
     if (dto.fileSize && dto.fileSize > maxAllowed) {
       return {
         success: false,
@@ -106,11 +144,12 @@ export class StorageController {
       };
     }
 
+    const prefix = resolveUploadSubfolder(user.id, normalizedMime, dto.purpose);
     const result = await this.storageService.createPresignedUploadUrl(
       dto.filename,
       normalizedMime,
       3600,
-      `users/${user.id}`,
+      prefix,
     );
 
     return {
@@ -126,6 +165,7 @@ export class StorageController {
   @UseGuards(AuthGuard)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Upload media directly to persistent local storage' })
+  @ApiQuery({ name: 'purpose', required: false, enum: ['avatar', 'cover', 'story', 'post', 'reel'] })
   @ApiConsumes('multipart/form-data')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 50 * 1024 * 1024 } }))
   async uploadDirect(
@@ -133,6 +173,15 @@ export class StorageController {
     @UploadedFile() file: any,
     @Query('purpose') purpose?: string,
   ): Promise<ApiResponse<UploadedMediaResponse>> {
+    if (purpose && !ALLOWED_PURPOSES.has(purpose as StorageUploadPurpose)) {
+      return {
+        success: false,
+        error: {
+          code: 'INVALID_PURPOSE',
+          message: 'Invalid upload purpose. Allowed: avatar, cover, story, post, reel.',
+        },
+      };
+    }
     if (!file || !file.buffer) {
       return {
         success: false,
@@ -174,6 +223,34 @@ export class StorageController {
           },
         };
       }
+    } else if (purpose === 'reel') {
+      if (!ALLOWED_STORY_VIDEO_MIMES.has(mime)) {
+        return {
+          success: false,
+          error: {
+            code: 'UNSUPPORTED_MIME_TYPE',
+            message: 'Reel uploads must be MP4, WebM, or QuickTime MOV videos.',
+          },
+        };
+      }
+      if (file.buffer.length === 0 || file.buffer.length > MAX_DIRECT_VIDEO_SIZE) {
+        return {
+          success: false,
+          error: {
+            code: 'FILE_TOO_LARGE',
+            message: 'Direct reel videos must be 50 MB or smaller.',
+          },
+        };
+      }
+      if (!detectVideoMimeFromBuffer(file.buffer)) {
+        return {
+          success: false,
+          error: {
+            code: 'INVALID_VIDEO_CONTENT',
+            message: 'Uploaded file content is not a valid MP4, WebM, or MOV video.',
+          },
+        };
+      }
     } else {
       const isAllowedImage = ALLOWED_STORY_IMAGE_MIMES.has(mime);
       const isAllowedVideo = ALLOWED_STORY_VIDEO_MIMES.has(mime);
@@ -196,7 +273,7 @@ export class StorageController {
             success: false,
             error: {
               code: 'FILE_TOO_LARGE',
-              message: 'Story photos must be 10 MB or smaller.',
+              message: 'Photos must be 10 MB or smaller.',
             },
           };
         }
@@ -212,12 +289,12 @@ export class StorageController {
       }
 
       if (isAllowedVideo) {
-        if (file.buffer.length === 0 || file.buffer.length > MAX_STORY_VIDEO_SIZE) {
+        if (file.buffer.length === 0 || file.buffer.length > MAX_DIRECT_VIDEO_SIZE) {
           return {
             success: false,
             error: {
               code: 'FILE_TOO_LARGE',
-              message: 'Story videos must be 50 MB or smaller.',
+              message: 'Direct videos must be 50 MB or smaller.',
             },
           };
         }
@@ -233,14 +310,7 @@ export class StorageController {
       }
     }
 
-    const subfolder =
-      purpose === 'avatar'
-        ? `users/${user.id}/avatars`
-        : purpose === 'cover'
-          ? `users/${user.id}/covers`
-          : ALLOWED_STORY_VIDEO_MIMES.has(mime)
-            ? `users/${user.id}/stories/videos`
-            : `users/${user.id}/stories/images`;
+    const subfolder = resolveUploadSubfolder(user.id, mime, purpose);
 
     const result = await this.storageService.uploadBuffer(
       file.originalname || 'upload.jpg',

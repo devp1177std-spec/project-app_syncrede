@@ -1,5 +1,6 @@
 import dotenv from 'dotenv';
 import { verifyDependencies } from './dependency-check';
+import { assertMediaBinariesAvailable } from './media/ffmpeg';
 import {
   redisConnection,
   setupWorkers,
@@ -16,6 +17,14 @@ async function main() {
 
   const isReady = await verifyDependencies('Worker');
   if (!isReady) {
+    process.exit(1);
+  }
+
+  try {
+    const bins = assertMediaBinariesAvailable();
+    console.log(`[Worker Service] Media binaries ready (ffmpeg: ${bins.ffmpeg}, ffprobe: ${bins.ffprobe}).`);
+  } catch (error: any) {
+    console.error(`[Worker Service] ${error?.message || 'FFmpeg/FFprobe binaries unavailable'}`);
     process.exit(1);
   }
 

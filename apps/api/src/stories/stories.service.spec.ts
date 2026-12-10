@@ -3,11 +3,13 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { StoriesService } from './stories.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
+import { STORIES_QUEUE_TOKEN, STORY_JOBS } from '../bullmq/bullmq.constants';
 
 describe('StoriesService', () => {
   let service: StoriesService;
   let mockPrisma: any;
   let mockStorage: any;
+  let mockStoriesQueue: any;
 
   beforeEach(async () => {
     mockPrisma = {
@@ -27,15 +29,40 @@ describe('StoriesService', () => {
       deleteFile: jest.fn().mockResolvedValue(true),
     };
 
+    mockStoriesQueue = {
+      add: jest.fn().mockResolvedValue({ id: 'repeat-job-1' }),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         StoriesService,
         { provide: PrismaService, useValue: { client: mockPrisma } },
         { provide: StorageService, useValue: mockStorage },
+        { provide: STORIES_QUEUE_TOKEN, useValue: mockStoriesQueue },
       ],
     }).compile();
 
     service = module.get<StoriesService>(StoriesService);
+  });
+
+  it('schedules repeatable story:cleanup_expired job on module init', async () => {
+    await service.onModuleInit();
+
+    expect(mockStoriesQueue.add).toHaveBeenCalledWith(
+      STORY_JOBS.CLEANUP_EXPIRED,
+      {},
+      expect.objectContaining({
+        jobId: 'story-cleanup-expired-repeatable',
+        repeat: { every: 15 * 60 * 1000 },
+        removeOnComplete: true,
+      }),
+    );
+  });
+
+  it('does not throw if scheduling story:cleanup_expired fails on module init', async () => {
+    mockStoriesQueue.add.mockRejectedValueOnce(new Error('Redis unavailable'));
+
+    await expect(service.onModuleInit()).resolves.toBeUndefined();
   });
 
   it('allows creating photo and video stories stored under the user ID', async () => {

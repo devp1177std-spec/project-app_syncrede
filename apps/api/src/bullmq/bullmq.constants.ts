@@ -1,5 +1,6 @@
 export const VIDEO_PROCESSING_QUEUE = 'video-processing';
 export const NOTIFICATIONS_QUEUE = 'notifications';
+export const STORIES_QUEUE = 'stories';
 
 // Notifications Queue Job Names
 export const NOTIFICATION_JOBS = {
@@ -10,5 +11,11 @@ export const NOTIFICATION_JOBS = {
   VERIFICATION_REJECTED: 'notification:verification_rejected',
 } as const;
 
+// Stories Queue Job Names
+export const STORY_JOBS = {
+  CLEANUP_EXPIRED: 'story:cleanup_expired',
+} as const;
+
 export const NOTIFICATIONS_QUEUE_TOKEN = 'BullQueue_notifications';
+export const STORIES_QUEUE_TOKEN = 'BullQueue_stories';
 

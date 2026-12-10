@@ -3,11 +3,16 @@ import {
   BadRequestException,
   NotFoundException,
   ForbiddenException,
+  Inject,
   Logger,
+  OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
+import { Queue } from 'bullmq';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
+import { STORIES_QUEUE_TOKEN, STORY_JOBS } from '../bullmq/bullmq.constants';
 import { CreateStoryDto, UpdateStoryDto } from './dto/create-story.dto';
 import {
   StoryDto,
@@ -17,16 +22,41 @@ import {
   StoryViewUserDto,
 } from '@social/types';
 
+const STORY_CLEANUP_INTERVAL_MS = 15 * 60 * 1000;
+
 @Injectable()
-export class StoriesService {
+export class StoriesService implements OnModuleInit {
   private readonly logger = new Logger(StoriesService.name);
   public readonly prisma: PrismaClient;
 
   constructor(
     prismaService: PrismaService,
     private readonly storageService: StorageService,
+    @Optional() @Inject(STORIES_QUEUE_TOKEN) private readonly storiesQueue?: Queue,
   ) {
     this.prisma = prismaService.client;
+  }
+
+  async onModuleInit(): Promise<void> {
+    if (!this.storiesQueue) {
+      return;
+    }
+
+    try {
+      await this.storiesQueue.add(
+        STORY_JOBS.CLEANUP_EXPIRED,
+        {},
+        {
+          jobId: 'story-cleanup-expired-repeatable',
+          repeat: { every: STORY_CLEANUP_INTERVAL_MS },
+          removeOnComplete: true,
+          removeOnFail: 50,
+        },
+      );
+      this.logger.log('Scheduled repeatable story:cleanup_expired job (every 15 minutes)');
+    } catch (err: any) {
+      this.logger.warn(`Failed to schedule story:cleanup_expired job: ${err?.message}`);
+    }
   }
 
   private mapStoryToDto(s: any, currentUserId?: string): StoryDto {

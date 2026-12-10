@@ -408,7 +408,11 @@ export const envSchema = z.object({
   FFMPEG_PATH: z.string().optional(),
   FFPROBE_PATH: z.string().optional(),
   MAX_VIDEO_UPLOAD_MB: z.coerce.number().int().min(1).max(500).default(50),
+  MAX_VIDEO_DURATION_SEC: z.coerce.number().int().min(5).max(600).default(180),
   MAX_REEL_DURATION_SEC: z.coerce.number().int().min(5).max(120).default(30),
+  FFMPEG_TIMEOUT_MS: z.coerce.number().int().min(10000).max(1800000).default(300000),
+  VIDEO_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(2),
+  STUCK_PROCESSING_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
   ENABLE_ORPHAN_CLEANUP_DELETE: z
     .string()
     .optional()

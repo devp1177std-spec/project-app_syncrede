@@ -3,6 +3,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -97,6 +98,7 @@ describe('PostsService', () => {
         findUnique: jest.fn(),
         update: jest.fn(),
         updateMany: jest.fn(),
+        count: jest.fn().mockResolvedValue(0),
       },
       postMedia: {
         updateMany: jest.fn(),
@@ -304,7 +306,45 @@ describe('PostsService', () => {
           type: 'REEL',
           maxDurationSec: 30,
         }),
-        expect.any(Object),
+        expect.objectContaining({
+          attempts: 3,
+          backoff: { type: 'exponential', delay: 5000 },
+          removeOnComplete: { count: 100 },
+          removeOnFail: { count: 200 },
+        }),
+      );
+    });
+
+    it('rejects 4th concurrent PROCESSING video/reel upload with 429', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({ id: 'author_1' });
+      mockPrisma.post.count.mockResolvedValueOnce(3);
+
+      await expect(
+        service.createPost('author_1', {
+          type: 'REEL',
+          visibility: 'PUBLIC',
+          media: [
+            {
+              url: 'http://localhost:4000/api/storage/files/users/author_1/reels/videos/clip.mp4',
+              type: 'VIDEO',
+            },
+          ],
+        }),
+      ).rejects.toThrow(HttpException);
+    });
+
+    it('schedules repeatable stuck-processing and orphan-cleanup maintenance jobs on init', async () => {
+      await service.onModuleInit();
+
+      expect(mockMaintenanceQueue.add).toHaveBeenCalledWith(
+        MAINTENANCE_JOBS.FAIL_STUCK_PROCESSING,
+        {},
+        expect.objectContaining({ jobId: 'post-fail-stuck-processing-repeatable' }),
+      );
+      expect(mockMaintenanceQueue.add).toHaveBeenCalledWith(
+        MAINTENANCE_JOBS.CLEANUP_ORPHANS,
+        {},
+        expect.objectContaining({ jobId: 'storage-cleanup-orphans-repeatable' }),
       );
     });
 

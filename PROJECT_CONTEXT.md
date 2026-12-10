@@ -210,15 +210,17 @@ gg-ag-1-pr/
   - `HealthModule`: PostgreSQL (`SELECT 1`), Redis (`ping`), and Storage health indicators.
   - `AuthModule`: Firebase Admin SDK initialization & ID token verification, auto-provisioning/linking PostgreSQL `User` records.
   - `UsersModule`: Profile management, username checks, social graph (follow, requests, block, mute), popular posts ZSET caching, verification requests & admin review.
-  - `StoriesModule`: Story feed, user stories, creation (with rich JSON overlays/audio/background and optional `StoryPoll`), interactive poll voting, view receipts, deletion.
-  - `StorageModule`: S3/R2/MinIO presigned URLs + `LocalStorageProvider` (`uploads/`), HTTP `Range` media streaming, and file deletion.
+  - `StoriesModule`: Story feed, user stories, creation (with rich JSON overlays/audio/background and optional `StoryPoll`), interactive poll voting, view receipts, deletion, repeatable `story:cleanup_expired` scheduling.
+  - `PostsModule`: Post/Reel creation (`IMAGE`, `VIDEO`, `ALBUM`, `TEXT`, `POLL`, `REEL`), per-user concurrent `PROCESSING` limit (max 3), soft-delete + delayed `post:purge_media`, likes, saves, comments/replies, immutable polls, repeatable maintenance job scheduling.
+  - `StorageModule`: S3/R2/MinIO presigned URLs + `LocalStorageProvider` (`uploads/` resolved via shared `resolveLocalStorageDir`), `purpose=avatar|cover|story|post|reel`, unified local + S3 `verifyOwnedMediaFile` (`HeadObject` + ranged `GetObject`), HTTP `Range` media streaming, and dual local+S3 deletion via `deleteStoredMediaObject`.
 
 ### Background Worker (`apps/worker`)
-- Entry point: `apps/worker/src/index.ts` with pre-flight TCP dependency check (`src/dependency-check.ts`) and graceful `SIGINT`/`SIGTERM` shutdown.
+- Entry point: `apps/worker/src/index.ts` with pre-flight TCP dependency check (`src/dependency-check.ts`), fast FFmpeg/FFprobe binary check (`assertMediaBinariesAvailable`), and graceful `SIGINT`/`SIGTERM` shutdown.
 - BullMQ workers in `apps/worker/src/queues/queue.service.ts`:
-  - `video-processing`: Placeholder returning `{ status: 'completed' }`.
-  - `notifications`: Logs `notification:new_follower`, `notification:follow_request`, `notification:follow_accepted`, `notification:verification_approved`, `notification:verification_rejected` to stdout.
-  - `stories`: Handles `story:cleanup_expired` — deletes expired physical media files from `uploads/` (via `mediaPath`) and removes expired `Story` records from PostgreSQL.
+  - `video-processing` (`concurrency: VIDEO_WORKER_CONCURRENCY`, default `2`): Runs `ffprobe` validation (video stream present, `<= 4096px`, duration within `MAX_REEL_DURATION_SEC` / `MAX_VIDEO_DURATION_SEC`), transcodes to H.264/AAC `+faststart` MP4 (`<= 1080px` width), extracts poster JPEG, stores to `users/<uid>/processed/`, calls `markPostReady`, emits `notification:post_ready`, and deletes the raw file afterward.
+  - `notifications`: Logs follower, verification, `notification:post_ready`, `notification:post_failed`, `notification:post_liked`, `notification:post_commented`, and `notification:live_started` events to stdout.
+  - `stories`: Handles `story:cleanup_expired` — deletes expired physical media files (local + S3) via `deleteStoredMediaObject` and removes expired `Story` records from PostgreSQL.
+  - `maintenance`: Handles `post:purge_media` (grace-period media cleanup skipping referenced/restored files), `post:fail_stuck_processing` (marks `PROCESSING` posts older than `STUCK_PROCESSING_MINUTES` as `FAILED`), and `storage:cleanup_orphans` (**local storage only**, **dry-run log-only** unless `ENABLE_ORPHAN_CLEANUP_DELETE=true`, skips files <24h old and any DB-referenced or `UPLOADING`/`PROCESSING` media).
 
 ---
 
@@ -363,7 +365,9 @@ All configuration is driven by environment variables (values omitted for securit
 - **Firebase Client**: `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID`, `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET`, `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID`, `NEXT_PUBLIC_FIREBASE_APP_ID`, `NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST`
 - **Firebase Admin**: `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`, `FIREBASE_SERVICE_ACCOUNT_KEY`
 - **OAuth (in `envSchema`)**: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`
-- **Storage**: `LOCAL_STORAGE_DIR`, `STORAGE_ENDPOINT`, `STORAGE_REGION`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`, `STORAGE_BUCKET_NAME`, `STORAGE_PUBLIC_URL`, `STORAGE_FORCE_PATH_STYLE`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`, `R2_PUBLIC_URL`
+- **Storage**: `LOCAL_STORAGE_DIR`, `STORAGE_ENDPOINT`, `STORAGE_REGION`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`, `STORAGE_BUCKET_NAME`, `STORAGE_PUBLIC_URL`, `STORAGE_FORCE_PATH_STYLE`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`, `R2_PUBLIC_URL`, `MAX_VIDEO_UPLOAD_MB`, `ENABLE_ORPHAN_CLEANUP_DELETE`, `SOFT_DELETE_MEDIA_GRACE_DAYS`
+- **Media / Worker Processing**: `FFMPEG_PATH`, `FFPROBE_PATH`, `MAX_VIDEO_DURATION_SEC`, `MAX_REEL_DURATION_SEC`, `FFMPEG_TIMEOUT_MS`, `VIDEO_WORKER_CONCURRENCY`, `STUCK_PROCESSING_MINUTES`
+- **Live (planned in M6)**: `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `NEXT_PUBLIC_LIVEKIT_URL`
 - **Search & Push (planned)**: `OPENSEARCH_NODE`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`
 
 ---

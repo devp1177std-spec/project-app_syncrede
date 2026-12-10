@@ -1,5 +1,6 @@
-﻿import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsNotEmpty, IsOptional, IsPositive, IsString, Max } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsIn, IsNotEmpty, IsOptional, IsPositive, IsString, Max } from 'class-validator';
+import type { StorageUploadPurpose } from '@social/types';
 
 export class CreatePresignedUrlDto {
   @ApiProperty({
@@ -19,11 +20,20 @@ export class CreatePresignedUrlDto {
   contentType: string;
 
   @ApiPropertyOptional({
-    description: 'File size in bytes (max 100MB)',
+    description: 'File size in bytes (enforced against MAX_VIDEO_UPLOAD_MB for videos)',
     example: 1048576,
   })
   @IsOptional()
   @IsPositive()
-  @Max(100 * 1024 * 1024)
+  @Max(500 * 1024 * 1024)
   fileSize?: number;
+
+  @ApiPropertyOptional({
+    description: 'Upload purpose determining storage key layout and validation rules',
+    enum: ['avatar', 'cover', 'story', 'post', 'reel'],
+    example: 'post',
+  })
+  @IsOptional()
+  @IsIn(['avatar', 'cover', 'story', 'post', 'reel'])
+  purpose?: StorageUploadPurpose;
 }

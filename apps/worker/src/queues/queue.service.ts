@@ -1,5 +1,19 @@
 import { Queue, Worker, Job } from 'bullmq';
 import Redis from 'ioredis';
+import { processVideoJob } from './video-processor';
+import {
+  handleCleanupOrphansJob,
+  handleFailStuckProcessingJob,
+  handlePostPurgeMediaJob,
+} from './maintenance-handlers';
+import { createWorkerStorageClient, deleteWorkerMediaKey } from '../media/storage-client';
+
+export {
+  handleCleanupOrphansJob,
+  handleFailStuckProcessingJob,
+  handlePostPurgeMediaJob,
+  processVideoJob,
+};
 
 const redisUrl = process.env.REDIS_URL || 'redis://localhost:6379';
 export const redisConnection = new Redis(redisUrl, {
@@ -47,124 +61,48 @@ export const maintenanceQueue = new Queue('maintenance', {
   connection: redisConnection,
 });
 
-function resolveUploadDir(): string {
-  const fs = require('fs') as typeof import('fs');
-  const path = require('path') as typeof import('path');
-  const configured = process.env.LOCAL_STORAGE_DIR;
-  if (configured) {
-    return path.resolve(configured);
-  }
-  const cwdUploads = path.resolve(process.cwd(), 'uploads');
-  if (fs.existsSync(cwdUploads)) {
-    return cwdUploads;
-  }
-  const rootUploads = path.resolve(process.cwd(), '..', '..', 'uploads');
-  if (fs.existsSync(rootUploads)) {
-    return rootUploads;
-  }
-  return cwdUploads;
-}
-
-export async function handlePostPurgeMediaJob(data: {
-  postId: string;
-  fileKeys?: string[];
-}): Promise<{ status: string; deletedCount: number; skippedCount: number }> {
-  const { prisma } = await import('@social/database');
-  const fs = await import('fs');
-  const path = await import('path');
-
-  const post = await prisma.post.findUnique({
-    where: { id: data.postId },
-    select: { id: true, deletedAt: true },
-  });
-
-  // Skip if post was restored or never soft-deleted
-  if (post && post.deletedAt === null) {
-    return { status: 'skipped_not_deleted', deletedCount: 0, skippedCount: data.fileKeys?.length ?? 0 };
-  }
-
-  const fileKeys = Array.from(new Set((data.fileKeys || []).filter(Boolean)));
-  const baseUploadDir = resolveUploadDir();
-  let deletedCount = 0;
-  let skippedCount = 0;
-
-  for (const rawKey of fileKeys) {
-    const normalizedKey = rawKey.replace(/\\/g, '/').replace(/^\/+/, '');
-    if (!normalizedKey || normalizedKey.includes('..')) {
-      skippedCount++;
-      continue;
-    }
-
-    const [activeMediaRef, activeStoryRef, activeUserRef] = await Promise.all([
-      prisma.postMedia.findFirst({
-        where: {
-          post: { deletedAt: null },
-          OR: [
-            { path: normalizedKey },
-            { thumbnailPath: normalizedKey },
-            { url: { endsWith: normalizedKey } },
-            { thumbnailUrl: { endsWith: normalizedKey } },
-          ],
-        },
-        select: { id: true },
-      }),
-      prisma.story.findFirst({
-        where: {
-          OR: [
-            { mediaPath: normalizedKey },
-            { mediaUrl: { endsWith: normalizedKey } },
-          ],
-        },
-        select: { id: true },
-      }),
-      prisma.user.findFirst({
-        where: {
-          OR: [
-            { image: { endsWith: normalizedKey } },
-            { coverImage: { endsWith: normalizedKey } },
-          ],
-        },
-        select: { id: true },
-      }),
-    ]);
-
-    if (activeMediaRef || activeStoryRef || activeUserRef) {
-      console.log(`[Worker] Skipping purge for referenced fileKey: ${normalizedKey}`);
-      skippedCount++;
-      continue;
-    }
-
-    const sanitizedKey = path.normalize(normalizedKey).replace(/^(\.\.[\/\\])+/, '');
-    const fullPath = path.join(baseUploadDir, sanitizedKey);
-    const relative = path.relative(baseUploadDir, fullPath);
-    if (relative.startsWith('..') || path.isAbsolute(relative)) {
-      skippedCount++;
-      continue;
-    }
-
-    try {
-      if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) {
-        fs.unlinkSync(fullPath);
-        deletedCount++;
-        console.log(`[Worker] Purged soft-deleted post media file: ${fullPath}`);
-      }
-    } catch (err: any) {
-      console.warn(`[Worker] Failed purging file ${fullPath}: ${err.message}`);
-    }
-  }
-
-  return { status: 'purged', deletedCount, skippedCount };
-}
-
 export function setupWorkers() {
+  const s3Client = createWorkerStorageClient();
+  const videoConcurrency = Math.max(1, Number(process.env.VIDEO_WORKER_CONCURRENCY || 2));
+
+  const enqueueNotification = async (name: string, payload: Record<string, unknown>) => {
+    await notificationsQueue.add(name, payload, {
+      removeOnComplete: true,
+      removeOnFail: 100,
+    });
+  };
+
+  const enqueuePurgeMedia = async (postId: string, fileKeys: string[]) => {
+    const graceDays = Number(process.env.SOFT_DELETE_MEDIA_GRACE_DAYS || 7);
+    await maintenanceQueue.add(
+      'post:purge_media',
+      { postId, fileKeys },
+      {
+        jobId: `post-purge-media-${postId}`,
+        delay: graceDays * 24 * 60 * 60 * 1000,
+        removeOnComplete: true,
+        removeOnFail: 100,
+      },
+    );
+  };
+
   const videoWorker = new Worker(
     'video-processing',
     async (job: Job) => {
       console.log(`[Worker] Processing video job ${job.id}:`, job.data);
-      // FFmpeg processing will be implemented in Feature 7
-      return { status: 'completed' };
+      return processVideoJob(job, {
+        s3: s3Client,
+        invalidatePopularCache: async (authorId) => {
+          await redisConnection.del(`user:${authorId}:popular_posts`);
+        },
+        enqueueNotification,
+        enqueuePurgeMedia,
+      });
     },
-    { connection: redisConnection },
+    {
+      connection: redisConnection,
+      concurrency: videoConcurrency,
+    },
   );
 
   const notificationsWorker = new Worker(
@@ -187,6 +125,23 @@ export function setupWorkers() {
         case 'notification:verification_rejected':
           console.log(`[Worker] Verification rejected notification dispatched to user ${job.data.userId}`);
           break;
+        case 'notification:post_ready':
+          console.log(`[Worker] Post ready notification for user ${job.data.userId} (post ${job.data.postId})`);
+          break;
+        case 'notification:post_failed':
+          console.log(
+            `[Worker] Post failed notification for user ${job.data.userId} (post ${job.data.postId}): ${job.data.reason}`,
+          );
+          break;
+        case 'notification:post_liked':
+          console.log(`[Worker] Post liked notification for user ${job.data.authorId}`);
+          break;
+        case 'notification:post_commented':
+          console.log(`[Worker] Post commented notification for user ${job.data.authorId}`);
+          break;
+        case 'notification:live_started':
+          console.log(`[Worker] Live started notification for host ${job.data.hostId}`);
+          break;
         default:
           console.log(`[Worker] Unknown notification job: ${job.name}`);
       }
@@ -202,10 +157,6 @@ export function setupWorkers() {
       if (job.name === 'story:cleanup_expired') {
         try {
           const { prisma } = await import('@social/database');
-          const fs = await import('fs');
-          const path = await import('path');
-
-          // Find expired stories to clean up their physical files on disk
           const expiredStories = await prisma.story.findMany({
             where: {
               expiresAt: { lte: new Date() },
@@ -213,18 +164,9 @@ export function setupWorkers() {
             select: { id: true, mediaPath: true },
           });
 
-          const baseUploadDir = path.resolve(process.cwd(), 'uploads');
           for (const s of expiredStories) {
             if (s.mediaPath) {
-              const fullPath = path.join(baseUploadDir, path.normalize(s.mediaPath).replace(/^(\.\.[\/\\])+/, ''));
-              try {
-                if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) {
-                  fs.unlinkSync(fullPath);
-                  console.log(`[Worker] Removed expired media file: ${fullPath}`);
-                }
-              } catch (e: any) {
-                console.warn(`[Worker] Failed removing file ${fullPath}: ${e.message}`);
-              }
+              await deleteWorkerMediaKey(s.mediaPath, s3Client);
             }
           }
 
@@ -250,7 +192,13 @@ export function setupWorkers() {
     async (job: Job) => {
       console.log(`[Worker] Maintenance job ${job.id} (${job.name}):`, job.data);
       if (job.name === 'post:purge_media') {
-        return handlePostPurgeMediaJob(job.data);
+        return handlePostPurgeMediaJob(job.data, { s3: s3Client });
+      }
+      if (job.name === 'post:fail_stuck_processing') {
+        return handleFailStuckProcessingJob({ enqueueNotification });
+      }
+      if (job.name === 'storage:cleanup_orphans') {
+        return handleCleanupOrphansJob({ s3: s3Client });
       }
       return { status: 'ignored' };
     },
@@ -259,6 +207,10 @@ export function setupWorkers() {
 
   videoWorker.on('completed', (job) => {
     console.log(`[Worker] Video job ${job.id} completed successfully`);
+  });
+
+  videoWorker.on('failed', (job, err) => {
+    console.warn(`[Worker] Video job ${job?.id} failed: ${err?.message}`);
   });
 
   notificationsWorker.on('completed', (job) => {

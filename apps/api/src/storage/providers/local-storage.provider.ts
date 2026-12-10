@@ -3,6 +3,11 @@ import { ConfigService } from '@nestjs/config';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
+import {
+  normalizeStorageKey,
+  resolveLocalStorageDir,
+  resolveSafeLocalFilePath,
+} from '@social/database';
 import { IStorageProvider, UploadedFileResult } from '../storage-provider.interface';
 
 @Injectable()
@@ -12,22 +17,9 @@ export class LocalStorageProvider implements IStorageProvider {
   private readonly apiBaseUrl: string;
 
   constructor(private readonly configService: ConfigService) {
-    const configuredDir = this.configService.get<string>('LOCAL_STORAGE_DIR');
-    if (configuredDir) {
-      this.baseUploadDir = path.resolve(configuredDir);
-    } else {
-      // Find workspace root uploads folder or fallback to apps/api/uploads
-      const rootUploads = path.resolve(process.cwd(), 'uploads');
-      const apiUploads = path.resolve(process.cwd(), 'apps', 'api', 'uploads');
-      
-      if (fs.existsSync(rootUploads)) {
-        this.baseUploadDir = rootUploads;
-      } else if (fs.existsSync(path.resolve(process.cwd(), '..', '..', 'uploads'))) {
-        this.baseUploadDir = path.resolve(process.cwd(), '..', '..', 'uploads');
-      } else {
-        this.baseUploadDir = rootUploads;
-      }
-    }
+    this.baseUploadDir = resolveLocalStorageDir(
+      this.configService.get<string>('LOCAL_STORAGE_DIR'),
+    );
 
     if (!fs.existsSync(this.baseUploadDir)) {
       fs.mkdirSync(this.baseUploadDir, { recursive: true });
@@ -46,11 +38,13 @@ export class LocalStorageProvider implements IStorageProvider {
     const timestamp = Date.now();
     const randomHex = crypto.randomBytes(6).toString('hex');
     const sanitizedName = originalFilename.replace(/[^a-zA-Z0-9.-]/g, '_');
-    return `${subfolder}/${timestamp}-${randomHex}-${sanitizedName}`;
+    const cleanSubfolder = normalizeStorageKey(subfolder) || 'uploads';
+    return path.posix.join(cleanSubfolder, `${timestamp}-${randomHex}-${sanitizedName}`);
   }
 
   getPublicUrl(fileKey: string): string {
-    return `${this.apiBaseUrl}/api/storage/files/${fileKey}`;
+    const cleanKey = normalizeStorageKey(fileKey) || fileKey;
+    return `${this.apiBaseUrl}/api/storage/files/${cleanKey}`;
   }
 
   async upload(
@@ -67,7 +61,10 @@ export class LocalStorageProvider implements IStorageProvider {
     subfolder = 'uploads',
   ): Promise<UploadedFileResult> {
     const fileKey = this.generateFileKey(filename, subfolder);
-    const fullPath = path.join(this.baseUploadDir, fileKey);
+    const fullPath = resolveSafeLocalFilePath(this.baseUploadDir, fileKey);
+    if (!fullPath) {
+      throw new Error(`Invalid storage file key: ${fileKey}`);
+    }
     const dir = path.dirname(fullPath);
 
     if (!fs.existsSync(dir)) {
@@ -87,13 +84,8 @@ export class LocalStorageProvider implements IStorageProvider {
   }
 
   getFilePath(fileKey: string): string | null {
-    // Sanitize path against traversal attacks
-    const sanitizedKey = path.normalize(fileKey).replace(/^(\.\.[\/\\])+/, '');
-    const fullPath = path.join(this.baseUploadDir, sanitizedKey);
-
-    // Verify target path remains within baseUploadDir
-    const relative = path.relative(this.baseUploadDir, fullPath);
-    if (relative.startsWith('..') || path.isAbsolute(relative)) {
+    const fullPath = resolveSafeLocalFilePath(this.baseUploadDir, fileKey);
+    if (!fullPath) {
       this.logger.warn(`Potential path traversal attempt detected for fileKey: ${fileKey}`);
       return null;
     }

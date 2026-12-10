@@ -1,5 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import {
   StorageService,
   detectImageMimeFromBuffer,
@@ -12,6 +14,7 @@ import { ConfigService } from '@nestjs/config';
 import { S3Client } from '@aws-sdk/client-s3';
 import { AuthGuard } from '../common/guards/auth.guard';
 import { PrismaService } from '../prisma/prisma.service';
+import { resolveLocalStorageDir } from '@social/database';
 
 describe('StorageService', () => {
   let service: StorageService;
@@ -29,6 +32,7 @@ describe('StorageService', () => {
         STORAGE_PUBLIC_URL: 'http://localhost:9000/social-media-assets',
         STORAGE_FORCE_PATH_STYLE: true,
         API_URL: 'http://localhost:4000',
+        MAX_VIDEO_UPLOAD_MB: 120,
       };
       return config[key] ?? fallback;
     }),
@@ -111,15 +115,15 @@ describe('StorageService', () => {
     expect(detectVideoMimeFromBuffer(Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]))).toBe('video/webm');
   });
 
-  it('verifies story media ownership and rejects cross-user or oversized files', async () => {
-    const crossUser = await service.verifyOwnedStoryMediaFile({
+  it('verifies media ownership, existence, magic bytes, and S3 HeadObject/GetObject fallback', async () => {
+    const crossUser = await service.verifyOwnedMediaFile({
       mediaUrl: 'http://localhost:4000/api/storage/files/users/other_user/stories/images/a.jpg',
       mediaType: 'IMAGE',
       userId: 'user_abc',
     });
     expect(crossUser.valid).toBe(false);
 
-    const tooLargePhoto = await service.verifyOwnedStoryMediaFile({
+    const tooLargePhoto = await service.verifyOwnedMediaFile({
       mediaUrl: 'http://localhost:4000/api/storage/files/users/user_abc/stories/images/a.jpg',
       mediaType: 'IMAGE',
       mediaSize: 15 * 1024 * 1024,
@@ -127,15 +131,122 @@ describe('StorageService', () => {
     });
     expect(tooLargePhoto.valid).toBe(false);
 
-    const validVideo = await service.verifyOwnedStoryMediaFile({
-      mediaUrl: 'http://localhost:4000/api/storage/files/users/user_abc/stories/videos/clip.mp4',
-      mediaPath: 'users/user_abc/stories/videos/clip.mp4',
-      mediaType: 'VIDEO',
-      mediaMimeType: 'video/mp4',
-      mediaSize: 20 * 1024 * 1024,
+    // Valid local video file passes existence + magic-byte checks
+    const mp4Header = Buffer.from([
+      0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32, 0x00, 0x00, 0x00, 0x00,
+    ]);
+    const uploaded = await service.uploadBuffer(
+      'clip.mp4',
+      mp4Header,
+      'video/mp4',
+      'users/user_abc/reels/videos',
+    );
+    try {
+      const validVideo = await service.verifyOwnedStoryMediaFile({
+        mediaUrl: uploaded.publicUrl,
+        mediaPath: uploaded.fileKey,
+        mediaType: 'VIDEO',
+        mediaMimeType: 'video/mp4',
+        mediaSize: uploaded.size,
+        userId: 'user_abc',
+      });
+      expect(validVideo.valid).toBe(true);
+
+      // Type mismatch: declaring IMAGE on a real MP4 file fails
+      const mismatch = await service.verifyOwnedMediaFile({
+        mediaUrl: uploaded.publicUrl,
+        mediaPath: uploaded.fileKey,
+        mediaType: 'IMAGE',
+        userId: 'user_abc',
+      });
+      expect(mismatch.valid).toBe(false);
+    } finally {
+      await service.deleteFile(uploaded.fileKey);
+    }
+
+    // Missing file on local disk & failing S3 HeadObject is rejected
+    const sendSpy = jest.spyOn(service.getClient() as any, 'send');
+    sendSpy.mockRejectedValueOnce(new Error('NoSuchKey'));
+    const missing = await service.verifyOwnedMediaFile({
+      mediaUrl: 'http://localhost:4000/api/storage/files/users/user_abc/posts/images/missing.jpg',
+      mediaType: 'IMAGE',
       userId: 'user_abc',
     });
-    expect(validVideo.valid).toBe(true);
+    expect(missing.valid).toBe(false);
+
+    // Mocked S3 object passes HeadObject + ranged GetObject magic-byte check
+    const pngHeader = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    ]);
+    sendSpy
+      .mockResolvedValueOnce({ ContentLength: 2048, ContentType: 'image/png' })
+      .mockResolvedValueOnce({ Body: pngHeader });
+    const s3Valid = await service.verifyOwnedMediaFile({
+      mediaUrl: 'http://localhost:9000/social-media-assets/users/user_abc/posts/images/s3.png',
+      mediaType: 'IMAGE',
+      mediaMimeType: 'image/png',
+      userId: 'user_abc',
+    });
+    expect(s3Valid.valid).toBe(true);
+    sendSpy.mockRestore();
+  });
+
+  it('supports purpose=post and purpose=reel on uploadDirect and presigned-url', async () => {
+    const mp4Header = Buffer.from([
+      0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32, 0x00, 0x00, 0x00, 0x00,
+    ]);
+    const reelUpload = await controller.uploadDirect(
+      { id: 'user_abc' },
+      { originalname: 'reel.mp4', mimetype: 'video/mp4', buffer: mp4Header },
+      'reel',
+    );
+    expect(reelUpload.success).toBe(true);
+    expect(reelUpload.data?.fileKey).toMatch(/^users\/user_abc\/reels\/videos\//);
+    if (reelUpload.data?.fileKey) {
+      await service.deleteFile(reelUpload.data.fileKey);
+    }
+
+    const jpegHeader = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(16)]);
+    const reelImageRejected = await controller.uploadDirect(
+      { id: 'user_abc' },
+      { originalname: 'photo.jpg', mimetype: 'image/jpeg', buffer: jpegHeader },
+      'reel',
+    );
+    expect(reelImageRejected.success).toBe(false);
+    expect(reelImageRejected.error?.code).toBe('UNSUPPORTED_MIME_TYPE');
+
+    const postPresign = await controller.generatePresignedUploadUrl(
+      { id: 'user_abc' },
+      {
+        filename: 'big.mp4',
+        contentType: 'video/mp4',
+        fileSize: 100 * 1024 * 1024,
+        purpose: 'post',
+      },
+    );
+    expect(postPresign.success).toBe(true);
+    expect(postPresign.data?.fileKey).toMatch(/^users\/user_abc\/posts\/videos\//);
+
+    const overMaxPresign = await controller.generatePresignedUploadUrl(
+      { id: 'user_abc' },
+      {
+        filename: 'huge.mp4',
+        contentType: 'video/mp4',
+        fileSize: 130 * 1024 * 1024,
+        purpose: 'reel',
+      },
+    );
+    expect(overMaxPresign.success).toBe(false);
+    expect(overMaxPresign.error?.code).toBe('FILE_TOO_LARGE');
+  });
+
+  it('resolves LOCAL_STORAGE_DIR identically regardless of process.cwd()', () => {
+    const monorepoRoot = path.resolve(__dirname, '../../../..');
+    const fromRoot = resolveLocalStorageDir(undefined, monorepoRoot);
+    const fromApi = resolveLocalStorageDir(undefined, path.join(monorepoRoot, 'apps', 'api'));
+    const fromWorker = resolveLocalStorageDir(undefined, path.join(monorepoRoot, 'apps', 'worker'));
+    expect(fromApi).toBe(fromRoot);
+    expect(fromWorker).toBe(fromRoot);
   });
 
   it('compiles StorageModule with AuthGuard dependencies resolved via AuthModule', async () => {

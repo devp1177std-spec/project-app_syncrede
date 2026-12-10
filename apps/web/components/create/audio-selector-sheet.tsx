@@ -10,7 +10,7 @@ export interface AudioTrack {
   duration: string;
   genre: string;
   audioUrl: string;
-  volume: number; // 0-100
+  volume: number;
 }
 
 export const SAMPLE_AUDIO_TRACKS: AudioTrack[] = [
@@ -77,21 +77,13 @@ export function AudioSelectorSheet({
   const [playingTrackId, setPlayingTrackId] = useState<string | null>(null);
   const [volume, setVolume] = useState<number>(selectedTrack?.volume ?? 80);
   const audioElemRef = useRef<HTMLAudioElement | null>(null);
-  const synthOscRef = useRef<any[]>([]);
-
-  // Stop playback when closed
-  useEffect(() => {
-    if (!isOpen) {
-      stopPlayback();
-    }
-  }, [isOpen]);
+  const synthOscRef = useRef<OscillatorNode[]>([]);
 
   const stopPlayback = () => {
     if (audioElemRef.current) {
       audioElemRef.current.pause();
       audioElemRef.current.src = '';
     }
-    // Clean up synth oscillators
     synthOscRef.current.forEach((osc) => {
       try {
         osc.stop();
@@ -103,10 +95,17 @@ export function AudioSelectorSheet({
     setPlayingTrackId(null);
   };
 
-  // Play synthetic preview fallback if network audio blocked
+  useEffect(() => {
+    if (!isOpen) {
+      stopPlayback();
+    }
+  }, [isOpen]);
+
   const playSynthPreview = (trackId: string) => {
     try {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
       const notes = trackId === 'track-3' ? [330, 392, 493, 659] : [261, 329, 392, 523];
@@ -145,7 +144,6 @@ export function AudioSelectorSheet({
       audio.src = track.audioUrl;
       audio.volume = Math.max(0, Math.min(1, volume / 100));
       audio.play().catch(() => {
-        // Fallback to Web Audio synth preview if remote mp3 blocked
         playSynthPreview(track.id);
       });
       audio.onended = () => {
@@ -180,18 +178,16 @@ export function AudioSelectorSheet({
 
   return (
     <div className="absolute inset-0 z-50 bg-black/70 backdrop-blur-md flex flex-col justify-end animate-in fade-in duration-200">
-      {/* Tap backdrop to close */}
       <div className="flex-1" onClick={onClose} />
 
-      <div className="bg-[#1c1c1e] border-t border-white/10 rounded-t-3xl max-h-[85%] flex flex-col overflow-hidden text-white shadow-2xl animate-in slide-in-from-bottom duration-200 pb-safe">
-        {/* Header */}
+      <div className="bg-[#181d24] border-t border-white/10 rounded-t-3xl max-h-[85%] flex flex-col overflow-hidden text-white shadow-2xl animate-in slide-in-from-bottom duration-200 pb-safe">
         <div className="flex items-center justify-between px-5 pt-4 pb-3 border-b border-white/10">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-full bg-blue-600/30 text-blue-400 flex items-center justify-center">
               <Music2 className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="font-semibold text-sm">Background Audio</h3>
+              <h3 className="font-semibold text-sm">Background Music</h3>
               <p className="text-[11px] text-white/50">Add trending soundtrack with volume mix</p>
             </div>
           </div>
@@ -199,12 +195,12 @@ export function AudioSelectorSheet({
             type="button"
             onClick={onClose}
             className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 active:scale-95 flex items-center justify-center transition"
+            aria-label="Close music selector"
           >
             <X className="w-4 h-4 text-white" />
           </button>
         </div>
 
-        {/* Volume Mix Slider */}
         <div className="px-5 py-3 bg-white/5 border-b border-white/10 flex items-center gap-3">
           <Volume2 className="w-4 h-4 text-white/60 shrink-0" />
           <div className="flex-1 flex flex-col">
@@ -224,9 +220,7 @@ export function AudioSelectorSheet({
           </div>
         </div>
 
-        {/* Tracks List */}
         <div className="p-4 overflow-y-auto no-scrollbar space-y-2">
-          {/* Option: No Audio */}
           <button
             type="button"
             onClick={() => handleSelect(null)}
@@ -248,7 +242,6 @@ export function AudioSelectorSheet({
             {selectedTrack === null && <Check className="w-4 h-4 text-blue-400" />}
           </button>
 
-          {/* List of sample audio tracks */}
           {SAMPLE_AUDIO_TRACKS.map((track) => {
             const isSelected = selectedTrack?.id === track.id;
             const isPlaying = playingTrackId === track.id;
@@ -287,7 +280,7 @@ export function AudioSelectorSheet({
                       <span>•</span>
                       <span>{track.duration}</span>
                       <span>•</span>
-                      <span className="px-1.5 py-0.2 bg-white/10 rounded text-[9px]">{track.genre}</span>
+                      <span className="px-1.5 py-0.5 bg-white/10 rounded text-[9px]">{track.genre}</span>
                     </div>
                   </div>
                 </div>

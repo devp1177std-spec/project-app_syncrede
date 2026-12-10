@@ -61,8 +61,7 @@ export function MessageStickerModal({
     <div className="absolute inset-0 z-50 bg-black/75 backdrop-blur-md flex flex-col justify-end text-white animate-in fade-in duration-200">
       <div className="flex-1" onClick={onClose} />
 
-      <div className="bg-[#1c1c1e] border-t border-white/10 rounded-t-3xl max-h-[80%] flex flex-col overflow-hidden shadow-2xl p-4 xs:p-5 pb-safe animate-in slide-in-from-bottom duration-200">
-        {/* Header */}
+      <div className="bg-[#181d24] border-t border-white/10 rounded-t-3xl max-h-[80%] flex flex-col overflow-hidden shadow-2xl p-4 min-[375px]:p-5 pb-safe animate-in slide-in-from-bottom duration-200">
         <div className="flex items-center justify-between pb-3 border-b border-white/10">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-full bg-blue-600/30 text-blue-400 flex items-center justify-center">
@@ -77,12 +76,12 @@ export function MessageStickerModal({
             type="button"
             onClick={onClose}
             className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 active:scale-95 flex items-center justify-center transition"
+            aria-label="Close message sticker modal"
           >
             <X className="w-4 h-4 text-white" />
           </button>
         </div>
 
-        {/* Live Sticker Preview */}
         <div className="my-5 flex flex-col items-center justify-center p-4 bg-white/5 rounded-2xl border border-white/10">
           <span className="text-[10px] text-white/50 mb-2 uppercase tracking-wider font-semibold">Live Preview</span>
           <div className="bg-white/90 backdrop-blur-md text-slate-800 px-4 py-2 rounded-2xl shadow-lg flex items-center gap-2 max-w-xs transition-all">
@@ -91,7 +90,6 @@ export function MessageStickerModal({
           </div>
         </div>
 
-        {/* Input */}
         <div className="space-y-3">
           <label className="text-xs font-semibold text-white/80">Sticker Label / Prompt</label>
           <input
@@ -100,10 +98,9 @@ export function MessageStickerModal({
             onChange={(e) => setPrompt(e.target.value)}
             placeholder="e.g. text message button"
             maxLength={60}
-            className="w-full bg-white/10 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-white/40 focus:outline-none focus:border-blue-500"
+            className="w-full bg-white/10 border border-white/15 rounded-xl px-3.5 py-2.5 text-base sm:text-sm text-white placeholder:text-white/40 focus:outline-none focus:border-blue-500"
           />
 
-          {/* Quick Ideas */}
           <div>
             <div className="flex items-center gap-1.5 text-[11px] text-white/60 mb-2">
               <Sparkles className="w-3 h-3 text-amber-400" />
@@ -124,13 +121,12 @@ export function MessageStickerModal({
           </div>
         </div>
 
-        {/* Action Buttons */}
         <div className="flex items-center gap-3 pt-6 mt-auto">
           {initialData.isActive && (
             <button
               type="button"
               onClick={handleRemove}
-              className="flex-1 py-2.5 rounded-xl bg-red-600/20 hover:bg-red-600/30 text-red-400 text-xs font-semibold flex items-center justify-center gap-1.5 border border-red-500/30 active:scale-98 transition"
+              className="flex-1 py-2.5 rounded-xl bg-red-600/20 hover:bg-red-600/30 text-red-400 text-xs font-semibold flex items-center justify-center gap-1.5 border border-red-500/30 active:scale-[0.98] transition"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>Remove</span>
@@ -140,7 +136,7 @@ export function MessageStickerModal({
           <button
             type="button"
             onClick={handleSave}
-            className="flex-2 w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-lg shadow-blue-600/30 active:scale-98 transition"
+            className="flex-[2] w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-lg shadow-blue-600/30 active:scale-[0.98] transition"
           >
             <Check className="w-4 h-4 stroke-[2.5]" />
             <span>Apply Sticker</span>
@@ -150,4 +146,3 @@ export function MessageStickerModal({
     </div>
   );
 }
-

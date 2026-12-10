@@ -7,6 +7,9 @@ import {
   UserGridPostsResponse,
   FollowListResponse,
   FollowActionResult,
+  CreateStoryDto,
+  StoryDto,
+  UserStoryGroupDto,
 } from '@social/types';
 import { OnboardingProfileInput, SignUpInput } from '@social/validation';
 
@@ -295,6 +298,96 @@ export const apiClient = {
         console.error('Upload to presigned URL failed:', e);
         return false;
       }
+    },
+
+    async uploadFile(
+      fileBlob: Blob,
+      filename: string,
+      contentType: string,
+      onProgress?: (percentage: number) => void,
+      purpose?: 'avatar' | 'cover' | 'story',
+    ): Promise<{
+      success: boolean;
+      publicUrl?: string;
+      fileKey?: string;
+      filePath?: string;
+      size?: number;
+      mimetype?: string;
+      error?: string;
+    }> {
+      const formData = new FormData();
+      formData.append('file', fileBlob, filename);
+
+      const cleanBase = API_BASE_URL.replace(/\/$/, '');
+      const query = purpose ? `?purpose=${encodeURIComponent(purpose)}` : '';
+      const url = `${cleanBase}/api/storage/upload${query}`;
+      const token = getAuthToken();
+
+      return new Promise((resolve) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', url, true);
+        xhr.withCredentials = true;
+        if (token) {
+          xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+        }
+
+        if (xhr.upload && onProgress) {
+          xhr.upload.onprogress = (event) => {
+            if (event.lengthComputable) {
+              const percent = Math.round((event.loaded / event.total) * 100);
+              onProgress(percent);
+            }
+          };
+        }
+
+        xhr.onload = () => {
+          try {
+            const json = JSON.parse(xhr.responseText);
+            if (xhr.status >= 200 && xhr.status < 300 && json.success && json.data) {
+              resolve({
+                success: true,
+                publicUrl: json.data.publicUrl,
+                fileKey: json.data.fileKey,
+                filePath: json.data.filePath,
+                size: json.data.size,
+                mimetype: json.data.mimetype,
+              });
+            } else {
+              resolve({
+                success: false,
+                error: json?.error?.message || 'Upload failed',
+              });
+            }
+          } catch {
+            resolve({
+              success: false,
+              error: 'Invalid response from storage service',
+            });
+          }
+        };
+
+        xhr.onerror = () => {
+          resolve({
+            success: false,
+            error: 'Network connection failure during upload',
+          });
+        };
+
+        xhr.send(formData);
+      });
+    },
+  },
+
+  stories: {
+    async getFeed(): Promise<ApiResponse<UserStoryGroupDto[]>> {
+      return fetchApi<UserStoryGroupDto[]>('api/stories/feed');
+    },
+
+    async create(dto: CreateStoryDto): Promise<ApiResponse<StoryDto>> {
+      return fetchApi<StoryDto>('api/stories', {
+        method: 'POST',
+        body: JSON.stringify(dto),
+      });
     },
   },
 

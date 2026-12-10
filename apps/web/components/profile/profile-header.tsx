@@ -21,7 +21,7 @@ export function ProfileHeader({
   return (
     <div className="w-full relative flex flex-col items-center">
       {/* Cover Gradient Banner with Decorative Radiance */}
-      <div className="w-full h-52 bg-gradient-to-br from-cyan-400 via-blue-600 to-blue-700 relative overflow-hidden flex flex-col justify-between px-4 pt-12 pb-4">
+      <div className="w-full h-44 sm:h-52 md:h-60 md:rounded-b-3xl bg-gradient-to-br from-cyan-400 via-blue-600 to-blue-700 relative overflow-hidden flex flex-col justify-between px-4 sm:px-6 pt-4 sm:pt-6 pb-4">
         {/* Subtle curved ambient highlight */}
         <div className="absolute -top-12 -left-12 w-48 h-48 bg-white/15 rounded-full blur-2xl pointer-events-none" />
         <div className="absolute top-8 right-6 w-32 h-16 bg-cyan-300/25 rounded-full blur-xl pointer-events-none" />
@@ -62,9 +62,9 @@ export function ProfileHeader({
       </div>
 
       {/* Avatar Container (Overlapping the cover banner and white background) */}
-      <div className="relative -mt-16 z-20 flex flex-col items-center">
+      <div className="relative -mt-14 sm:-mt-16 z-20 flex flex-col items-center">
         <div className="relative">
-          <div className="w-24 h-24 rounded-full border-4 border-white shadow-md overflow-hidden bg-slate-100 flex items-center justify-center">
+          <div className="w-24 h-24 md:w-28 md:h-28 rounded-full border-4 border-white shadow-md overflow-hidden bg-slate-100 flex items-center justify-center">
             {profile.avatar ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
@@ -112,7 +112,7 @@ export function ProfileHeader({
 
           {/* Bio Description */}
           {profile.bio && (
-            <p className="text-xs text-slate-600 max-w-[280px] leading-relaxed mt-2 font-normal text-center">
+            <p className="text-xs sm:text-sm text-slate-600 max-w-xs sm:max-w-md leading-relaxed mt-2 font-normal text-center">
               {profile.bio}
             </p>
           )}

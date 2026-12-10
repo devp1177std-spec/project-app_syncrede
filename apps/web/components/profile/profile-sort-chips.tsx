@@ -23,7 +23,7 @@ export function ProfileSortChips({
   ];
 
   return (
-    <div className="w-full px-5 mt-3 flex items-center justify-between">
+    <div className="w-full px-4 sm:px-5 mt-3 flex items-center justify-between">
       {/* Sort Pills */}
       <div className="flex items-center gap-2">
         {options.map((opt) => {

@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import React, { useRef, useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
@@ -127,7 +127,7 @@ export default function CreateProfilePage() {
   };
 
   return (
-    <div className="flex-1 flex flex-col justify-between p-6 pt-2">
+    <div className="flex-1 flex flex-col justify-between p-4 xs:p-6 pt-2">
       <div className="w-full space-y-4">
         {/* Header with Step 2 of 2 Pill */}
         <HeaderBrand showBack rightElement="step2" />

@@ -26,7 +26,7 @@ export function HeaderBrand({
   };
 
   return (
-    <div className="w-full h-12 px-5 flex items-center justify-between shrink-0">
+    <div className="w-full h-12 px-4 sm:px-5 flex items-center justify-between shrink-0">
       {/* Left Back Button */}
       <div className="w-10 flex items-center">
         {showBack ? (

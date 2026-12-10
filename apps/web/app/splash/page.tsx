@@ -40,7 +40,7 @@ export default function SplashScreen() {
       <div className="flex-1 flex flex-col items-center justify-center p-8 relative overflow-hidden">
         {/* Subtle Geometric Background Mandala / Concentric Rings */}
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-20">
-          <svg className="w-[420px] h-[420px]" viewBox="0 0 400 400" fill="none">
+          <svg className="w-[min(420px,90vw)] h-[min(420px,90vw)] sm:w-[460px] sm:h-[460px]" viewBox="0 0 400 400" fill="none">
             <circle cx="200" cy="200" r="190" stroke="#0284c7" strokeWidth="0.75" strokeDasharray="4 4" />
             <circle cx="200" cy="200" r="150" stroke="#0284c7" strokeWidth="0.75" />
             <circle cx="200" cy="200" r="110" stroke="#0284c7" strokeWidth="0.5" strokeDasharray="3 3" />

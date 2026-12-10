@@ -31,6 +31,8 @@ import {
   SendHorizontal,
   Share2,
 } from 'lucide-react';
+import { ResponsiveDialog } from '@/components/ui/responsive-dialog';
+import { ToastBanner } from '@/components/ui/toast-banner';
 
 interface ChatItem {
   id: string;
@@ -479,16 +481,17 @@ export default function SocialPage() {
 
   return (
     <div className="flex-1 flex flex-col bg-white pb-6 select-none relative">
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div className="fixed top-12 left-1/2 -translate-x-1/2 z-50 bg-slate-900/95 backdrop-blur-md text-white text-xs font-medium px-4 py-2.5 rounded-full shadow-lg shadow-black/20 flex items-center gap-2 animate-in fade-in slide-in-from-top-2 duration-200">
-          <Check className="w-3.5 h-3.5 text-emerald-400 stroke-[2.5]" />
-          <span>{toastMessage}</span>
-        </div>
-      )}
+      <div className="w-full max-w-4xl mx-auto flex-1 flex flex-col">
+        {/* Toast Notification */}
+        {toastMessage && (
+          <ToastBanner
+            message={toastMessage}
+            icon={<Check className="w-3.5 h-3.5 text-emerald-400 stroke-[2.5] shrink-0" />}
+          />
+        )}
 
-      {/* 1. Header Bar: Logo, Brand Text, User Avatar */}
-      <header className="w-full h-12 px-4 flex items-center justify-between shrink-0 bg-white sticky top-0 z-30 border-b border-slate-50">
+        {/* 1. Header Bar (mobile only; tablet/desktop uses SideNav) */}
+        <header className="md:hidden w-full h-12 px-3 xs:px-4 flex items-center justify-between shrink-0 bg-white sticky top-0 z-30 border-b border-slate-50">
         {/* Left App Logo Icon */}
         <div className="flex items-center justify-start w-9">
           <div className="w-8 h-8 rounded-full overflow-hidden flex items-center justify-center shrink-0 border border-slate-100 shadow-xs">
@@ -526,7 +529,7 @@ export default function SocialPage() {
       </header>
 
       {/* 2. Search Bar */}
-      <div className="px-4 pt-2 pb-1">
+      <div className="px-3 xs:px-4 md:px-6 pt-2 md:pt-5 pb-1">
         <div className="w-full h-10 px-3.5 rounded-2xl bg-slate-100/90 border border-transparent focus-within:border-blue-400 focus-within:bg-white focus-within:ring-2 focus-within:ring-blue-500/15 flex items-center gap-2.5 transition-all">
           <Search className="w-4 h-4 text-slate-400 shrink-0" />
           <input
@@ -534,7 +537,7 @@ export default function SocialPage() {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search chats, communities, bots..."
-            className="w-full bg-transparent text-xs text-slate-800 placeholder:text-slate-400 font-normal outline-none"
+            className="w-full bg-transparent text-base sm:text-xs text-slate-800 placeholder:text-slate-400 font-normal outline-none"
           />
           {searchQuery ? (
             <button
@@ -560,7 +563,7 @@ export default function SocialPage() {
       {/* 3. Section: Chats */}
       <section className="pt-3 pb-1">
         {/* Section Header */}
-        <div className="px-4 flex items-center justify-between mb-2">
+        <div className="px-3 xs:px-4 md:px-6 flex items-center justify-between mb-2">
           <div className="flex items-center gap-2">
             <h2 className="text-[15px] font-bold text-slate-900 tracking-tight">Chats</h2>
             {unreadCount > 0 && (
@@ -578,8 +581,8 @@ export default function SocialPage() {
           </button>
         </div>
 
-        {/* Horizontal Scroll Cards */}
-        <div className="flex gap-2.5 overflow-x-auto no-scrollbar px-4 pb-1">
+        {/* Horizontal Scroll Cards on mobile, Responsive Grid on tablet/desktop */}
+        <div className="flex md:grid md:grid-cols-6 lg:grid-cols-8 gap-2.5 overflow-x-auto md:overflow-visible no-scrollbar px-3 xs:px-4 md:px-6 pb-1">
           {filteredChats.map((chat) => (
             <Link
               key={chat.id}
@@ -589,7 +592,7 @@ export default function SocialPage() {
                   prev.map((c) => (c.id === chat.id ? { ...c, unread: false } : c))
                 );
               }}
-              className="w-[74px] shrink-0 bg-white rounded-2xl p-2 flex flex-col items-center border border-slate-100 shadow-[0_2px_8px_rgba(0,0,0,0.03)] hover:border-slate-200 active:scale-95 transition-all cursor-pointer"
+              className="w-[74px] md:w-full shrink-0 bg-white rounded-2xl p-2 flex flex-col items-center border border-slate-100 shadow-[0_2px_8px_rgba(0,0,0,0.03)] hover:border-slate-200 active:scale-95 transition-all cursor-pointer"
             >
               {/* Avatar with Status Dot */}
               <div className="w-11 h-11 rounded-xl relative overflow-visible flex items-center justify-center">
@@ -642,7 +645,7 @@ export default function SocialPage() {
       {/* 4. Section: Communities */}
       <section className="pt-2 pb-1">
         {/* Section Header */}
-        <div className="px-4 flex items-center justify-between mb-2">
+        <div className="px-3 xs:px-4 md:px-6 flex items-center justify-between mb-2">
           <div className="flex items-center gap-1.5">
             <h2 className="text-[15px] font-bold text-slate-900 tracking-tight flex items-center gap-1">
               Communities
@@ -659,13 +662,13 @@ export default function SocialPage() {
           </button>
         </div>
 
-        {/* Horizontal Scroll Cards */}
-        <div className="flex gap-2.5 overflow-x-auto no-scrollbar px-4 pb-1">
+        {/* Horizontal Scroll Cards on mobile, Grid on tablet/desktop */}
+        <div className="flex md:grid md:grid-cols-4 lg:grid-cols-6 gap-2.5 overflow-x-auto md:overflow-visible no-scrollbar px-3 xs:px-4 md:px-6 pb-1">
           {filteredCommunities.map((comm) => (
             <div
               key={comm.id}
               onClick={() => setActiveCommunity(comm)}
-              className="w-[74px] shrink-0 bg-white rounded-2xl p-2 flex flex-col items-center border border-slate-100 shadow-[0_2px_8px_rgba(0,0,0,0.03)] hover:border-slate-200 active:scale-95 transition-all cursor-pointer"
+              className="w-[74px] md:w-full shrink-0 bg-white rounded-2xl p-2 flex flex-col items-center border border-slate-100 shadow-[0_2px_8px_rgba(0,0,0,0.03)] hover:border-slate-200 active:scale-95 transition-all cursor-pointer"
             >
               {/* Thumbnail with Badge */}
               <div className="w-11 h-11 rounded-xl relative overflow-visible flex items-center justify-center">
@@ -728,7 +731,7 @@ export default function SocialPage() {
       {/* 5. Section: Bots */}
       <section className="pt-2 pb-2">
         {/* Section Header */}
-        <div className="px-4 flex items-center justify-between mb-2">
+        <div className="px-3 xs:px-4 md:px-6 flex items-center justify-between mb-2">
           <div className="flex items-center gap-1.5">
             <h2 className="text-[15px] font-bold text-slate-900 tracking-tight flex items-center gap-1">
               Bots
@@ -745,13 +748,13 @@ export default function SocialPage() {
           </button>
         </div>
 
-        {/* Horizontal Scroll Cards */}
-        <div className="flex gap-2.5 overflow-x-auto no-scrollbar px-4 pb-1">
+        {/* Horizontal Scroll Cards on mobile, Grid on tablet/desktop */}
+        <div className="flex md:grid md:grid-cols-4 lg:grid-cols-6 gap-2.5 overflow-x-auto md:overflow-visible no-scrollbar px-3 xs:px-4 md:px-6 pb-1">
           {filteredBots.map((bot) => (
             <div
               key={bot.id}
               onClick={() => setActiveBot(bot)}
-              className="w-[74px] shrink-0 bg-white rounded-2xl p-2 flex flex-col items-center border border-slate-100 shadow-[0_2px_8px_rgba(0,0,0,0.03)] hover:border-slate-200 active:scale-95 transition-all cursor-pointer"
+              className="w-[74px] md:w-full shrink-0 bg-white rounded-2xl p-2 flex flex-col items-center border border-slate-100 shadow-[0_2px_8px_rgba(0,0,0,0.03)] hover:border-slate-200 active:scale-95 transition-all cursor-pointer"
             >
               {/* Bot Icon Squircle with Badge */}
               <div className="w-11 h-11 rounded-2xl relative overflow-visible flex items-center justify-center">
@@ -791,9 +794,9 @@ export default function SocialPage() {
       </section>
 
       {/* 6. Section: Contents from friends */}
-      <section className="pt-3">
+      <section className="pt-3 md:px-6">
         {/* Section Header */}
-        <div className="px-4 flex items-center justify-between mb-3 relative">
+        <div className="px-3 xs:px-4 md:px-0 flex items-center justify-between mb-3 relative">
           <div>
             <h2 className="text-[15px] font-bold text-slate-900 tracking-tight">
               Contents from friends
@@ -840,9 +843,9 @@ export default function SocialPage() {
         </div>
 
         {/* Posts Feed */}
-        <div className="space-y-6">
+        <div className="space-y-6 max-w-[630px]">
           {filteredPosts.map((post) => (
-            <article key={post.id} className="w-full">
+            <article key={post.id} className="w-full md:rounded-2xl md:border md:border-slate-100 md:shadow-xs md:py-3 overflow-hidden">
               {/* Post Author Row */}
               <div className="px-4 flex items-center justify-between mb-2">
                 <div className="flex items-center gap-2.5">
@@ -1006,12 +1009,19 @@ export default function SocialPage() {
       </section>
 
       {/* MODAL 1: Community Info Sheet */}
-      {activeCommunity && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
-          <div className="w-full max-w-[390px] bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl p-5 flex flex-col space-y-4 animate-in slide-in-from-bottom-6 duration-200">
+      <ResponsiveDialog
+        isOpen={Boolean(activeCommunity)}
+        onClose={() => setActiveCommunity(null)}
+        maxWidth="sm"
+        ariaLabel={activeCommunity?.name || 'Community details'}
+        className="p-5 space-y-4"
+      >
+        {activeCommunity && (
+          <>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <div className="w-12 h-12 rounded-xl overflow-hidden">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={activeCommunity.image}
                     alt={activeCommunity.name}
@@ -1024,8 +1034,10 @@ export default function SocialPage() {
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() => setActiveCommunity(null)}
                 className="p-1 rounded-full text-slate-400 hover:text-slate-600"
+                aria-label="Close community details"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1037,6 +1049,7 @@ export default function SocialPage() {
 
             <div className="flex gap-2 pt-2">
               <button
+                type="button"
                 onClick={() => handleToggleCommunityJoin(activeCommunity.id, activeCommunity.name)}
                 className={`flex-1 py-2.5 rounded-xl text-xs font-semibold transition ${
                   joinedCommunities[activeCommunity.id]
@@ -1047,23 +1060,31 @@ export default function SocialPage() {
                 {joinedCommunities[activeCommunity.id] ? 'Joined ✓' : 'Join Community'}
               </button>
               <button
+                type="button"
                 onClick={() => {
                   showToast('Community invite link copied');
                   setActiveCommunity(null);
                 }}
                 className="px-3 py-2.5 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 transition"
+                aria-label="Copy community invite link"
               >
                 <Share2 className="w-4 h-4" />
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </ResponsiveDialog>
 
       {/* MODAL 3: Bot Store & Interactive Prompt Sheet */}
-      {activeBot && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
-          <div className="w-full max-w-[390px] bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl p-5 flex flex-col space-y-4 animate-in slide-in-from-bottom-6 duration-200">
+      <ResponsiveDialog
+        isOpen={Boolean(activeBot)}
+        onClose={() => setActiveBot(null)}
+        maxWidth="sm"
+        ariaLabel={activeBot?.name || 'Bot details'}
+        className="p-5 space-y-4"
+      >
+        {activeBot && (
+          <>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <div
@@ -1080,8 +1101,10 @@ export default function SocialPage() {
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() => setActiveBot(null)}
                 className="p-1 rounded-full text-slate-400 hover:text-slate-600"
+                aria-label="Close bot modal"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1099,6 +1122,7 @@ export default function SocialPage() {
             </div>
 
             <button
+              type="button"
               onClick={() => {
                 showToast(`Running "${activeBot.samplePrompt}" on ${activeBot.name}...`);
                 setActiveBot(null);
@@ -1107,28 +1131,34 @@ export default function SocialPage() {
             >
               Run Prompt in {activeBot.name}
             </button>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </ResponsiveDialog>
 
       {/* MODAL 4: Comments Sheet */}
-      {activeCommentPost && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
-          <div className="w-full max-w-[390px] bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col max-h-[85vh] overflow-hidden animate-in slide-in-from-bottom-6 duration-200">
-            {/* Header */}
+      <ResponsiveDialog
+        isOpen={Boolean(activeCommentPost)}
+        onClose={() => setActiveCommentPost(null)}
+        maxWidth="sm"
+        ariaLabel="Comments"
+        className="max-h-[85dvh]"
+      >
+        {activeCommentPost && (
+          <>
             <div className="p-4 border-b border-slate-100 flex items-center justify-between">
               <h3 className="font-bold text-sm text-slate-900">
                 Comments ({activeCommentPost.commentCount})
               </h3>
               <button
+                type="button"
                 onClick={() => setActiveCommentPost(null)}
                 className="p-1 rounded-full text-slate-400 hover:text-slate-600"
+                aria-label="Close comments"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {/* List */}
             <div className="p-4 flex-1 overflow-y-auto space-y-3.5 max-h-[340px]">
               {activeCommentPost.comments.map((c) => (
                 <div key={c.id} className="flex items-start gap-2.5 text-xs">
@@ -1146,7 +1176,6 @@ export default function SocialPage() {
               ))}
             </div>
 
-            {/* Add Comment Input */}
             <div className="p-3 border-t border-slate-100 flex items-center gap-2">
               <input
                 type="text"
@@ -1154,19 +1183,22 @@ export default function SocialPage() {
                 onChange={(e) => setCommentInput(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleAddComment()}
                 placeholder="Add a comment..."
-                className="flex-1 bg-slate-100 text-xs px-3.5 py-2.5 rounded-full outline-none focus:ring-2 focus:ring-blue-500/20"
+                className="flex-1 bg-slate-100 text-base sm:text-xs px-3.5 py-2.5 rounded-full outline-none focus:ring-2 focus:ring-blue-500/20"
               />
               <button
+                type="button"
                 onClick={handleAddComment}
                 disabled={!commentInput.trim()}
                 className="w-9 h-9 rounded-full bg-blue-600 text-white flex items-center justify-center hover:bg-blue-700 disabled:opacity-40 transition"
+                aria-label="Send comment"
               >
                 <SendHorizontal className="w-4 h-4" />
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </ResponsiveDialog>
+      </div>
     </div>
   );
 }

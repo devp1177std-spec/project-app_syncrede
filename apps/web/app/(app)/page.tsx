@@ -13,6 +13,8 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { SearchBar } from '@/components/search-bar';
+import { ResponsiveDialog } from '@/components/ui/responsive-dialog';
+import { ToastBanner } from '@/components/ui/toast-banner';
 
 interface Story {
   id: string;
@@ -463,126 +465,126 @@ export default function HomePage() {
     : STORIES;
 
   return (
-    <div className="flex-1 flex flex-col bg-white select-none relative pb-2">
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div className="fixed top-12 left-1/2 -translate-x-1/2 z-50 bg-slate-900/90 text-white text-xs px-4 py-2 rounded-full shadow-lg backdrop-blur-md animate-in fade-in zoom-in-95 duration-150">
-          {toastMessage}
-        </div>
-      )}
+    <div className="flex-1 flex flex-col bg-white select-none relative pb-4">
+      <div className="w-full max-w-[630px] mx-auto flex-1 flex flex-col">
+        {/* Toast Notification */}
+        {toastMessage && <ToastBanner message={toastMessage} />}
 
-      {/* 1. Top Header Bar */}
-      <header className="w-full h-12 px-4 flex items-center justify-between bg-white shrink-0 sticky top-0 z-30">
-        {/* Left: Brand Knot circular emblem */}
-        <button
-          type="button"
-          onClick={() => showToast('SocialFeed v1.0')}
-          className="w-9 h-9 rounded-full border border-slate-200/80 bg-white flex items-center justify-center shadow-xs overflow-hidden active:scale-95 transition-transform"
-          aria-label="Feed brand menu"
-        >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/images/logo.png"
-            alt="SocialFeed Brand"
-            className="w-8 h-8 object-contain"
-          />
-        </button>
-
-        {/* Center: SocialFeed brand title */}
-        <h1 className="text-[19px] font-bold text-blue-600 tracking-tight text-center">
-          SocialFeed
-        </h1>
-
-        {/* Right: User avatar with blue ring */}
-        <Link
-          href="/profile"
-          className="w-8 h-8 rounded-full ring-2 ring-blue-500 overflow-hidden active:scale-95 transition-transform shrink-0"
-          aria-label="Go to profile"
-        >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/images/avatars/avatar-olivia.jpg"
-            alt="Olivia Martinez"
-            className="w-full h-full object-cover"
-          />
-        </Link>
-      </header>
-
-      {/* 2. Search Bar with Smart Dropdown */}
-      <div className="px-4 pt-1 pb-3 shrink-0">
-        <SearchBar
-          placeholder="Search feed, creators, and tags..."
-          onSearchSubmit={(q) => setSearchQuery(q)}
-        />
-        {searchQuery && (
-          <div className="pt-2 flex items-center justify-between text-xs text-slate-500">
-            <span>Filtering feed for &quot;<strong className="text-slate-800">{searchQuery}</strong>&quot;</span>
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              className="text-blue-600 font-semibold hover:underline"
-            >
-              Show all
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* 3. Stories Row */}
-      <div className="px-4 pb-2 flex items-start gap-2.5 overflow-x-auto no-scrollbar shrink-0">
-        {filteredStories.map((story) => (
-          <div
-            key={story.id}
-            className="flex flex-col items-center gap-1 shrink-0 cursor-pointer group"
-            onClick={() => showToast(`Viewing @${story.username}'s story`)}
+        {/* 1. Top Header Bar (mobile only; tablet/desktop uses SideNav) */}
+        <header className="md:hidden w-full h-12 px-3 xs:px-4 flex items-center justify-between bg-white shrink-0 sticky top-0 z-30 border-b border-slate-50">
+          {/* Left: Brand Knot circular emblem */}
+          <button
+            type="button"
+            onClick={() => showToast('SocialFeed v1.0')}
+            className="w-9 h-9 rounded-full border border-slate-200/80 bg-white flex items-center justify-center shadow-xs overflow-hidden active:scale-95 transition-transform"
+            aria-label="Feed brand menu"
           >
-            <div className="w-[42px] h-[54px] rounded-[13px] border-2 border-blue-500 overflow-hidden shadow-xs group-hover:scale-105 group-active:scale-95 transition-transform shrink-0">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={story.image}
-                alt={story.username}
-                className="w-full h-full object-cover block"
-              />
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/images/logo.png"
+              alt="SocialFeed Brand"
+              className="w-8 h-8 object-contain"
+            />
+          </button>
+
+          {/* Center: SocialFeed brand title */}
+          <h1 className="text-[19px] font-bold text-blue-600 tracking-tight text-center">
+            SocialFeed
+          </h1>
+
+          {/* Right: User avatar with blue ring */}
+          <Link
+            href="/profile"
+            className="w-8 h-8 rounded-full ring-2 ring-blue-500 overflow-hidden active:scale-95 transition-transform shrink-0"
+            aria-label="Go to profile"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/images/avatars/avatar-olivia.jpg"
+              alt="Olivia Martinez"
+              className="w-full h-full object-cover"
+            />
+          </Link>
+        </header>
+
+        {/* 2. Search Bar with Smart Dropdown */}
+        <div className="px-3 xs:px-4 md:px-0 pt-2 md:pt-5 pb-3 shrink-0">
+          <SearchBar
+            placeholder="Search feed, creators, and tags..."
+            onSearchSubmit={(q) => setSearchQuery(q)}
+          />
+          {searchQuery && (
+            <div className="pt-2 flex items-center justify-between text-xs text-slate-500">
+              <span>Filtering feed for &quot;<strong className="text-slate-800">{searchQuery}</strong>&quot;</span>
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="text-blue-600 font-semibold hover:underline"
+              >
+                Show all
+              </button>
             </div>
-            <span className="text-[10px] text-slate-500 tracking-tight font-normal truncate max-w-[46px] text-center">
-              {story.username}
-            </span>
-          </div>
-        ))}
-      </div>
+          )}
+        </div>
 
-      {/* 4. Section Tabs: "For you" / "Following" */}
-      <div className="px-4 py-2 flex items-center justify-between shrink-0">
-        <button
-          type="button"
-          onClick={() => setActiveTab('for-you')}
-          className={`text-[17px] font-bold transition-colors ${
-            activeTab === 'for-you'
-              ? 'text-slate-900'
-              : 'text-slate-400 hover:text-slate-600'
-          }`}
-        >
-          For you
-        </button>
+        {/* 3. Stories Row */}
+        <div className="px-3 xs:px-4 md:px-0 pb-2 flex items-start gap-2.5 sm:gap-3 overflow-x-auto no-scrollbar shrink-0">
+          {filteredStories.map((story) => (
+            <div
+              key={story.id}
+              className="flex flex-col items-center gap-1 shrink-0 cursor-pointer group"
+              onClick={() => showToast(`Viewing @${story.username}'s story`)}
+            >
+              <div className="w-[46px] h-[58px] sm:w-[54px] sm:h-[68px] rounded-[13px] border-2 border-blue-500 overflow-hidden shadow-xs group-hover:scale-105 group-active:scale-95 transition-transform shrink-0">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={story.image}
+                  alt={story.username}
+                  className="w-full h-full object-cover block"
+                />
+              </div>
+              <span className="text-[10px] sm:text-[11px] text-slate-500 tracking-tight font-normal truncate max-w-[54px] text-center">
+                {story.username}
+              </span>
+            </div>
+          ))}
+        </div>
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('following')}
-          className={`text-xs font-medium transition-colors ${
-            activeTab === 'following'
-              ? 'text-blue-600 font-bold'
-              : 'text-blue-500 hover:text-blue-600'
-          }`}
-        >
-          Following
-        </button>
-      </div>
+        {/* 4. Section Tabs: "For you" / "Following" */}
+        <div className="px-3 xs:px-4 md:px-0 py-2 flex items-center justify-between shrink-0">
+          <button
+            type="button"
+            onClick={() => setActiveTab('for-you')}
+            className={`text-[17px] font-bold transition-colors ${
+              activeTab === 'for-you'
+                ? 'text-slate-900'
+                : 'text-slate-400 hover:text-slate-600'
+            }`}
+          >
+            For you
+          </button>
 
-      {/* 5. Main Feed Posts (10 Unique Creators) */}
-      <div className="flex-1 flex flex-col divide-y divide-slate-100">
-        {displayedPosts.length > 0 ? (
-          displayedPosts.map((post) => (
-            <article key={post.id} className="w-full pt-2 pb-4 bg-white">
+          <button
+            type="button"
+            onClick={() => setActiveTab('following')}
+            className={`text-xs font-medium transition-colors ${
+              activeTab === 'following'
+                ? 'text-blue-600 font-bold'
+                : 'text-blue-500 hover:text-blue-600'
+            }`}
+          >
+            Following
+          </button>
+        </div>
+
+        {/* 5. Main Feed Posts (10 Unique Creators) */}
+        <div className="flex-1 flex flex-col divide-y divide-slate-100 md:divide-y-0 md:space-y-5">
+          {displayedPosts.length > 0 ? (
+            displayedPosts.map((post) => (
+              <article
+                key={post.id}
+                className="w-full pt-2 pb-4 bg-white md:rounded-2xl md:border md:border-slate-100 md:shadow-xs overflow-hidden"
+              >
               {/* Post Author Header */}
               <div className="px-4 py-2 flex items-center justify-between">
                 <Link
@@ -658,7 +660,7 @@ export default function HomePage() {
                 <img
                   src={post.mediaUrl}
                   alt={post.mediaAlt}
-                  className="w-full h-auto max-h-[460px] object-cover block"
+                  className="w-full h-auto max-h-[540px] object-cover block"
                   loading="lazy"
                 />
 
@@ -814,16 +816,16 @@ export default function HomePage() {
       </div>
 
       {/* Interactive Comments Drawer */}
-      {activeCommentPost && (
-        <div
-          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex flex-col justify-end"
-          onClick={() => setActiveCommentPost(null)}
-        >
-          <div
-            className="w-full bg-white rounded-t-3xl max-h-[75%] flex flex-col p-4 shadow-2xl animate-in slide-in-from-bottom duration-200"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="w-12 h-1 bg-slate-300 rounded-full mx-auto mb-3" />
+      <ResponsiveDialog
+        isOpen={Boolean(activeCommentPost)}
+        onClose={() => setActiveCommentPost(null)}
+        maxWidth="md"
+        ariaLabel="Comments"
+        className="p-4 max-h-[75dvh]"
+      >
+        {activeCommentPost && (
+          <>
+            <div className="w-12 h-1 bg-slate-300 rounded-full mx-auto mb-3 md:hidden" />
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div>
                 <h4 className="font-bold text-sm text-slate-900">Comments</h4>
@@ -834,7 +836,8 @@ export default function HomePage() {
               <button
                 type="button"
                 onClick={() => setActiveCommentPost(null)}
-                className="p-1 text-slate-400 hover:text-slate-600 rounded-full"
+                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-full"
+                aria-label="Close comments"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -863,7 +866,7 @@ export default function HomePage() {
                 value={commentInput}
                 onChange={(e) => setCommentInput(e.target.value)}
                 placeholder="Add a comment..."
-                className="flex-1 bg-slate-100 px-3 py-2 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="flex-1 bg-slate-100 px-3 py-2 rounded-xl text-base sm:text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
               />
               <button
                 type="submit"
@@ -873,9 +876,10 @@ export default function HomePage() {
                 Post
               </button>
             </form>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </ResponsiveDialog>
+      </div>
     </div>
   );
 }

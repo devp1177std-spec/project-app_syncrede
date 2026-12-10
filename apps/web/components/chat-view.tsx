@@ -608,19 +608,19 @@ export function ChatView({ chatId = 'mohan-vit' }: { chatId?: string }) {
   };
 
   return (
-    <MobileShell bgWhite className="p-0 overflow-hidden">
+    <MobileShell bgWhite={false} className="p-0 overflow-hidden md:bg-slate-100/80">
       {/* Active Toast Notification */}
       {toastMessage && (
-        <div className="fixed top-12 left-1/2 -translate-x-1/2 z-50 bg-slate-900/95 backdrop-blur-md text-white text-xs font-medium px-4 py-2 rounded-full shadow-lg shadow-black/25 flex items-center gap-2 animate-in fade-in slide-in-from-top-2 duration-200">
-          <Check className="w-3.5 h-3.5 text-emerald-400 stroke-[2.5]" />
-          <span>{toastMessage}</span>
+        <div className="fixed top-4 md:top-6 left-1/2 -translate-x-1/2 z-50 bg-slate-900/95 backdrop-blur-md text-white text-xs font-medium px-4 py-2 rounded-full shadow-lg shadow-black/25 flex items-center gap-2 animate-in fade-in slide-in-from-top-2 duration-200 max-w-[calc(100vw-2rem)]">
+          <Check className="w-3.5 h-3.5 text-emerald-400 stroke-[2.5] shrink-0" />
+          <span className="truncate">{toastMessage}</span>
         </div>
       )}
 
       {/* Main Container */}
-      <div className="flex-1 flex flex-col h-full bg-[#f8fafc] overflow-hidden select-none">
+      <div className="w-full max-w-4xl mx-auto flex-1 flex flex-col h-[100dvh] md:my-4 md:h-[calc(100dvh-2rem)] bg-[#f8fafc] md:rounded-3xl md:border md:border-slate-200/80 md:shadow-card overflow-hidden select-none">
         {/* Top Header Bar */}
-        <header className="w-full h-14 px-3 bg-white border-b border-slate-100 flex items-center justify-between shrink-0 shadow-xs z-30">
+        <header className="w-full h-14 px-3 sm:px-5 bg-white border-b border-slate-100 flex items-center justify-between shrink-0 shadow-xs z-30">
           {/* Left: Back Button + Avatar + Name */}
           <div className="flex items-center gap-2">
             <button
@@ -707,7 +707,7 @@ export function ChatView({ chatId = 'mohan-vit' }: { chatId?: string }) {
         </header>
 
         {/* Chat Feed Scroll Area */}
-        <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3.5 no-scrollbar bg-slate-50/60">
+        <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-3 space-y-3.5 no-scrollbar bg-slate-50/60">
           {/* Centered Date Separator Pill */}
           <div className="flex justify-center my-2">
             <span className="bg-slate-200/75 text-slate-600 font-medium text-[11px] px-3.5 py-1 rounded-full shadow-xs">
@@ -740,7 +740,7 @@ export function ChatView({ chatId = 'mohan-vit' }: { chatId?: string }) {
 
                 {/* 1. PDF Attachment Message */}
                 {msg.type === 'pdf' && msg.pdfData && (
-                  <div className="bg-[#2563eb] text-white rounded-[20px] rounded-tr-xs p-3 max-w-[88%] sm:max-w-[310px] shadow-sm">
+                  <div className="bg-[#2563eb] text-white rounded-[20px] rounded-tr-xs p-3 max-w-[88%] sm:max-w-[360px] shadow-sm">
                     {/* Forwarded Header */}
                     {msg.isForwarded && (
                       <div className="flex items-center gap-1 text-[11px] text-blue-100 italic mb-2 font-medium">
@@ -788,7 +788,7 @@ export function ChatView({ chatId = 'mohan-vit' }: { chatId?: string }) {
 
                 {/* 2. Document Preview + Sub-PDF Attachment */}
                 {msg.type === 'doc-preview' && msg.docData && (
-                  <div className="bg-[#2563eb] text-white rounded-[20px] rounded-tr-xs p-3 max-w-[88%] sm:max-w-[310px] shadow-sm space-y-2.5">
+                  <div className="bg-[#2563eb] text-white rounded-[20px] rounded-tr-xs p-3 max-w-[88%] sm:max-w-[360px] shadow-sm space-y-2.5">
                     {/* Forwarded Header */}
                     {msg.isForwarded && (
                       <div className="flex items-center gap-1 text-[11px] text-blue-100 italic font-medium">
@@ -846,7 +846,7 @@ export function ChatView({ chatId = 'mohan-vit' }: { chatId?: string }) {
                 {msg.type === 'architecture-diagram' && (
                   <div
                     onClick={() => setShowDiagramModal(true)}
-                    className="border-[3px] border-[#2563eb] rounded-[22px] bg-white p-3 shadow-md max-w-[92%] sm:max-w-[330px] cursor-pointer hover:scale-[1.01] transition-transform relative overflow-hidden"
+                    className="border-[3px] border-[#2563eb] rounded-[22px] bg-white p-3 shadow-md max-w-[92%] sm:max-w-[380px] cursor-pointer hover:scale-[1.01] transition-transform relative overflow-hidden"
                   >
                     {/* Header */}
                     <div className="flex items-center justify-between border-b border-slate-100 pb-2 mb-2.5">
@@ -922,7 +922,7 @@ export function ChatView({ chatId = 'mohan-vit' }: { chatId?: string }) {
                       isMe
                         ? 'bg-[#2563eb] text-white rounded-[20px] rounded-tr-xs'
                         : 'bg-white text-slate-900 rounded-[20px] rounded-tl-xs border border-slate-100 shadow-sm'
-                    } p-3.5 max-w-[85%] sm:max-w-[310px]`}
+                    } p-3.5 max-w-[85%] sm:max-w-[70%] md:max-w-[460px]`}
                   >
                     <p className="text-xs leading-relaxed font-normal">{msg.text}</p>
                     <div
@@ -954,7 +954,7 @@ export function ChatView({ chatId = 'mohan-vit' }: { chatId?: string }) {
         </div>
 
         {/* Bottom Message Input Bar */}
-        <footer className="w-full px-3 py-2 bg-white border-t border-slate-100 flex items-center gap-2 shrink-0 z-30">
+        <footer className="w-full px-3 sm:px-5 py-2 pb-safe bg-white border-t border-slate-100 flex items-center gap-2 shrink-0 z-30">
           {/* Rounded Input Pill */}
           <div className="flex-1 h-11 bg-slate-100/90 rounded-full px-3 flex items-center gap-2 border border-slate-200/40 focus-within:border-blue-400 focus-within:bg-white focus-within:ring-2 focus-within:ring-blue-500/15 transition-all">
             {/* Smile / Emoji Button */}
@@ -984,7 +984,7 @@ export function ChatView({ chatId = 'mohan-vit' }: { chatId?: string }) {
               onChange={(e) => setInputValue(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleSendMessage()}
               placeholder="Type a message..."
-              className="flex-1 bg-transparent text-xs text-slate-800 placeholder:text-slate-400 font-normal outline-none"
+              className="flex-1 bg-transparent text-base sm:text-xs text-slate-800 placeholder:text-slate-400 font-normal outline-none"
             />
 
             {/* Camera Button */}

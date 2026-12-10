@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import React, { useState } from 'react';
 import Link from 'next/link';
@@ -45,7 +45,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="flex-1 flex flex-col justify-between p-6 pt-2">
+    <div className="flex-1 flex flex-col justify-between p-4 xs:p-6 pt-2">
       <div className="w-full space-y-6">
         {/* Header Branding */}
         <HeaderBrand />

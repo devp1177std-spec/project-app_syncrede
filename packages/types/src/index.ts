@@ -202,3 +202,151 @@ export interface VerificationRequestResponse {
   createdAt: string;
 }
 
+// User Story Entity & DTOs
+export type StoryMediaType = 'IMAGE' | 'VIDEO';
+
+export interface StoryTextOverlayDto {
+  id: string;
+  text: string;
+  color: string;
+  bgColor: string;
+  alignment: 'left' | 'center' | 'right';
+  x: number;
+  y: number;
+  scale?: number;
+  rotation?: number;
+}
+
+export interface StoryStickerDto {
+  id: string;
+  type: 'message' | 'location' | 'link';
+  prompt?: string;
+  x: number;
+  y: number;
+  scale?: number;
+  data?: Record<string, any>;
+}
+
+export interface StoryAudioDto {
+  trackId: string;
+  title: string;
+  artist: string;
+  audioUrl: string;
+  volume: number;
+  startOffset?: number;
+  duration?: number;
+}
+
+export interface StoryBackgroundDto {
+  type: 'solid' | 'gradient';
+  value: string;
+}
+
+export interface StoryPollDto {
+  id: string;
+  storyId: string;
+  question: string;
+  optionA: string;
+  optionB: string;
+  votesACount: number;
+  votesBCount: number;
+  totalVotes: number;
+  userVotedOption?: 'A' | 'B' | null;
+}
+
+export interface StoryPollVoteInput {
+  option: 'A' | 'B';
+}
+
+export interface UploadedMediaResponse {
+  publicUrl: string;
+  fileKey: string;
+  filePath: string;
+  mimetype: string;
+  size: number;
+}
+
+export interface StoryDto {
+  id: string;
+  userId: string;
+  mediaUrl: string | null;
+  mediaPath?: string | null;
+  mediaSize?: number | null;
+  mediaMimeType?: string | null;
+  mediaType: StoryMediaType;
+  duration: number;
+  caption?: string | null;
+  location?: string | null;
+  linkText?: string | null;
+  linkUrl?: string | null;
+  textOverlays?: StoryTextOverlayDto[] | null;
+  stickers?: StoryStickerDto[] | null;
+  audio?: StoryAudioDto | null;
+  background?: StoryBackgroundDto | null;
+  poll?: StoryPollDto | null;
+  viewCount: number;
+  hasViewed: boolean;
+  expiresAt: string;
+  createdAt: string;
+}
+
+export interface UserStoryGroupDto {
+  id: string;
+  userId: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string;
+  isVerified: boolean;
+  image: string;
+  hasUnseen: boolean;
+  stories: StoryDto[];
+}
+
+export interface CreateStoryDto {
+  mediaUrl?: string | null;
+  mediaPath?: string | null;
+  mediaSize?: number | null;
+  mediaMimeType?: string | null;
+  mediaType?: StoryMediaType;
+  duration?: number;
+  caption?: string;
+  location?: string;
+  linkText?: string;
+  linkUrl?: string;
+  textOverlays?: StoryTextOverlayDto[];
+  stickers?: StoryStickerDto[];
+  audio?: StoryAudioDto;
+  background?: StoryBackgroundDto;
+  poll?: {
+    question: string;
+    optionA: string;
+    optionB: string;
+  };
+}
+
+export interface UpdateStoryDto {
+  mediaUrl?: string | null;
+  mediaPath?: string | null;
+  mediaSize?: number | null;
+  mediaMimeType?: string | null;
+  mediaType?: StoryMediaType;
+  duration?: number;
+  caption?: string | null;
+  location?: string | null;
+  linkText?: string | null;
+  linkUrl?: string | null;
+  textOverlays?: StoryTextOverlayDto[] | null;
+  stickers?: StoryStickerDto[] | null;
+  audio?: StoryAudioDto | null;
+  background?: StoryBackgroundDto | null;
+}
+
+export interface StoryViewUserDto {
+  id: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string | null;
+  viewedAt: string;
+}
+
+

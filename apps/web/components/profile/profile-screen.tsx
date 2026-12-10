@@ -110,7 +110,7 @@ export function ProfileScreen({
   };
 
   return (
-    <div className="w-full flex-1 flex flex-col bg-white select-none">
+    <div className="w-full max-w-4xl mx-auto flex-1 flex flex-col bg-white select-none">
       {/* Optional Mode Toggle at top for demo inspection */}
       {showModeToggle && (
         <ProfileModeToggle

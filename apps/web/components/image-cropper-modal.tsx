@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { ZoomIn, ZoomOut, Check, X } from 'lucide-react';
@@ -99,8 +99,8 @@ export function ImageCropperModal({
   if (!isOpen || !imageSrc) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="w-full max-w-[350px] bg-white rounded-3xl overflow-hidden shadow-2xl flex flex-col p-5 space-y-4">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
+      <div className="w-full sm:max-w-[360px] bg-white rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl flex flex-col p-5 space-y-4 max-h-[90dvh] pb-safe sm:pb-5">
         <div className="flex items-center justify-between">
           <h3 className="font-bold text-slate-900 text-base">Crop Profile Photo</h3>
           <button
@@ -113,7 +113,7 @@ export function ImageCropperModal({
 
         {/* Circular Viewport */}
         <div
-          className="relative w-[240px] h-[240px] mx-auto rounded-full overflow-hidden border-2 border-blue-500 shadow-inner bg-slate-100 flex items-center justify-center cursor-move select-none"
+          className="relative w-[min(240px,70vw)] h-[min(240px,70vw)] mx-auto rounded-full overflow-hidden border-2 border-blue-500 shadow-inner bg-slate-100 flex items-center justify-center cursor-move select-none"
           onMouseDown={handleMouseDown}
           onMouseMove={handleMouseMove}
           onMouseUp={handleMouseUp}

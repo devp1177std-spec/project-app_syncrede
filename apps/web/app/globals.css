@@ -89,6 +89,11 @@
 }
 
 html,
+body {
+  overflow-x: clip;
+}
+
+html,
 body,
 * {
   scrollbar-width: none !important;
@@ -101,4 +106,12 @@ body::-webkit-scrollbar,
   display: none !important;
   width: 0px !important;
   height: 0px !important;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
 }

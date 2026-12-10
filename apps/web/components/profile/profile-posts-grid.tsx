@@ -52,10 +52,10 @@ export function ProfilePostsGrid({
     };
   }, [hasNextPage, isFetchingNextPage, isLoading, onFetchNextPage]);
 
-  // Loading State (3x3 Skeleton)
+  // Loading State (Responsive Skeleton Grid)
   if (isLoading && items.length === 0) {
     return (
-      <div className="w-full px-5 mt-3 grid grid-cols-3 gap-2 pb-6">
+      <div className="w-full px-4 sm:px-5 mt-3 grid grid-cols-3 md:grid-cols-4 gap-1.5 sm:gap-2 md:gap-3 pb-6">
         {Array.from({ length: 9 }).map((_, i) => (
           <div
             key={i}
@@ -106,10 +106,10 @@ export function ProfilePostsGrid({
     );
   }
 
-  // 3-Column Square Grid
+  // Responsive Square Grid (3 cols mobile, 4 cols tablet/desktop)
   return (
-    <div className="w-full px-5 mt-3 flex flex-col pb-6">
-      <div className="grid grid-cols-3 gap-2">
+    <div className="w-full px-4 sm:px-5 mt-3 flex flex-col pb-6">
+      <div className="grid grid-cols-3 md:grid-cols-4 gap-1.5 sm:gap-2 md:gap-3">
         {items.map((post) => (
           <div
             key={post.id}

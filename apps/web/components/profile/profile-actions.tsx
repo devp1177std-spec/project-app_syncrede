@@ -25,10 +25,10 @@ export function ProfileActions({
   onMessage,
 }: ProfileActionsProps) {
   return (
-    <div className="w-full px-5 mt-4 flex flex-col items-center">
+    <div className="w-full px-4 sm:px-5 mt-4 flex flex-col items-center">
       {/* "Others" Mode: Follow & Message Action Buttons */}
       {!isOwnProfile && (
-        <div className="w-full max-w-[342px] flex items-center gap-3 mb-4">
+        <div className="w-full max-w-full md:max-w-2xl flex items-center gap-3 mb-4">
           {/* Follow Button with Optimistic State */}
           <Button
             type="button"
@@ -62,7 +62,7 @@ export function ProfileActions({
       )}
 
       {/* Tabs Row */}
-      <div className="w-full max-w-[342px] border-b border-slate-100 flex items-center justify-start gap-8">
+      <div className="w-full max-w-full md:max-w-2xl border-b border-slate-100 flex items-center justify-start gap-8">
         {/* "My Posts" Tab */}
         <button
           type="button"

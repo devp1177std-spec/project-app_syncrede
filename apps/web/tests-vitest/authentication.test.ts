@@ -71,6 +71,7 @@ describe('Authentication — Firebase Error Mapping, Onboarding Status, Session 
       const protectedPaths = [
         '/profile',
         '/profile/daniel',
+        '/reels',
         '/create-profile',
         '/create',
         '/chat',

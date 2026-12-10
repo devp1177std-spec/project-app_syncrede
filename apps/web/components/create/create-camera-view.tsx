@@ -129,10 +129,14 @@ function LiveChatOverlay({ isStreaming }: { isStreaming: boolean }) {
   );
 }
 
-export function CreateCameraView() {
+export function CreateCameraView({
+  initialTab = 'story',
+}: {
+  initialTab?: CreateTabMode;
+}) {
   const router = useRouter();
 
-  const [createTab, setCreateTab] = useState<CreateTabMode>('story');
+  const [createTab, setCreateTab] = useState<CreateTabMode>(initialTab);
   const [activeMode, setActiveMode] = useState<'camera' | 'text'>('camera');
   const [selectedGradientIndex, setSelectedGradientIndex] = useState(0);
   const [textStoryContent, setTextStoryContent] = useState('');

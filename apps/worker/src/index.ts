@@ -6,6 +6,7 @@ import {
   videoProcessingQueue,
   notificationsQueue,
   storiesQueue,
+  maintenanceQueue,
 } from './queues/queue.service';
 
 dotenv.config();
@@ -41,9 +42,11 @@ async function main() {
       workers.videoWorker.close(),
       workers.notificationsWorker.close(),
       workers.storiesWorker.close(),
+      workers.maintenanceWorker.close(),
       videoProcessingQueue.close(),
       notificationsQueue.close(),
       storiesQueue.close(),
+      maintenanceQueue.close(),
     ]);
 
     if (redisConnection.status !== 'end') {

@@ -5,6 +5,7 @@ import {
   VIDEO_PROCESSING_QUEUE,
   NOTIFICATIONS_QUEUE,
   STORIES_QUEUE,
+  MAINTENANCE_QUEUE,
 } from './bullmq.constants';
 
 @Module({
@@ -28,6 +29,7 @@ import {
       { name: VIDEO_PROCESSING_QUEUE },
       { name: NOTIFICATIONS_QUEUE },
       { name: STORIES_QUEUE },
+      { name: MAINTENANCE_QUEUE },
     ),
   ],
   exports: [BullModule],

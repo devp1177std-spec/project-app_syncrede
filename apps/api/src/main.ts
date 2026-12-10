@@ -76,6 +76,8 @@ async function bootstrap() {
     .addTag('health', 'Service health checks')
     .addTag('storage', 'Presigned URL media asset storage')
     .addTag('users', 'User profile, social follow graph, grid posts, and moderation')
+    .addTag('posts', 'Posts, reels, polls, likes, saves, and comments')
+    .addTag('stories', '24-hour disappearing stories and story polls')
     .addTag('admin-verifications', 'Administrative verification request management')
     .addBearerAuth()
     .build();

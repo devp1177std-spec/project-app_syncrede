@@ -17,6 +17,13 @@ import {
   ProfileLinkDto,
   ProfileCompletenessDto,
   BusinessDetailsDto,
+  FeedPostDto,
+  CreatePostDto,
+  PostCommentDto,
+  PostCommentsResponseDto,
+  CreatePostCommentDto,
+  PostPollDto,
+  StorageUploadPurpose,
 } from '@social/types';
 import {
   OnboardingProfileInput,
@@ -409,7 +416,7 @@ export const apiClient = {
       filename: string,
       contentType: string,
       onProgress?: (percentage: number) => void,
-      purpose?: 'avatar' | 'cover' | 'story',
+      purpose?: StorageUploadPurpose,
     ): Promise<{
       success: boolean;
       publicUrl?: string;
@@ -541,6 +548,87 @@ export const apiClient = {
 
     async getViewers(storyId: string): Promise<ApiResponse<StoryViewUserDto[]>> {
       return fetchApi<StoryViewUserDto[]>(`api/stories/${encodeURIComponent(storyId)}/views`);
+    },
+  },
+
+  posts: {
+    async create(dto: CreatePostDto): Promise<ApiResponse<FeedPostDto>> {
+      return fetchApi<FeedPostDto>('api/posts', {
+        method: 'POST',
+        body: JSON.stringify(dto),
+      });
+    },
+
+    async getById(postId: string): Promise<ApiResponse<FeedPostDto>> {
+      return fetchApi<FeedPostDto>(`api/posts/${encodeURIComponent(postId)}`);
+    },
+
+    async delete(postId: string): Promise<ApiResponse<{ success: boolean; deletedPostId: string }>> {
+      return fetchApi<{ success: boolean; deletedPostId: string }>(`api/posts/${encodeURIComponent(postId)}`, {
+        method: 'DELETE',
+      });
+    },
+
+    async like(postId: string): Promise<ApiResponse<{ liked: boolean; likeCount: number }>> {
+      return fetchApi<{ liked: boolean; likeCount: number }>(`api/posts/${encodeURIComponent(postId)}/like`, {
+        method: 'POST',
+      });
+    },
+
+    async unlike(postId: string): Promise<ApiResponse<{ liked: boolean; likeCount: number }>> {
+      return fetchApi<{ liked: boolean; likeCount: number }>(`api/posts/${encodeURIComponent(postId)}/like`, {
+        method: 'DELETE',
+      });
+    },
+
+    async save(postId: string): Promise<ApiResponse<{ saved: boolean }>> {
+      return fetchApi<{ saved: boolean }>(`api/posts/${encodeURIComponent(postId)}/save`, {
+        method: 'POST',
+      });
+    },
+
+    async unsave(postId: string): Promise<ApiResponse<{ saved: boolean }>> {
+      return fetchApi<{ saved: boolean }>(`api/posts/${encodeURIComponent(postId)}/save`, {
+        method: 'DELETE',
+      });
+    },
+
+    async getComments(
+      postId: string,
+      params?: { cursor?: string; limit?: number; parentId?: string },
+    ): Promise<ApiResponse<PostCommentsResponseDto>> {
+      const sp = new URLSearchParams();
+      if (params?.cursor) sp.set('cursor', params.cursor);
+      if (params?.limit) sp.set('limit', String(params.limit));
+      if (params?.parentId) sp.set('parentId', params.parentId);
+      const q = sp.toString();
+      return fetchApi<PostCommentsResponseDto>(
+        `api/posts/${encodeURIComponent(postId)}/comments${q ? `?${q}` : ''}`,
+      );
+    },
+
+    async addComment(postId: string, dto: CreatePostCommentDto): Promise<ApiResponse<PostCommentDto>> {
+      return fetchApi<PostCommentDto>(`api/posts/${encodeURIComponent(postId)}/comments`, {
+        method: 'POST',
+        body: JSON.stringify(dto),
+      });
+    },
+
+    async deleteComment(
+      postId: string,
+      commentId: string,
+    ): Promise<ApiResponse<{ success: boolean; deletedCommentId: string }>> {
+      return fetchApi<{ success: boolean; deletedCommentId: string }>(
+        `api/posts/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}`,
+        { method: 'DELETE' },
+      );
+    },
+
+    async votePoll(postId: string, optionId: string): Promise<ApiResponse<PostPollDto>> {
+      return fetchApi<PostPollDto>(`api/posts/${encodeURIComponent(postId)}/poll/vote`, {
+        method: 'POST',
+        body: JSON.stringify({ optionId }),
+      });
     },
   },
 };

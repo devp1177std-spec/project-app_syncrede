@@ -360,6 +360,17 @@ export class StorageService {
     return true;
   }
 
+  async verifyOwnedMediaFile(params: {
+    mediaUrl?: string | null;
+    mediaPath?: string | null;
+    mediaType?: 'IMAGE' | 'VIDEO';
+    mediaMimeType?: string | null;
+    mediaSize?: number | null;
+    userId: string;
+  }): Promise<{ valid: boolean; fileKey: string | null; reason?: string }> {
+    return this.verifyOwnedStoryMediaFile(params);
+  }
+
   async verifyOwnedStoryMediaFile(params: {
     mediaUrl?: string | null;
     mediaPath?: string | null;

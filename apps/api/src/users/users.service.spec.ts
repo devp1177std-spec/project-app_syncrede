@@ -883,4 +883,37 @@ describe('UsersService', () => {
       );
     });
   });
+
+  describe('getUserPosts visibility filtering', () => {
+    it('excludes deleted and non-READY posts for other viewers, while allowing owners to see PROCESSING posts', async () => {
+      mockPrisma.user.findFirst.mockResolvedValue({
+        id: 'user_1',
+        username: 'creator',
+        isPrivate: false,
+      });
+      mockPrisma.post.findMany.mockResolvedValue([]);
+
+      await service.getUserPosts('creator', { sort: 'latest', limit: 18 }, 'other_viewer');
+      expect(mockPrisma.post.findMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            authorId: 'user_1',
+            deletedAt: null,
+            processingStatus: 'READY',
+          }),
+        }),
+      );
+
+      await service.getUserPosts('creator', { sort: 'latest', limit: 18 }, 'user_1');
+      expect(mockPrisma.post.findMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            authorId: 'user_1',
+            deletedAt: null,
+            processingStatus: { in: ['READY', 'PROCESSING'] },
+          }),
+        }),
+      );
+    });
+  });
 });

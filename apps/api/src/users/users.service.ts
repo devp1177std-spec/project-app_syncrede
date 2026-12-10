@@ -297,9 +297,13 @@ export class UsersService {
 
     const limit = Math.min(query.limit || 18, 50);
     const sort = query.sort || 'latest';
+    const isOwner = Boolean(viewerId && viewerId === user.id);
+    const statusFilter = isOwner
+      ? { in: ['READY', 'PROCESSING'] as any }
+      : ('READY' as any);
 
     if (sort === 'popular') {
-      return this.getPopularUserPosts(user.id, limit, query.cursor);
+      return this.getPopularUserPosts(user.id, limit, query.cursor, isOwner);
     }
 
     // Standard cursor pagination for 'latest' and 'old'
@@ -315,6 +319,8 @@ export class UsersService {
     const isLatest = sort === 'latest';
     const whereClause: any = {
       authorId: user.id,
+      deletedAt: null,
+      processingStatus: statusFilter,
     };
 
     if (cursorObj) {
@@ -380,16 +386,22 @@ export class UsersService {
     userId: string,
     limit: number,
     cursor?: string,
+    isOwner = false,
   ): Promise<UserGridPostsResponse> {
     const redisKey = `user:${userId}:popular_posts`;
     const exists = await this.redisClient.exists(redisKey);
+    const statusFilter = isOwner
+      ? { in: ['READY', 'PROCESSING'] as any }
+      : ('READY' as any);
 
     if (!exists) {
-      // Cache miss: compute popular ranking for user's posts over last 30 days
+      // Cache miss: compute popular ranking for user's READY posts over last 30 days
       const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
       const allPosts = await this.prisma.post.findMany({
         where: {
           authorId: userId,
+          deletedAt: null,
+          processingStatus: 'READY',
           createdAt: { gte: thirtyDaysAgo },
         },
         select: {
@@ -436,7 +448,11 @@ export class UsersService {
     if (!postIds || postIds.length === 0) {
       // If no cached or window posts, fallback to latest posts directly
       const fallbackPosts = await this.prisma.post.findMany({
-        where: { authorId: userId },
+        where: {
+          authorId: userId,
+          deletedAt: null,
+          processingStatus: statusFilter,
+        },
         take: limit + 1,
         orderBy: [{ likeCount: 'desc' }, { createdAt: 'desc' }],
         include: { media: { orderBy: { order: 'asc' } } },
@@ -463,7 +479,11 @@ export class UsersService {
     const idsToFetch = hasMore ? postIds.slice(0, limit) : postIds;
 
     const posts = await this.prisma.post.findMany({
-      where: { id: { in: idsToFetch } },
+      where: {
+        id: { in: idsToFetch },
+        deletedAt: null,
+        processingStatus: statusFilter,
+      },
       include: { media: { orderBy: { order: 'asc' } } },
     });
 

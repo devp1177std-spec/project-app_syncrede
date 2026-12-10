@@ -608,49 +608,82 @@ export const createPostSchema = z
     audio: storyAudioSchema.optional(),
     background: storyBackgroundSchema.optional(),
     durationMs: z.coerce.number().int().min(1000).max(180000).optional(),
-    deferProcessing: z.boolean().optional(),
     poll: createPostPollSchema.optional(),
   })
   .superRefine((data, ctx) => {
-    const hasMedia = Array.isArray(data.media) && data.media.length > 0;
-    const hasText =
-      Boolean(data.caption && data.caption.trim().length > 0) ||
-      Boolean(data.textOverlays && data.textOverlays.length > 0);
+    const media = data.media ?? [];
+    const hasMedia = media.length > 0;
+    const hasCaption = Boolean(data.caption && data.caption.trim().length > 0);
 
-    if (data.type === 'TEXT' && !hasText) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: 'Text posts require a caption or text overlay',
-        path: ['caption'],
-      });
-    }
-
-    if (data.type === 'POLL' && !data.poll) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: 'Poll posts require a poll payload',
-        path: ['poll'],
-      });
-    }
-
-    if (
-      (data.type === 'IMAGE' || data.type === 'VIDEO' || data.type === 'ALBUM' || data.type === 'REEL') &&
-      !hasMedia &&
-      !data.deferProcessing
-    ) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: `${data.type} posts require at least one media item`,
-        path: ['media'],
-      });
-    }
-
-    if (data.type === 'REEL' && hasMedia) {
-      const hasNonVideo = data.media!.some((item) => item.type !== 'VIDEO');
-      if (hasNonVideo) {
+    if (data.type === 'TEXT') {
+      if (!hasCaption) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          message: 'Reels only accept VIDEO media items',
+          message: 'TEXT posts require a non-empty caption',
+          path: ['caption'],
+        });
+      }
+      if (hasMedia) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'TEXT posts cannot include media',
+          path: ['media'],
+        });
+      }
+    }
+
+    if (data.type === 'POLL') {
+      if (!data.poll) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'POLL posts require a poll payload',
+          path: ['poll'],
+        });
+      }
+      if (hasMedia) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'POLL posts cannot include media',
+          path: ['media'],
+        });
+      }
+    }
+
+    if (data.type === 'IMAGE') {
+      if (media.length !== 1 || media[0]?.type !== 'IMAGE') {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'IMAGE posts require exactly 1 IMAGE media item',
+          path: ['media'],
+        });
+      }
+    }
+
+    if (data.type === 'VIDEO') {
+      if (media.length !== 1 || media[0]?.type !== 'VIDEO') {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'VIDEO posts require exactly 1 VIDEO media item',
+          path: ['media'],
+        });
+      }
+    }
+
+    if (data.type === 'ALBUM') {
+      if (media.length < 2 || media.length > 10) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'ALBUM posts require between 2 and 10 media items',
+          path: ['media'],
+        });
+      }
+    }
+
+    if (data.type === 'REEL') {
+      if (media.length !== 1 || media[0]?.type !== 'VIDEO') {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'REEL posts require exactly 1 VIDEO media item',
           path: ['media'],
         });
       }

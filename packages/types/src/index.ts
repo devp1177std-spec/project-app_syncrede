@@ -608,7 +608,6 @@ export interface CreatePostDto {
   audio?: StoryAudioDto;
   background?: StoryBackgroundDto;
   durationMs?: number;
-  deferProcessing?: boolean;
   poll?: CreatePostPollInputDto;
 }
 

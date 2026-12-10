@@ -43,6 +43,119 @@ export const storiesQueue = new Queue('stories', {
   connection: redisConnection,
 });
 
+export const maintenanceQueue = new Queue('maintenance', {
+  connection: redisConnection,
+});
+
+function resolveUploadDir(): string {
+  const fs = require('fs') as typeof import('fs');
+  const path = require('path') as typeof import('path');
+  const configured = process.env.LOCAL_STORAGE_DIR;
+  if (configured) {
+    return path.resolve(configured);
+  }
+  const cwdUploads = path.resolve(process.cwd(), 'uploads');
+  if (fs.existsSync(cwdUploads)) {
+    return cwdUploads;
+  }
+  const rootUploads = path.resolve(process.cwd(), '..', '..', 'uploads');
+  if (fs.existsSync(rootUploads)) {
+    return rootUploads;
+  }
+  return cwdUploads;
+}
+
+export async function handlePostPurgeMediaJob(data: {
+  postId: string;
+  fileKeys?: string[];
+}): Promise<{ status: string; deletedCount: number; skippedCount: number }> {
+  const { prisma } = await import('@social/database');
+  const fs = await import('fs');
+  const path = await import('path');
+
+  const post = await prisma.post.findUnique({
+    where: { id: data.postId },
+    select: { id: true, deletedAt: true },
+  });
+
+  // Skip if post was restored or never soft-deleted
+  if (post && post.deletedAt === null) {
+    return { status: 'skipped_not_deleted', deletedCount: 0, skippedCount: data.fileKeys?.length ?? 0 };
+  }
+
+  const fileKeys = Array.from(new Set((data.fileKeys || []).filter(Boolean)));
+  const baseUploadDir = resolveUploadDir();
+  let deletedCount = 0;
+  let skippedCount = 0;
+
+  for (const rawKey of fileKeys) {
+    const normalizedKey = rawKey.replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!normalizedKey || normalizedKey.includes('..')) {
+      skippedCount++;
+      continue;
+    }
+
+    const [activeMediaRef, activeStoryRef, activeUserRef] = await Promise.all([
+      prisma.postMedia.findFirst({
+        where: {
+          post: { deletedAt: null },
+          OR: [
+            { path: normalizedKey },
+            { thumbnailPath: normalizedKey },
+            { url: { endsWith: normalizedKey } },
+            { thumbnailUrl: { endsWith: normalizedKey } },
+          ],
+        },
+        select: { id: true },
+      }),
+      prisma.story.findFirst({
+        where: {
+          OR: [
+            { mediaPath: normalizedKey },
+            { mediaUrl: { endsWith: normalizedKey } },
+          ],
+        },
+        select: { id: true },
+      }),
+      prisma.user.findFirst({
+        where: {
+          OR: [
+            { image: { endsWith: normalizedKey } },
+            { coverImage: { endsWith: normalizedKey } },
+          ],
+        },
+        select: { id: true },
+      }),
+    ]);
+
+    if (activeMediaRef || activeStoryRef || activeUserRef) {
+      console.log(`[Worker] Skipping purge for referenced fileKey: ${normalizedKey}`);
+      skippedCount++;
+      continue;
+    }
+
+    const sanitizedKey = path.normalize(normalizedKey).replace(/^(\.\.[\/\\])+/, '');
+    const fullPath = path.join(baseUploadDir, sanitizedKey);
+    const relative = path.relative(baseUploadDir, fullPath);
+    if (relative.startsWith('..') || path.isAbsolute(relative)) {
+      skippedCount++;
+      continue;
+    }
+
+    try {
+      if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) {
+        fs.unlinkSync(fullPath);
+        deletedCount++;
+        console.log(`[Worker] Purged soft-deleted post media file: ${fullPath}`);
+      }
+    } catch (err: any) {
+      console.warn(`[Worker] Failed purging file ${fullPath}: ${err.message}`);
+    }
+  }
+
+  return { status: 'purged', deletedCount, skippedCount };
+}
+
 export function setupWorkers() {
   const videoWorker = new Worker(
     'video-processing',
@@ -132,6 +245,18 @@ export function setupWorkers() {
     { connection: redisConnection },
   );
 
+  const maintenanceWorker = new Worker(
+    'maintenance',
+    async (job: Job) => {
+      console.log(`[Worker] Maintenance job ${job.id} (${job.name}):`, job.data);
+      if (job.name === 'post:purge_media') {
+        return handlePostPurgeMediaJob(job.data);
+      }
+      return { status: 'ignored' };
+    },
+    { connection: redisConnection },
+  );
+
   videoWorker.on('completed', (job) => {
     console.log(`[Worker] Video job ${job.id} completed successfully`);
   });
@@ -144,5 +269,9 @@ export function setupWorkers() {
     console.log(`[Worker] Stories job ${job.id} completed successfully`);
   });
 
-  return { videoWorker, notificationsWorker, storiesWorker };
+  maintenanceWorker.on('completed', (job) => {
+    console.log(`[Worker] Maintenance job ${job.id} completed successfully`);
+  });
+
+  return { videoWorker, notificationsWorker, storiesWorker, maintenanceWorker };
 }

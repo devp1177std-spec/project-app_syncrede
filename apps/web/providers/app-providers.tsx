@@ -9,11 +9,11 @@ import { NavigationProvider } from './navigation-provider';
 export function AppProviders({ children }: { children: React.ReactNode }) {
   return (
     <QueryProvider>
-      <SocketProvider>
-        <AuthProvider>
+      <AuthProvider>
+        <SocketProvider>
           <NavigationProvider>{children}</NavigationProvider>
-        </AuthProvider>
-      </SocketProvider>
+        </SocketProvider>
+      </AuthProvider>
     </QueryProvider>
   );
 }

@@ -87,6 +87,11 @@ export class AuthService implements OnModuleInit {
     }
 
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : authHeader;
+    return this.verifyBearerToken(token);
+  }
+
+  async verifyBearerToken(rawToken: string): Promise<{ user: any; session: any } | null> {
+    const token = rawToken?.startsWith('Bearer ') ? rawToken.slice(7).trim() : rawToken?.trim();
     if (!token) {
       return null;
     }

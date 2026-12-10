@@ -12,9 +12,18 @@ import {
   AlertCircle,
   Loader2,
   Plus,
+  Radio,
+  Users,
 } from 'lucide-react';
-import type { FeedTab, FeedTypeFilter } from '@social/types';
+import {
+  SocketEvents,
+  type FeedTab,
+  type FeedTypeFilter,
+  type LiveCommentDto,
+  type LiveSessionDto,
+} from '@social/types';
 import { useAuth } from '@/providers/auth-provider';
+import { useSocket } from '@/providers/socket-provider';
 import { SearchBar } from '@/components/search-bar';
 import type { UserStoryGroup } from '@/lib/stories-data';
 import { api } from '@/lib/api-client';
@@ -53,6 +62,7 @@ export function HomeFeedClient({
   hasSessionCookie,
 }: HomeFeedClientProps) {
   const { user, isLoading } = useAuth();
+  const { socket } = useSocket();
   const [activeTab, setActiveTab] = useState<FeedTab>('for-you');
   const [typeFilter, setTypeFilter] = useState<FeedTypeFilter>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
@@ -73,6 +83,11 @@ export function HomeFeedClient({
   const [isSubmittingComment, setIsSubmittingComment] = useState<boolean>(false);
   const [reportingPost, setReportingPost] = useState<Post | null>(null);
   const [visibleVideoIds, setVisibleVideoIds] = useState<Record<string, boolean>>({});
+  const [activeLives, setActiveLives] = useState<LiveSessionDto[]>([]);
+  const [selectedLive, setSelectedLive] = useState<LiveSessionDto | null>(null);
+  const [liveComments, setLiveComments] = useState<LiveCommentDto[]>([]);
+  const [liveCommentInput, setLiveCommentInput] = useState('');
+  const [isSendingLiveComment, setIsSendingLiveComment] = useState(false);
 
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -135,6 +150,111 @@ export function HomeFeedClient({
       clearTimeout(timer);
     };
   }, []);
+
+  // Load active Live Now streams
+  useEffect(() => {
+    let cancelled = false;
+    api.live
+      .getActive()
+      .then((res) => {
+        if (!cancelled && res.success && Array.isArray(res.data)) {
+          setActiveLives(res.data);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Real-time Live Now strip updates when socket is connected
+  useEffect(() => {
+    if (!socket) return;
+
+    const handleLiveStarted = (session: LiveSessionDto) => {
+      setActiveLives((prev) => {
+        if (prev.some((l) => l.id === session.id)) return prev;
+        return [session, ...prev];
+      });
+    };
+
+    const handleLiveEnded = (payload: { id?: string }) => {
+      if (!payload?.id) return;
+      setActiveLives((prev) => prev.filter((l) => l.id !== payload.id));
+      setSelectedLive((curr) => (curr?.id === payload.id ? null : curr));
+    };
+
+    socket.on(SocketEvents.LIVE_STARTED, handleLiveStarted);
+    socket.on(SocketEvents.LIVE_ENDED, handleLiveEnded);
+    return () => {
+      socket.off(SocketEvents.LIVE_STARTED, handleLiveStarted);
+      socket.off(SocketEvents.LIVE_ENDED, handleLiveEnded);
+    };
+  }, [socket]);
+
+  // Active live viewer room join, heartbeat, viewer count & comment stream
+  useEffect(() => {
+    if (!selectedLive) return;
+    const liveId = selectedLive.id;
+
+    api.live
+      .getComments(liveId, 50)
+      .then((res) => {
+        if (res.success && Array.isArray(res.data)) {
+          setLiveComments(res.data);
+        }
+      })
+      .catch(() => {});
+
+    if (!socket) return;
+
+    socket.emit(SocketEvents.LIVE_JOIN, { liveId }, (ack?: { viewerCount?: number }) => {
+      if (typeof ack?.viewerCount === 'number') {
+        setSelectedLive((curr) =>
+          curr?.id === liveId ? { ...curr, viewerCount: ack.viewerCount! } : curr,
+        );
+      }
+    });
+
+    const hbTimer = setInterval(() => {
+      socket.emit(SocketEvents.LIVE_HEARTBEAT, { liveId });
+    }, 20000);
+
+    const onViewerCount = (payload: { liveId: string; viewerCount: number }) => {
+      if (payload.liveId !== liveId) return;
+      setSelectedLive((curr) =>
+        curr?.id === liveId ? { ...curr, viewerCount: payload.viewerCount } : curr,
+      );
+      setActiveLives((prev) =>
+        prev.map((l) => (l.id === liveId ? { ...l, viewerCount: payload.viewerCount } : l)),
+      );
+    };
+
+    const onNewComment = (comment: LiveCommentDto) => {
+      if (comment.liveSessionId !== liveId) return;
+      setLiveComments((prev) =>
+        prev.some((c) => c.id === comment.id) ? prev : [...prev, comment],
+      );
+    };
+
+    const onEnded = () => {
+      showToast('Live stream has ended');
+      setSelectedLive(null);
+    };
+
+    socket.on(SocketEvents.LIVE_VIEWER_COUNT, onViewerCount);
+    socket.on(SocketEvents.LIVE_NEW_COMMENT, onNewComment);
+    socket.on(SocketEvents.LIVE_ENDED, onEnded);
+
+    return () => {
+      clearInterval(hbTimer);
+      socket.emit(SocketEvents.LIVE_LEAVE, { liveId });
+      socket.off(SocketEvents.LIVE_VIEWER_COUNT, onViewerCount);
+      socket.off(SocketEvents.LIVE_NEW_COMMENT, onNewComment);
+      socket.off(SocketEvents.LIVE_ENDED, onEnded);
+    };
+  }, [selectedLive?.id, socket, showToast]);
 
   const fetchFeedPage = useCallback(
     async (opts: { reset: boolean; cursor?: string }) => {
@@ -656,6 +776,56 @@ export function HomeFeedClient({
             )}
           </div>
 
+          {/* 2.5 Live Now Strip (own row above Stories, hidden when nobody is live) */}
+          {activeLives.length > 0 && (
+            <div
+              data-testid="live-now-strip"
+              className="px-3 xs:px-4 md:px-0 pb-2.5 flex items-center gap-2.5 overflow-x-auto no-scrollbar shrink-0"
+            >
+              {activeLives.map((live) => (
+                <button
+                  key={live.id}
+                  type="button"
+                  onClick={() => {
+                    if (!user) {
+                      showToast('Sign in to join live streams');
+                      return;
+                    }
+                    setLiveComments([]);
+                    setSelectedLive(live);
+                  }}
+                  className="flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full bg-rose-50 border border-rose-200 hover:bg-rose-100/80 active:scale-95 transition-all shrink-0"
+                  aria-label={`Join @${live.host.username} live stream`}
+                >
+                  <div className="w-7 h-7 rounded-full ring-2 ring-rose-500 overflow-hidden shrink-0 bg-slate-100">
+                    <Image
+                      src={live.host.avatarUrl || '/images/default-avatar.png'}
+                      alt={live.host.username}
+                      width={28}
+                      height={28}
+                      sizes="28px"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="flex flex-col items-start leading-none">
+                    <div className="flex items-center gap-1">
+                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[9px] font-bold uppercase tracking-wider">
+                        <Radio className="w-2.5 h-2.5" />
+                        Live
+                      </span>
+                      <span className="text-[11px] font-semibold text-slate-900 truncate max-w-[90px]">
+                        @{live.host.username}
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-rose-600/80 mt-0.5">
+                      {live.viewerCount} watching
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+
           {/* 3. Live Stories Row */}
           {filteredStories.length > 0 && (
             <div className="px-3 xs:px-4 md:px-0 pb-2 md:pb-3 flex items-start gap-2.5 md:gap-3.5 overflow-x-auto no-scrollbar shrink-0">
@@ -1064,6 +1234,135 @@ export function HomeFeedClient({
                 disabled={!commentInput.trim() || isSubmittingComment}
               >
                 {isSubmittingComment ? 'Posting...' : 'Post'}
+              </button>
+            </form>
+          </>
+        )}
+      </ResponsiveDialog>
+
+      {/* Live Stream Viewer Dialog */}
+      <ResponsiveDialog
+        isOpen={Boolean(selectedLive)}
+        onClose={() => setSelectedLive(null)}
+        maxWidth="md"
+        ariaLabel="Live stream viewer"
+        className="p-4 xs:p-5"
+      >
+        {selectedLive && (
+          <>
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-full ring-2 ring-rose-500 overflow-hidden shrink-0 bg-slate-100">
+                  <Image
+                    src={selectedLive.host.avatarUrl || '/images/default-avatar.png'}
+                    alt={selectedLive.host.username}
+                    width={36}
+                    height={36}
+                    sizes="36px"
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[9px] font-bold uppercase">
+                      LIVE
+                    </span>
+                    <span className="font-bold text-sm text-slate-900 truncate">
+                      @{selectedLive.host.username}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 flex items-center gap-1">
+                    <Users className="w-3 h-3" />
+                    <span>{selectedLive.viewerCount} watching</span>
+                    {selectedLive.title && <span className="truncate">· {selectedLive.title}</span>}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {user?.id === selectedLive.hostId && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await api.live.end(selectedLive.id);
+                      if (res.success) {
+                        setActiveLives((prev) => prev.filter((l) => l.id !== selectedLive.id));
+                        setSelectedLive(null);
+                        showToast('Live stream ended');
+                      }
+                    }}
+                    className="px-2.5 py-1 rounded-full bg-rose-600 text-white text-[11px] font-semibold"
+                  >
+                    End
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSelectedLive(null)}
+                  className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-full"
+                  aria-label="Leave live stream"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="my-3 rounded-2xl bg-slate-950 text-white/80 p-5 text-center space-y-1">
+              <Radio className="w-6 h-6 text-rose-500 mx-auto animate-pulse" />
+              <p className="text-xs font-semibold text-white">
+                {selectedLive.provider === 'mock'
+                  ? 'Live Stream Active (Mock Provider)'
+                  : 'Connected to Live Stream'}
+              </p>
+              <p className="text-[11px] text-white/60">Room: {selectedLive.roomName}</p>
+            </div>
+
+            <div className="flex-1 overflow-y-auto py-2 space-y-2 max-h-56 no-scrollbar">
+              {liveComments.length === 0 ? (
+                <p className="text-xs text-slate-400 text-center py-4">
+                  No live comments yet. Say hello!
+                </p>
+              ) : (
+                liveComments.map((c) => (
+                  <div key={c.id} className="text-xs">
+                    <span className="font-semibold text-slate-900 mr-1.5">@{c.username}</span>
+                    <span className="text-slate-600 break-words">{c.text}</span>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!liveCommentInput.trim() || isSendingLiveComment) return;
+                const text = liveCommentInput.trim();
+                setIsSendingLiveComment(true);
+                const res = await api.live.addComment(selectedLive.id, text);
+                setIsSendingLiveComment(false);
+                if (res.success && res.data) {
+                  setLiveComments((prev) =>
+                    prev.some((c) => c.id === res.data!.id) ? prev : [...prev, res.data!],
+                  );
+                  setLiveCommentInput('');
+                } else {
+                  showToast(res.error?.message || 'Failed to send comment');
+                }
+              }}
+              className="pt-2 border-t border-slate-100 flex items-center gap-2"
+            >
+              <input
+                type="text"
+                value={liveCommentInput}
+                onChange={(e) => setLiveCommentInput(e.target.value)}
+                placeholder="Say something in live chat..."
+                className="flex-1 min-w-0 bg-slate-100 px-3 py-2 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-rose-500"
+              />
+              <button
+                type="submit"
+                className="text-xs font-semibold text-rose-600 px-3 py-2 disabled:opacity-50 shrink-0"
+                disabled={!liveCommentInput.trim() || isSendingLiveComment}
+              >
+                Send
               </button>
             </form>
           </>

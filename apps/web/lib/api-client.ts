@@ -27,6 +27,10 @@ import {
   FeedResponseDto,
   FeedTab,
   FeedTypeFilter,
+  LiveSessionDto,
+  LiveCommentDto,
+  LiveTokenResponseDto,
+  StartLiveResponseDto,
 } from '@social/types';
 import {
   OnboardingProfileInput,
@@ -649,6 +653,48 @@ export const apiClient = {
       if (params?.limit) sp.set('limit', String(params.limit));
       const q = sp.toString();
       return fetchApi<FeedResponseDto>(`api/feed${q ? `?${q}` : ''}`);
+    },
+  },
+
+  live: {
+    async getActive(): Promise<ApiResponse<LiveSessionDto[]>> {
+      return fetchApi<LiveSessionDto[]>('api/live/active');
+    },
+
+    async getById(liveId: string): Promise<ApiResponse<LiveSessionDto>> {
+      return fetchApi<LiveSessionDto>(`api/live/${encodeURIComponent(liveId)}`);
+    },
+
+    async start(dto?: { title?: string; thumbnailUrl?: string }): Promise<ApiResponse<StartLiveResponseDto>> {
+      return fetchApi<StartLiveResponseDto>('api/live/start', {
+        method: 'POST',
+        body: JSON.stringify(dto || {}),
+      });
+    },
+
+    async end(liveId: string): Promise<ApiResponse<LiveSessionDto>> {
+      return fetchApi<LiveSessionDto>(`api/live/${encodeURIComponent(liveId)}/end`, {
+        method: 'POST',
+      });
+    },
+
+    async getToken(liveId: string): Promise<ApiResponse<LiveTokenResponseDto>> {
+      return fetchApi<LiveTokenResponseDto>(`api/live/${encodeURIComponent(liveId)}/token`, {
+        method: 'POST',
+      });
+    },
+
+    async getComments(liveId: string, limit = 50): Promise<ApiResponse<LiveCommentDto[]>> {
+      return fetchApi<LiveCommentDto[]>(
+        `api/live/${encodeURIComponent(liveId)}/comments?limit=${limit}`,
+      );
+    },
+
+    async addComment(liveId: string, text: string): Promise<ApiResponse<LiveCommentDto>> {
+      return fetchApi<LiveCommentDto>(`api/live/${encodeURIComponent(liveId)}/comments`, {
+        method: 'POST',
+        body: JSON.stringify({ text }),
+      });
     },
   },
 };

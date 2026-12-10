@@ -8,7 +8,7 @@ export type CameraStatus = 'idle' | 'requesting' | 'active' | 'denied' | 'error'
 interface UseCameraOptions {
   autoStart?: boolean;
   initialFacingMode?: CameraFacingMode;
-  maxVideoDurationMs?: number; // default 15000 (15s)
+  maxVideoDurationMs?: number;
 }
 
 export interface CaptureMediaResult {
@@ -32,7 +32,6 @@ export function useCamera({
   const [isSoundEnabled, setIsSoundEnabled] = useState(true);
   const [isScreenFlashing, setIsScreenFlashing] = useState(false);
 
-  // Video recording state
   const [isRecording, setIsRecording] = useState(false);
   const [recordingDurationMs, setRecordingDurationMs] = useState(0);
 
@@ -41,11 +40,15 @@ export function useCamera({
   const audioStreamRef = useRef<MediaStream | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
-  const recordingTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const recordingStartTimeRef = useRef<number>(0);
   const resolveRecordingRef = useRef<((val: CaptureMediaResult | null) => void) | null>(null);
+  const maxDurationRef = useRef<number>(maxVideoDurationMs);
 
-  // Stop all active media tracks
+  useEffect(() => {
+    maxDurationRef.current = maxVideoDurationMs;
+  }, [maxVideoDurationMs]);
+
   const stopTracks = useCallback(() => {
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => {
@@ -72,11 +75,10 @@ export function useCamera({
     }
   }, []);
 
-  // Check hardware torch support
   const checkTorchSupport = (stream: MediaStream) => {
     const videoTrack = stream.getVideoTracks()[0];
     if (videoTrack) {
-      const capabilities = (videoTrack.getCapabilities?.() as any) || {};
+      const capabilities = (videoTrack.getCapabilities?.() as Record<string, unknown>) || {};
       const hasTorch = Boolean(capabilities.torch);
       setIsFlashSupported(hasTorch);
       return hasTorch;
@@ -85,7 +87,6 @@ export function useCamera({
     return false;
   };
 
-  // Start / restart camera stream
   const startCamera = useCallback(
     async (targetFacingMode: CameraFacingMode = facingMode) => {
       if (typeof window === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
@@ -142,14 +143,12 @@ export function useCamera({
     [facingMode, stopTracks],
   );
 
-  // Toggle front vs rear camera
   const toggleFacingMode = useCallback(async () => {
     const nextMode: CameraFacingMode = facingMode === 'user' ? 'environment' : 'user';
     setFacingMode(nextMode);
     await startCamera(nextMode);
   }, [facingMode, startCamera]);
 
-  // Toggle flash
   const toggleFlash = useCallback(async () => {
     const nextState = !isFlashOn;
     setIsFlashOn(nextState);
@@ -158,7 +157,7 @@ export function useCamera({
     if (videoTrack && isFlashSupported) {
       try {
         await videoTrack.applyConstraints({
-          advanced: [{ torch: nextState } as any],
+          advanced: [{ torch: nextState } as MediaTrackConstraintSet],
         });
       } catch (e) {
         console.warn('Could not toggle hardware torch:', e);
@@ -166,17 +165,15 @@ export function useCamera({
     }
   }, [isFlashOn, isFlashSupported]);
 
-  // Toggle sound
   const toggleSound = useCallback(() => {
     setIsSoundEnabled((prev) => !prev);
   }, []);
 
-  // Shutter click sound effect
   const playShutterSound = useCallback(() => {
     if (!isSoundEnabled || typeof window === 'undefined') return;
 
     try {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
       const osc = ctx.createOscillator();
@@ -199,30 +196,80 @@ export function useCamera({
     }
   }, [isSoundEnabled]);
 
-  // Capture still photo frame to Blob and DataURL
-  const captureFrame = useCallback(async (): Promise<CaptureMediaResult | null> => {
-    setIsScreenFlashing(true);
-    setTimeout(() => setIsScreenFlashing(false), 200);
+  const captureFrame = useCallback(
+    async (cropAspect: 'full' | 'square' = 'full'): Promise<CaptureMediaResult | null> => {
+      setIsScreenFlashing(true);
+      setTimeout(() => setIsScreenFlashing(false), 200);
 
-    playShutterSound();
+      playShutterSound();
 
-    const video = videoRef.current;
-    const canvas = document.createElement('canvas');
+      const video = videoRef.current;
+      const canvas = document.createElement('canvas');
 
-    if (video && status === 'active' && video.videoWidth > 0 && video.videoHeight > 0) {
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return null;
+      if (video && status === 'active' && video.videoWidth > 0 && video.videoHeight > 0) {
+        const vw = video.videoWidth;
+        const vh = video.videoHeight;
 
-      if (facingMode === 'user') {
-        ctx.translate(canvas.width, 0);
-        ctx.scale(-1, 1);
+        if (cropAspect === 'square') {
+          const size = Math.min(vw, vh);
+          const sx = (vw - size) / 2;
+          const sy = (vh - size) / 2;
+          canvas.width = 1080;
+          canvas.height = 1080;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return null;
+
+          if (facingMode === 'user') {
+            ctx.translate(canvas.width, 0);
+            ctx.scale(-1, 1);
+          }
+
+          ctx.drawImage(video, sx, sy, size, size, 0, 0, canvas.width, canvas.height);
+        } else {
+          canvas.width = vw;
+          canvas.height = vh;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return null;
+
+          if (facingMode === 'user') {
+            ctx.translate(canvas.width, 0);
+            ctx.scale(-1, 1);
+          }
+
+          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        }
+
+        return new Promise((resolve) => {
+          canvas.toBlob(
+            (blob) => {
+              if (blob) {
+                const dataUrl = canvas.toDataURL('image/jpeg', 0.95);
+                resolve({
+                  blob,
+                  dataUrl,
+                  mediaType: 'image',
+                });
+              } else {
+                resolve(null);
+              }
+            },
+            'image/jpeg',
+            0.95,
+          );
+        });
       }
 
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-
+      // Fallback viewfinder frame when camera hardware is unavailable
       return new Promise((resolve) => {
+        canvas.width = 1080;
+        canvas.height = cropAspect === 'square' ? 1080 : 1920;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return resolve(null);
+        const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+        gradient.addColorStop(0, '#4b5868');
+        gradient.addColorStop(1, '#181d24');
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
         canvas.toBlob(
           (blob) => {
             if (blob) {
@@ -240,108 +287,10 @@ export function useCamera({
           0.95,
         );
       });
-    }
+    },
+    [facingMode, playShutterSound, status],
+  );
 
-    // Fallback gradient frame
-    return new Promise((resolve) => {
-      canvas.width = 1080;
-      canvas.height = 1920;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return resolve(null);
-      const gradient = ctx.createLinearGradient(0, 0, 0, 1920);
-      gradient.addColorStop(0, '#1c1c1e');
-      gradient.addColorStop(1, '#000000');
-      ctx.fillStyle = gradient;
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      canvas.toBlob(
-        (blob) => {
-          if (blob) {
-            const dataUrl = canvas.toDataURL('image/jpeg', 0.95);
-            resolve({
-              blob,
-              dataUrl,
-              mediaType: 'image',
-            });
-          } else {
-            resolve(null);
-          }
-        },
-        'image/jpeg',
-        0.95,
-      );
-    });
-  }, [facingMode, playShutterSound, status]);
-
-  // Video recording: Start recording
-  const startRecording = useCallback(async (): Promise<boolean> => {
-    if (!streamRef.current || status !== 'active' || isRecording) {
-      return false;
-    }
-
-    try {
-      // 1. Request microphone audio track
-      let combinedStream = streamRef.current;
-      try {
-        const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        audioStreamRef.current = audioStream;
-        combinedStream = new MediaStream([
-          ...streamRef.current.getVideoTracks(),
-          ...audioStream.getAudioTracks(),
-        ]);
-      } catch (audioErr) {
-        console.warn('Microphone access denied or unavailable, recording video without sound:', audioErr);
-      }
-
-      // 2. Select supported MIME codec
-      const mimeCandidates = [
-        'video/mp4;codecs=avc1,mp4a.40.2',
-        'video/mp4',
-        'video/webm;codecs=vp9,opus',
-        'video/webm;codecs=vp8,opus',
-        'video/webm',
-      ];
-      const selectedMime =
-        mimeCandidates.find((m) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported?.(m)) ||
-        'video/webm';
-
-      recordedChunksRef.current = [];
-      const recorder = new MediaRecorder(combinedStream, {
-        mimeType: selectedMime,
-        videoBitsPerSecond: 2500000, // 2.5 Mbps crisp mobile quality
-      });
-
-      recorder.ondataavailable = (event) => {
-        if (event.data && event.data.size > 0) {
-          recordedChunksRef.current.push(event.data);
-        }
-      };
-
-      mediaRecorderRef.current = recorder;
-      recorder.start(200); // 200ms timeslices
-
-      setIsRecording(true);
-      setRecordingDurationMs(0);
-      recordingStartTimeRef.current = Date.now();
-
-      // Timer loop
-      if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
-      recordingTimerRef.current = setInterval(() => {
-        const elapsed = Date.now() - recordingStartTimeRef.current;
-        setRecordingDurationMs(elapsed);
-        if (elapsed >= maxVideoDurationMs) {
-          stopRecording();
-        }
-      }, 100);
-
-      return true;
-    } catch (err: any) {
-      console.error('Failed to start MediaRecorder:', err);
-      setIsRecording(false);
-      return false;
-    }
-  }, [isRecording, maxVideoDurationMs, status]);
-
-  // Video recording: Stop recording and compile Blob
   const stopRecording = useCallback((): Promise<CaptureMediaResult | null> => {
     return new Promise((resolve) => {
       if (!mediaRecorderRef.current || mediaRecorderRef.current.state === 'inactive') {
@@ -364,7 +313,6 @@ export function useCamera({
         const videoBlob = new Blob(recordedChunksRef.current, { type: mime });
         const dataUrl = URL.createObjectURL(videoBlob);
 
-        // Stop audio tracks after recording finishes
         if (audioStreamRef.current) {
           audioStreamRef.current.getTracks().forEach((t) => t.stop());
           audioStreamRef.current = null;
@@ -391,7 +339,76 @@ export function useCamera({
     });
   }, []);
 
-  // Helper: Extract first frame from video to generate a thumbnail
+  const startRecording = useCallback(
+    async (overrideMaxDurationMs?: number): Promise<boolean> => {
+      if (!streamRef.current || status !== 'active' || isRecording) {
+        return false;
+      }
+
+      const activeMaxMs = overrideMaxDurationMs ?? maxDurationRef.current;
+
+      try {
+        let combinedStream = streamRef.current;
+        try {
+          const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          audioStreamRef.current = audioStream;
+          combinedStream = new MediaStream([
+            ...streamRef.current.getVideoTracks(),
+            ...audioStream.getAudioTracks(),
+          ]);
+        } catch (audioErr) {
+          console.warn('Microphone access denied or unavailable, recording video without sound:', audioErr);
+        }
+
+        const mimeCandidates = [
+          'video/mp4;codecs=avc1,mp4a.40.2',
+          'video/mp4',
+          'video/webm;codecs=vp9,opus',
+          'video/webm;codecs=vp8,opus',
+          'video/webm',
+        ];
+        const selectedMime =
+          mimeCandidates.find((m) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported?.(m)) ||
+          'video/webm';
+
+        recordedChunksRef.current = [];
+        const recorder = new MediaRecorder(combinedStream, {
+          mimeType: selectedMime,
+          videoBitsPerSecond: 2500000,
+        });
+
+        recorder.ondataavailable = (event) => {
+          if (event.data && event.data.size > 0) {
+            recordedChunksRef.current.push(event.data);
+          }
+        };
+
+        mediaRecorderRef.current = recorder;
+        recorder.start(200);
+
+        setIsRecording(true);
+        setRecordingDurationMs(0);
+        recordingStartTimeRef.current = Date.now();
+
+        if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
+        recordingTimerRef.current = setInterval(() => {
+          const elapsed = Date.now() - recordingStartTimeRef.current;
+          setRecordingDurationMs(elapsed);
+          if (elapsed >= activeMaxMs) {
+            stopRecording();
+          }
+        }, 100);
+
+        return true;
+      } catch (err) {
+        console.error('Failed to start MediaRecorder:', err);
+        setIsRecording(false);
+        return false;
+      }
+    },
+    [isRecording, status, stopRecording],
+  );
+
   const extractVideoThumbnail = useCallback((videoSrc: string): Promise<string | null> => {
     return new Promise((resolve) => {
       const video = document.createElement('video');
@@ -423,7 +440,6 @@ export function useCamera({
     });
   }, []);
 
-  // Lifecycle autoStart
   useEffect(() => {
     if (autoStart) {
       startCamera(initialFacingMode);

@@ -1,0 +1,13 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="340" height="444" viewBox="0 0 340 444" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Portrait Silhouette" clip-path="url(#clip0_0_119)">
+<path id="Vector" d="M170 40C132 40 110 66 110 104C110 111 111 117 112 122C105 124 101 132 103 142C105 151 110 158 116 158C122 182 141 200 170 200C199 200 218 182 224 158C230 158 235 151 237 142C239 132 235 124 228 122C229 117 230 111 230 104C230 66 208 40 170 40Z" stroke-width="1.8" stroke="white" stroke-opacity="0.48"/>
+<path id="Vector_2" d="M115 96C128 84 146 78 164 81C182 84 198 76 223 94" stroke-width="1.4" stroke-linecap="round" stroke="white" stroke-opacity="0.32"/>
+<path id="Vector_3" d="M142 195V222C142 233 133 242 120 246L44 271C22 278 8 298 8 322V444" stroke-width="1.8" stroke-linecap="round" stroke="white" stroke-opacity="0.48"/>
+<path id="Vector_4" d="M198 195V222C198 233 207 242 220 246L296 271C318 278 332 298 332 322V444" stroke-width="1.8" stroke-linecap="round" stroke="white" stroke-opacity="0.48"/>
+</g>
+<defs>
+<clipPath id="clip0_0_119">
+<rect width="340" height="444" fill="white"/>
+</clipPath>
+</defs>
+</svg>

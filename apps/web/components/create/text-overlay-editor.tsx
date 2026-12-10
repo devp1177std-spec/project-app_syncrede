@@ -102,12 +102,12 @@ export function TextOverlayEditor({
 
   return (
     <div className="absolute inset-0 z-50 bg-black/85 backdrop-blur-md flex flex-col justify-between p-4 text-white animate-in fade-in duration-150">
-      {/* Top action row */}
-      <div className="flex items-center justify-between pt-2 xs:pt-4 pt-safe">
+      <div className="flex items-center justify-between pt-2 min-[375px]:pt-4 pt-safe">
         <button
           type="button"
           onClick={onClose}
           className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 active:scale-95 flex items-center justify-center transition"
+          aria-label="Close text editor"
         >
           <X className="w-5 h-5 text-white" />
         </button>
@@ -146,7 +146,6 @@ export function TextOverlayEditor({
         </div>
       </div>
 
-      {/* Main Text Input Area */}
       <div className="flex-1 flex items-center justify-center px-4 my-auto">
         <div
           className="w-full max-w-xs p-3 rounded-2xl transition-all"
@@ -170,9 +169,7 @@ export function TextOverlayEditor({
         </div>
       </div>
 
-      {/* Bottom Controls: Color Swatches & Background Styles */}
       <div className="space-y-3 pb-6 pb-safe">
-        {/* Color Palette */}
         <div className="flex items-center sm:justify-center gap-2.5 overflow-x-auto no-scrollbar py-1 px-2">
           {COLOR_OPTIONS.map((opt) => (
             <button
@@ -187,7 +184,6 @@ export function TextOverlayEditor({
           ))}
         </div>
 
-        {/* Background Style Pills */}
         <div className="flex items-center sm:justify-center gap-1.5 overflow-x-auto no-scrollbar py-1 px-2 text-[11px]">
           {BG_STYLE_OPTIONS.map((style) => (
             <button
@@ -208,4 +204,3 @@ export function TextOverlayEditor({
     </div>
   );
 }
-

@@ -24,6 +24,9 @@ import {
   CreatePostCommentDto,
   PostPollDto,
   StorageUploadPurpose,
+  FeedResponseDto,
+  FeedTab,
+  FeedTypeFilter,
 } from '@social/types';
 import {
   OnboardingProfileInput,
@@ -629,6 +632,23 @@ export const apiClient = {
         method: 'POST',
         body: JSON.stringify({ optionId }),
       });
+    },
+  },
+
+  feed: {
+    async getFeed(params?: {
+      tab?: FeedTab;
+      type?: FeedTypeFilter;
+      cursor?: string;
+      limit?: number;
+    }): Promise<ApiResponse<FeedResponseDto>> {
+      const sp = new URLSearchParams();
+      if (params?.tab) sp.set('tab', params.tab);
+      if (params?.type) sp.set('type', params.type);
+      if (params?.cursor) sp.set('cursor', params.cursor);
+      if (params?.limit) sp.set('limit', String(params.limit));
+      const q = sp.toString();
+      return fetchApi<FeedResponseDto>(`api/feed${q ? `?${q}` : ''}`);
     },
   },
 };

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import dynamic from 'next/dynamic';
@@ -8,45 +8,95 @@ import {
   X,
   Sparkles,
   LogIn,
+  RefreshCw,
+  AlertCircle,
+  Loader2,
+  Plus,
 } from 'lucide-react';
+import type { FeedTab, FeedTypeFilter } from '@social/types';
 import { useAuth } from '@/providers/auth-provider';
 import { SearchBar } from '@/components/search-bar';
 import type { UserStoryGroup } from '@/lib/stories-data';
 import { api } from '@/lib/api-client';
 import { PostCard } from '@/components/post-card';
-import type { Post, CommentItem } from '@/types/post';
+import {
+  mapCommentDtoToItem,
+  mapFeedPostToUiPost,
+  type Post,
+  type CommentItem,
+} from '@/types/post';
 import { ResponsiveDialog } from '@/components/ui/responsive-dialog';
 import { ToastBanner } from '@/components/ui/toast-banner';
 
 const ReportBottomSheet = dynamic(
   () => import('@/components/report-bottom-sheet').then((m) => m.ReportBottomSheet),
-  { ssr: false }
+  { ssr: false },
 );
 
+const TYPE_FILTER_OPTIONS: Array<{ value: FeedTypeFilter; label: string }> = [
+  { value: 'ALL', label: 'All' },
+  { value: 'MEDIA', label: 'Posts' },
+  { value: 'REEL', label: 'Reels' },
+  { value: 'TEXT', label: 'Text' },
+  { value: 'POLL', label: 'Polls' },
+];
+
 interface HomeFeedClientProps {
-  initialPosts: Post[];
-  initialStories: UserStoryGroup[];
+  initialPosts?: Post[];
+  initialStories?: UserStoryGroup[];
   hasSessionCookie: boolean;
 }
 
 export function HomeFeedClient({
-  initialPosts,
-  initialStories,
+  initialPosts = [],
+  initialStories = [],
   hasSessionCookie,
 }: HomeFeedClientProps) {
   const { user, isLoading } = useAuth();
-  const [activeTab, setActiveTab] = useState<'for-you' | 'following'>('for-you');
+  const [activeTab, setActiveTab] = useState<FeedTab>('for-you');
+  const [typeFilter, setTypeFilter] = useState<FeedTypeFilter>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [feedStories, setFeedStories] = useState<UserStoryGroup[]>(initialStories);
   const [posts, setPosts] = useState<Post[]>(initialPosts);
 
+  const [isLoadingFeed, setIsLoadingFeed] = useState<boolean>(initialPosts.length === 0);
+  const [feedError, setFeedError] = useState<string | null>(null);
+  const [nextCursor, setNextCursor] = useState<string | undefined>(undefined);
+  const [hasMore, setHasMore] = useState<boolean>(false);
+  const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
+
+  const [animatingHeartPostId, setAnimatingHeartPostId] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [activeCommentPostId, setActiveCommentPostId] = useState<string | null>(null);
+  const [isLoadingComments, setIsLoadingComments] = useState<boolean>(false);
+  const [commentInput, setCommentInput] = useState('');
+  const [isSubmittingComment, setIsSubmittingComment] = useState<boolean>(false);
+  const [reportingPost, setReportingPost] = useState<Post | null>(null);
+  const [visibleVideoIds, setVisibleVideoIds] = useState<Record<string, boolean>>({});
+
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToastMessage(null), 2400);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  // Load live stories tray
   useEffect(() => {
     let cancelled = false;
     const loadStories = () => {
       api.stories
         .getFeed()
         .then((res) => {
-          if (!cancelled && res.success && res.data && res.data.length > 0) {
+          if (!cancelled && res.success && Array.isArray(res.data)) {
             const mapped: UserStoryGroup[] = res.data.map((g) => ({
               id: g.id,
               username: g.username,
@@ -65,13 +115,7 @@ export function HomeFeedClient({
                 location: s.location || undefined,
               })),
             }));
-            const merged = [
-              ...mapped,
-              ...initialStories.filter(
-                (m) => !mapped.some((a) => a.username.toLowerCase() === m.username.toLowerCase())
-              ),
-            ];
-            setFeedStories(merged);
+            setFeedStories(mapped);
           }
         })
         .catch(() => {});
@@ -85,171 +129,408 @@ export function HomeFeedClient({
       };
     }
 
-    const timer = setTimeout(loadStories, 150);
+    const timer = setTimeout(loadStories, 100);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [initialStories]);
-
-  const [animatingHeartPostId, setAnimatingHeartPostId] = useState<string | null>(null);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [activeCommentPost, setActiveCommentPost] = useState<Post | null>(null);
-  const [commentInput, setCommentInput] = useState('');
-  const [reportingPost, setReportingPost] = useState<Post | null>(null);
-
-  const showToast = useCallback((msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 2400);
   }, []);
 
-  const handleToggleLike = useCallback((postId: string) => {
-    setPosts((prev) =>
-      prev.map((post) => {
-        if (post.id === postId) {
-          const nextLiked = !post.likedByMe;
-          const nextCount = nextLiked ? post.likeCount + 1 : Math.max(0, post.likeCount - 1);
-          return {
-            ...post,
-            likedByMe: nextLiked,
-            likeCount: nextCount,
-          };
+  const fetchFeedPage = useCallback(
+    async (opts: { reset: boolean; cursor?: string }) => {
+      // Never call tab=following while logged out
+      if (activeTab === 'following' && !user) {
+        if (opts.reset) {
+          setPosts([]);
+          setFeedError(null);
+          setNextCursor(undefined);
+          setHasMore(false);
+          setIsLoadingFeed(false);
         }
-        return post;
-      })
-    );
-  }, []);
+        return;
+      }
 
-  const handleDoubleTap = useCallback((postId: string) => {
-    setPosts((prev) =>
-      prev.map((post) => {
-        if (post.id === postId) {
-          const nextLiked = true;
-          const nextCount = post.likedByMe ? post.likeCount : post.likeCount + 1;
-          return {
-            ...post,
-            likedByMe: nextLiked,
-            likeCount: nextCount,
-          };
-        }
-        return post;
-      })
-    );
-    setAnimatingHeartPostId(postId);
-    setTimeout(() => setAnimatingHeartPostId(null), 900);
-  }, []);
+      if (opts.reset) {
+        setIsLoadingFeed(true);
+        setFeedError(null);
+      } else {
+        setIsLoadingMore(true);
+      }
 
-  const handleToggleSave = useCallback((postId: string) => {
-    setPosts((prev) =>
-      prev.map((post) => {
-        if (post.id === postId) {
-          const nextSaved = !post.savedByMe;
-          showToast(nextSaved ? 'Saved to bookmarks' : 'Removed from bookmarks');
-          return {
-            ...post,
-            savedByMe: nextSaved,
-          };
-        }
-        return post;
-      })
-    );
-  }, [showToast]);
+      const res = await api.feed.getFeed({
+        tab: activeTab,
+        type: typeFilter,
+        cursor: opts.cursor,
+        limit: 15,
+      });
 
-  const handleShare = useCallback(async (post: Post) => {
-    const url = typeof window !== 'undefined' ? `${window.location.origin}/profile/${post.author.username}` : '';
-    if (typeof window !== 'undefined' && navigator.clipboard) {
-      await navigator.clipboard.writeText(url || window.location.href);
-      showToast(`Link for @${post.author.username}'s post copied`);
-    } else {
-      showToast('Share link ready');
+      if (res.success && res.data) {
+        const mapped = res.data.items.map((dto) => mapFeedPostToUiPost(dto, user?.id));
+        setPosts((prev) => {
+          if (opts.reset) return mapped;
+          const existingIds = new Set(prev.map((p) => p.id));
+          return [...prev, ...mapped.filter((p) => !existingIds.has(p.id))];
+        });
+        setNextCursor(res.data.nextCursor);
+        setHasMore(Boolean(res.data.hasMore));
+        setFeedError(null);
+      } else if (opts.reset) {
+        setFeedError(res.error?.message || 'Unable to load your feed right now.');
+      } else {
+        showToast(res.error?.message || 'Failed to load more posts');
+      }
+
+      setIsLoadingFeed(false);
+      setIsLoadingMore(false);
+    },
+    [activeTab, typeFilter, user, showToast],
+  );
+
+  // Refetch feed whenever tab, type filter, or auth status changes
+  useEffect(() => {
+    if (activeTab === 'following' && isLoading) {
+      return;
     }
-  }, [showToast]);
+    if (activeTab === 'following' && !user) {
+      setPosts([]);
+      setFeedError(null);
+      setNextCursor(undefined);
+      setHasMore(false);
+      setIsLoadingFeed(false);
+      return;
+    }
+    fetchFeedPage({ reset: true });
+  }, [activeTab, typeFilter, user?.id, isLoading, fetchFeedPage]);
 
-  const handleToggleFollow = useCallback((username: string) => {
-    setPosts((prev) =>
-      prev.map((post) => {
-        if (post.author.username === username) {
-          const nextFollowing = !post.author.isFollowing;
-          showToast(nextFollowing ? `Followed @${username}` : `Unfollowed @${username}`);
-          return {
-            ...post,
-            author: {
-              ...post.author,
-              isFollowing: nextFollowing,
-            },
-          };
+  // Infinite scroll trigger
+  useEffect(() => {
+    if (!hasMore || !nextCursor || isLoadingMore || isLoadingFeed || feedError) return;
+    const target = loadMoreRef.current;
+    if (!target || typeof IntersectionObserver === 'undefined') return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          fetchFeedPage({ reset: false, cursor: nextCursor });
         }
-        return post;
-      })
+      },
+      { threshold: 0.1 },
     );
-  }, [showToast]);
 
-  const handleOpenComments = useCallback((post: Post) => {
-    setActiveCommentPost(post);
-    setCommentInput('');
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [hasMore, nextCursor, isLoadingMore, isLoadingFeed, feedError, fetchFeedPage]);
+
+  const handleVideoVisibilityChange = useCallback((postId: string, isVisible: boolean) => {
+    setVisibleVideoIds((prev) => {
+      if (Boolean(prev[postId]) === isVisible) return prev;
+      return { ...prev, [postId]: isVisible };
+    });
   }, []);
 
-  const handleRemovePost = useCallback((postId: string) => {
-    setPosts((prev) => prev.filter((p) => p.id !== postId));
-    showToast('Post removed from feed');
-  }, [showToast]);
+  const requireAuth = useCallback(
+    (actionLabel: string): boolean => {
+      if (user) return true;
+      showToast(`Sign in to ${actionLabel}`);
+      return false;
+    },
+    [user, showToast],
+  );
+
+  const handleToggleLike = useCallback(
+    async (postId: string) => {
+      if (!requireAuth('like posts')) return;
+      const target = posts.find((p) => p.id === postId);
+      if (!target) return;
+
+      const wasLiked = target.likedByMe;
+      const prevCount = target.likeCount;
+      const nextLiked = !wasLiked;
+      const optimisticCount = nextLiked ? prevCount + 1 : Math.max(0, prevCount - 1);
+
+      setPosts((prev) =>
+        prev.map((post) =>
+          post.id === postId
+            ? { ...post, likedByMe: nextLiked, likeCount: optimisticCount }
+            : post,
+        ),
+      );
+
+      const res = nextLiked ? await api.posts.like(postId) : await api.posts.unlike(postId);
+      if (res.success && res.data) {
+        setPosts((prev) =>
+          prev.map((post) =>
+            post.id === postId
+              ? {
+                  ...post,
+                  likedByMe: res.data!.liked,
+                  likeCount: res.data!.likeCount,
+                }
+              : post,
+          ),
+        );
+      } else {
+        setPosts((prev) =>
+          prev.map((post) =>
+            post.id === postId ? { ...post, likedByMe: wasLiked, likeCount: prevCount } : post,
+          ),
+        );
+        showToast(res.error?.message || 'Could not update like');
+      }
+    },
+    [posts, requireAuth, showToast],
+  );
+
+  const handleDoubleTap = useCallback(
+    async (postId: string) => {
+      setAnimatingHeartPostId(postId);
+      setTimeout(() => setAnimatingHeartPostId(null), 900);
+
+      if (!user) return;
+      const target = posts.find((p) => p.id === postId);
+      if (!target || target.likedByMe) return;
+
+      const prevCount = target.likeCount;
+      setPosts((prev) =>
+        prev.map((post) =>
+          post.id === postId
+            ? { ...post, likedByMe: true, likeCount: prevCount + 1 }
+            : post,
+        ),
+      );
+
+      const res = await api.posts.like(postId);
+      if (res.success && res.data) {
+        setPosts((prev) =>
+          prev.map((post) =>
+            post.id === postId
+              ? { ...post, likedByMe: res.data!.liked, likeCount: res.data!.likeCount }
+              : post,
+          ),
+        );
+      } else {
+        setPosts((prev) =>
+          prev.map((post) =>
+            post.id === postId ? { ...post, likedByMe: false, likeCount: prevCount } : post,
+          ),
+        );
+      }
+    },
+    [posts, user],
+  );
+
+  const handleToggleSave = useCallback(
+    async (postId: string) => {
+      if (!requireAuth('save posts')) return;
+      const target = posts.find((p) => p.id === postId);
+      if (!target) return;
+
+      const wasSaved = target.savedByMe;
+      const nextSaved = !wasSaved;
+
+      setPosts((prev) =>
+        prev.map((post) => (post.id === postId ? { ...post, savedByMe: nextSaved } : post)),
+      );
+      showToast(nextSaved ? 'Saved to bookmarks' : 'Removed from bookmarks');
+
+      const res = nextSaved ? await api.posts.save(postId) : await api.posts.unsave(postId);
+      if (!res.success) {
+        setPosts((prev) =>
+          prev.map((post) => (post.id === postId ? { ...post, savedByMe: wasSaved } : post)),
+        );
+        showToast(res.error?.message || 'Could not update bookmark');
+      }
+    },
+    [posts, requireAuth, showToast],
+  );
+
+  const handleShare = useCallback(
+    async (post: Post) => {
+      const url =
+        typeof window !== 'undefined'
+          ? `${window.location.origin}/profile/${post.author.username}`
+          : '';
+      if (typeof window !== 'undefined' && navigator.clipboard) {
+        await navigator.clipboard.writeText(url || window.location.href);
+        showToast(`Link for @${post.author.username}'s post copied`);
+      } else {
+        showToast('Share link ready');
+      }
+    },
+    [showToast],
+  );
+
+  const handleToggleFollow = useCallback(
+    async (username: string) => {
+      if (!requireAuth('follow creators')) return;
+      const targetPost = posts.find((p) => p.author.username === username);
+      if (!targetPost) return;
+
+      const wasFollowing = targetPost.author.isFollowing;
+      const nextFollowing = !wasFollowing;
+
+      setPosts((prev) =>
+        prev.map((post) =>
+          post.author.username === username
+            ? { ...post, author: { ...post.author, isFollowing: nextFollowing } }
+            : post,
+        ),
+      );
+
+      const res = nextFollowing
+        ? await api.users.follow(username)
+        : await api.users.unfollow(username);
+
+      if (res.success && res.data) {
+        const confirmed = res.data.relationship.isFollowing;
+        setPosts((prev) =>
+          prev.map((post) =>
+            post.author.username === username
+              ? { ...post, author: { ...post.author, isFollowing: confirmed } }
+              : post,
+          ),
+        );
+        showToast(confirmed ? `Followed @${username}` : `Unfollowed @${username}`);
+      } else {
+        setPosts((prev) =>
+          prev.map((post) =>
+            post.author.username === username
+              ? { ...post, author: { ...post.author, isFollowing: wasFollowing } }
+              : post,
+          ),
+        );
+        showToast(res.error?.message || 'Could not update follow status');
+      }
+    },
+    [posts, requireAuth, showToast],
+  );
+
+  const handleVotePoll = useCallback(
+    async (postId: string, optionId: string) => {
+      if (!requireAuth('vote in polls')) return;
+
+      const res = await api.posts.votePoll(postId, optionId);
+      if (res.success && res.data) {
+        setPosts((prev) =>
+          prev.map((post) => (post.id === postId ? { ...post, poll: res.data! } : post)),
+        );
+        showToast('Vote recorded');
+      } else {
+        showToast(res.error?.message || 'Could not submit vote');
+      }
+    },
+    [requireAuth, showToast],
+  );
+
+  const handleOpenComments = useCallback(async (post: Post) => {
+    setActiveCommentPostId(post.id);
+    setCommentInput('');
+    setIsLoadingComments(true);
+
+    const res = await api.posts.getComments(post.id, { limit: 30 });
+    if (res.success && res.data) {
+      const mappedComments = res.data.items.map(mapCommentDtoToItem);
+      setPosts((prev) =>
+        prev.map((p) => (p.id === post.id ? { ...p, comments: mappedComments } : p)),
+      );
+    }
+    setIsLoadingComments(false);
+  }, []);
+
+  const handleRemovePost = useCallback(
+    (postId: string) => {
+      setPosts((prev) => prev.filter((p) => p.id !== postId));
+      showToast('Post removed from feed');
+    },
+    [showToast],
+  );
+
+  const handleDeletePost = useCallback(
+    async (postId: string) => {
+      if (!requireAuth('delete your post')) return;
+      const res = await api.posts.delete(postId);
+      if (res.success) {
+        setPosts((prev) => prev.filter((p) => p.id !== postId));
+        showToast('Post deleted');
+      } else {
+        showToast(res.error?.message || 'Failed to delete post');
+      }
+    },
+    [requireAuth, showToast],
+  );
 
   const handleReport = useCallback((post: Post) => {
     setReportingPost(post);
   }, []);
 
-  const handleReportSubmit = useCallback((_post: Post, _comment: string) => {
-    showToast('Report submitted. Thank you for your feedback.');
-  }, [showToast]);
+  const handleReportSubmit = useCallback(
+    (_post: Post, _comment: string) => {
+      showToast('Report submitted. Thank you for your feedback.');
+    },
+    [showToast],
+  );
 
-  const handleAddComment = (e: React.FormEvent) => {
+  const activeCommentPost = useMemo(
+    () => posts.find((p) => p.id === activeCommentPostId) ?? null,
+    [posts, activeCommentPostId],
+  );
+
+  const handleAddComment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!commentInput.trim() || !activeCommentPost) return;
+    if (!commentInput.trim() || !activeCommentPost || isSubmittingComment) return;
+    if (!requireAuth('post a comment')) return;
 
-    const newComment: CommentItem = {
-      id: Date.now().toString(),
-      user: 'you',
-      text: commentInput.trim(),
-      timeAgo: 'Just now',
-    };
+    const text = commentInput.trim();
+    setIsSubmittingComment(true);
+    const res = await api.posts.addComment(activeCommentPost.id, { text });
+    setIsSubmittingComment(false);
 
-    setPosts((prev) =>
-      prev.map((post) => {
-        if (post.id === activeCommentPost.id) {
-          const updatedComments = [...post.comments, newComment];
-          const updatedPost = {
-            ...post,
-            comments: updatedComments,
-            commentCount: post.commentCount + 1,
-          };
-          setActiveCommentPost(updatedPost);
-          return updatedPost;
-        }
-        return post;
-      })
-    );
-
-    setCommentInput('');
-    showToast('Comment posted');
+    if (res.success && res.data) {
+      const created: CommentItem = mapCommentDtoToItem(res.data);
+      setPosts((prev) =>
+        prev.map((post) =>
+          post.id === activeCommentPost.id
+            ? {
+                ...post,
+                comments: [...post.comments, created],
+                commentCount: post.commentCount + 1,
+              }
+            : post,
+        ),
+      );
+      setCommentInput('');
+      showToast('Comment posted');
+    } else {
+      showToast(res.error?.message || 'Failed to post comment');
+    }
   };
 
-  // Filter posts based on active tab and search query
+  // Client-side search filtering over loaded feed posts (q param is intentionally omitted from API)
   const displayedPosts = useMemo(() => {
+    if (!searchQuery.trim()) return posts;
+    const q = searchQuery.toLowerCase();
     return posts.filter((post) => {
-      if (activeTab === 'following' && !post.author.isFollowing) {
-        return false;
-      }
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const matchAuthor = post.author.username.toLowerCase().includes(q) || post.author.displayName.toLowerCase().includes(q);
-        const matchLocation = post.author.location.toLowerCase().includes(q);
-        const matchCaption = post.caption.toLowerCase().includes(q);
-        const matchTags = post.tags?.some((t) => t.toLowerCase().includes(q));
-        return matchAuthor || matchLocation || matchCaption || matchTags;
-      }
-      return true;
+      const matchAuthor =
+        post.author.username.toLowerCase().includes(q) ||
+        post.author.displayName.toLowerCase().includes(q);
+      const matchLocation = post.author.location.toLowerCase().includes(q);
+      const matchCaption = post.caption.toLowerCase().includes(q);
+      const matchTags = post.tags?.some((t) => t.toLowerCase().includes(q));
+      const matchPoll = post.poll?.question.toLowerCase().includes(q);
+      return matchAuthor || matchLocation || matchCaption || matchTags || matchPoll;
     });
-  }, [posts, activeTab, searchQuery]);
+  }, [posts, searchQuery]);
+
+  // Determine the single visible video/reel post allowed to play at once
+  const activeVideoPostId = useMemo(() => {
+    const firstVisible = displayedPosts.find((p) => {
+      const t = p.type ?? 'IMAGE';
+      const isVideo =
+        t === 'REEL' || t === 'VIDEO' || p.media?.some((m) => m.type === 'VIDEO');
+      return isVideo && visibleVideoIds[p.id];
+    });
+    return firstVisible?.id ?? null;
+  }, [displayedPosts, visibleVideoIds]);
 
   const filteredStories = useMemo(() => {
     return searchQuery
@@ -257,8 +538,8 @@ export function HomeFeedClient({
       : feedStories;
   }, [feedStories, searchQuery]);
 
-  // Avoid CLS: while auth is loading, match the server-rendered session hint
   const showLoggedOutBanner = isLoading ? !hasSessionCookie : !user;
+  const isLoggedOutFollowingTab = !isLoading && !user && activeTab === 'following';
 
   return (
     <div className="flex-1 flex flex-col bg-white select-none relative pb-4 md:pb-8">
@@ -267,7 +548,6 @@ export function HomeFeedClient({
 
       {/* 1. Top Header Bar (Mobile only; desktop uses SideNav) */}
       <header className="md:hidden w-full h-12 px-3 xs:px-4 flex items-center justify-between bg-white shrink-0 sticky top-0 z-30 border-b border-slate-50">
-        {/* Left: Brand Knot circular emblem */}
         <button
           type="button"
           onClick={() => showToast('SocialFeed v1.0')}
@@ -286,12 +566,10 @@ export function HomeFeedClient({
           />
         </button>
 
-        {/* Center: SocialFeed brand title */}
         <h1 className="text-[19px] font-bold text-blue-600 tracking-tight text-center truncate px-2">
           SocialFeed
         </h1>
 
-        {/* Right: User avatar with blue ring OR Login button */}
         {isLoading && hasSessionCookie ? (
           <div className="w-8 h-8 rounded-full bg-slate-100 animate-pulse shrink-0" />
         ) : user ? (
@@ -328,11 +606,10 @@ export function HomeFeedClient({
         )}
       </header>
 
-      {/* Main Responsive Workspace (Centered Feed + Desktop Right Rail) */}
+      {/* Main Responsive Workspace */}
       <div className="w-full max-w-[1060px] mx-auto flex-1 flex flex-col xl:flex-row xl:items-start xl:justify-center xl:gap-8 md:px-6 md:py-5">
         {/* Primary Feed Column */}
         <div className="w-full max-w-[630px] mx-auto xl:mx-0 flex-1 min-w-0 flex flex-col">
-          {/* Top Banner when user profile is not available (shown inline below xl, or in right rail on xl+) */}
           {showLoggedOutBanner && (
             <div className="mx-3 xs:mx-4 md:mx-0 mt-2 md:mt-0 mb-2 md:mb-4 p-3 bg-blue-50/80 border border-blue-100 rounded-2xl flex items-center justify-between gap-3 shadow-xs xl:hidden">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -357,7 +634,7 @@ export function HomeFeedClient({
             </div>
           )}
 
-          {/* 2. Search Bar with Smart Dropdown */}
+          {/* 2. Search Bar */}
           <div className="px-3 xs:px-4 md:px-0 pt-2 md:pt-0 pb-3 shrink-0">
             <SearchBar
               placeholder="Search feed, creators, and tags..."
@@ -379,36 +656,38 @@ export function HomeFeedClient({
             )}
           </div>
 
-          {/* 3. Stories Row */}
-          <div className="px-3 xs:px-4 md:px-0 pb-2 md:pb-3 flex items-start gap-2.5 md:gap-3.5 overflow-x-auto no-scrollbar shrink-0">
-            {filteredStories.map((story, index) => (
-              <Link
-                key={story.id}
-                href={`/stories/${story.username}`}
-                className="flex flex-col items-center gap-1 shrink-0 cursor-pointer group"
-                aria-label={`View @${story.username}'s story`}
-              >
-                <div className="w-[46px] h-[58px] md:w-[54px] md:h-[68px] rounded-[13px] md:rounded-2xl border-2 border-blue-500 overflow-hidden shadow-xs group-hover:scale-105 group-active:scale-95 transition-transform shrink-0">
-                  <Image
-                    src={story.image}
-                    alt={story.username}
-                    width={54}
-                    height={68}
-                    sizes="54px"
-                    quality={75}
-                    loading={index < 6 ? 'eager' : 'lazy'}
-                    className="w-full h-full object-cover block"
-                  />
-                </div>
-                <span className="text-[10px] md:text-[11px] text-slate-500 tracking-tight font-normal truncate max-w-[52px] md:max-w-[60px] text-center">
-                  {story.username}
-                </span>
-              </Link>
-            ))}
-          </div>
+          {/* 3. Live Stories Row */}
+          {filteredStories.length > 0 && (
+            <div className="px-3 xs:px-4 md:px-0 pb-2 md:pb-3 flex items-start gap-2.5 md:gap-3.5 overflow-x-auto no-scrollbar shrink-0">
+              {filteredStories.map((story, index) => (
+                <Link
+                  key={story.id}
+                  href={`/stories/${story.username}`}
+                  className="flex flex-col items-center gap-1 shrink-0 cursor-pointer group"
+                  aria-label={`View @${story.username}'s story`}
+                >
+                  <div className="w-[46px] h-[58px] md:w-[54px] md:h-[68px] rounded-[13px] md:rounded-2xl border-2 border-blue-500 overflow-hidden shadow-xs group-hover:scale-105 group-active:scale-95 transition-transform shrink-0">
+                    <Image
+                      src={story.image}
+                      alt={story.username}
+                      width={54}
+                      height={68}
+                      sizes="54px"
+                      quality={75}
+                      loading={index < 6 ? 'eager' : 'lazy'}
+                      className="w-full h-full object-cover block"
+                    />
+                  </div>
+                  <span className="text-[10px] md:text-[11px] text-slate-500 tracking-tight font-normal truncate max-w-[52px] md:max-w-[60px] text-center">
+                    {story.username}
+                  </span>
+                </Link>
+              ))}
+            </div>
+          )}
 
-          {/* 4. Section Tabs: "For you" / "Following" */}
-          <div className="px-3 xs:px-4 md:px-0 py-2 md:py-3 flex items-center justify-between shrink-0 border-b border-slate-100 md:border-b-0">
+          {/* 4. Section Tabs: "For you" / "Following" + Content Filter Pills */}
+          <div className="px-3 xs:px-4 md:px-0 pt-2 pb-2 flex items-center justify-between shrink-0">
             <button
               type="button"
               onClick={() => setActiveTab('for-you')}
@@ -434,64 +713,184 @@ export function HomeFeedClient({
             </button>
           </div>
 
-          {/* 5. Main Feed Posts (10 Unique Creators) */}
+          {/* Type Filter Chips */}
+          <div
+            className="px-3 xs:px-4 md:px-0 pb-3 flex items-center gap-1.5 overflow-x-auto no-scrollbar border-b border-slate-100 md:border-b-0 shrink-0"
+            role="tablist"
+            aria-label="Filter feed by content type"
+          >
+            {TYPE_FILTER_OPTIONS.map((opt) => {
+              const selected = typeFilter === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => setTypeFilter(opt.value)}
+                  className={`px-3 py-1 rounded-full text-xs font-semibold transition-colors shrink-0 ${
+                    selected
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* 5. Main Feed Content */}
           <div className="flex-1 flex flex-col divide-y divide-slate-100 md:divide-y-0 md:gap-5">
-            {displayedPosts.length > 0 ? (
-              displayedPosts.map((post, index) => (
-                <PostCard
-                  key={post.id}
-                  post={post}
-                  isPriority={index === 0}
-                  animatingHeart={animatingHeartPostId === post.id}
-                  onToggleLike={handleToggleLike}
-                  onDoubleTap={handleDoubleTap}
-                  onToggleSave={handleToggleSave}
-                  onShare={handleShare}
-                  onToggleFollow={handleToggleFollow}
-                  onOpenComments={handleOpenComments}
-                  onSearchTag={(tag) => setSearchQuery(tag)}
-                  onReport={handleReport}
-                  onRemove={handleRemovePost}
-                />
-              ))
+            {isLoggedOutFollowingTab ? (
+              <div className="p-8 text-center flex flex-col items-center justify-center min-h-[300px] space-y-3">
+                <div className="w-12 h-12 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center">
+                  <LogIn className="w-5 h-5" />
+                </div>
+                <h3 className="text-sm font-bold text-slate-900">Sign in for Following</h3>
+                <p className="text-xs text-slate-500 max-w-[260px]">
+                  Sign in to see posts, reels, and polls from creators you follow.
+                </p>
+                <Link
+                  href="/login"
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-full shadow-xs transition-colors"
+                >
+                  Sign In
+                </Link>
+              </div>
+            ) : isLoadingFeed && posts.length === 0 ? (
+              <div data-testid="feed-loading-skeleton" className="space-y-4 py-4 px-3 xs:px-4 md:px-0">
+                {[0, 1].map((i) => (
+                  <div
+                    key={i}
+                    className="rounded-2xl border border-slate-100 p-4 space-y-3 bg-white"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-full bg-slate-200 animate-pulse" />
+                      <div className="space-y-1.5 flex-1">
+                        <div className="h-3 w-28 bg-slate-200 rounded animate-pulse" />
+                        <div className="h-2.5 w-20 bg-slate-100 rounded animate-pulse" />
+                      </div>
+                    </div>
+                    <div className="h-56 w-full bg-slate-100 rounded-xl animate-pulse" />
+                  </div>
+                ))}
+              </div>
+            ) : feedError && posts.length === 0 ? (
+              <div
+                data-testid="feed-error-state"
+                className="p-8 text-center flex flex-col items-center justify-center min-h-[300px] space-y-3"
+              >
+                <div className="w-12 h-12 rounded-full bg-red-50 text-red-500 flex items-center justify-center">
+                  <AlertCircle className="w-6 h-6" />
+                </div>
+                <h3 className="text-sm font-bold text-slate-900">Failed to load feed</h3>
+                <p className="text-xs text-slate-500 max-w-[260px]">{feedError}</p>
+                <button
+                  type="button"
+                  onClick={() => fetchFeedPage({ reset: true })}
+                  className="px-4 py-2 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Retry
+                </button>
+              </div>
+            ) : displayedPosts.length > 0 ? (
+              <>
+                {displayedPosts.map((post, index) => (
+                  <PostCard
+                    key={post.id}
+                    post={post}
+                    isPriority={index === 0}
+                    animatingHeart={animatingHeartPostId === post.id}
+                    isVideoActive={activeVideoPostId === post.id}
+                    onVideoVisibilityChange={handleVideoVisibilityChange}
+                    onToggleLike={handleToggleLike}
+                    onDoubleTap={handleDoubleTap}
+                    onToggleSave={handleToggleSave}
+                    onShare={handleShare}
+                    onToggleFollow={handleToggleFollow}
+                    onOpenComments={handleOpenComments}
+                    onSearchTag={(tag) => setSearchQuery(tag)}
+                    onReport={handleReport}
+                    onRemove={handleRemovePost}
+                    onDeletePost={handleDeletePost}
+                    onVotePoll={handleVotePoll}
+                  />
+                ))}
+
+                {/* Infinite Scroll Sentinel / Footer */}
+                <div ref={loadMoreRef} className="py-6 text-center text-xs text-slate-400">
+                  {isLoadingMore ? (
+                    <span className="inline-flex items-center gap-1.5">
+                      <Loader2 className="w-4 h-4 animate-spin text-blue-500" />
+                      Loading more posts...
+                    </span>
+                  ) : hasMore ? (
+                    <button
+                      type="button"
+                      onClick={() => nextCursor && fetchFeedPage({ reset: false, cursor: nextCursor })}
+                      className="text-blue-600 font-semibold hover:underline"
+                    >
+                      Load more
+                    </button>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5">
+                      <Sparkles className="w-4 h-4 text-blue-500" />
+                      You&apos;ve viewed all {displayedPosts.length} posts!
+                    </span>
+                  )}
+                </div>
+              </>
             ) : (
-              /* Empty Search / Following Tab State */
-              <div className="p-8 text-center flex flex-col items-center justify-center min-h-[300px] space-y-2">
+              <div
+                data-testid="feed-empty-state"
+                className="p-8 text-center flex flex-col items-center justify-center min-h-[300px] space-y-2.5"
+              >
                 <div className="w-12 h-12 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center">
                   <Sparkles className="w-6 h-6" />
                 </div>
                 <h3 className="text-sm font-bold text-slate-900">
-                  {activeTab === 'following' ? 'No Following Posts Yet' : 'No Results Found'}
+                  {searchQuery
+                    ? 'No Results Found'
+                    : activeTab === 'following'
+                      ? 'No Following Posts Yet'
+                      : 'No Posts Yet'}
                 </h3>
                 <p className="text-xs text-slate-500 max-w-[260px]">
-                  {activeTab === 'following'
-                    ? 'Follow more creators from "For you" to see their updates here.'
-                    : `We couldn't find any posts matching "${searchQuery}".`}
+                  {searchQuery
+                    ? `We couldn't find any posts matching "${searchQuery}".`
+                    : activeTab === 'following'
+                      ? 'Follow more creators from "For you" to see their updates here.'
+                      : 'Share a post, reel, text update, or poll to kick off the feed.'}
                 </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab('for-you');
-                    setSearchQuery('');
-                  }}
-                  className="text-xs font-semibold text-blue-600 hover:underline pt-2"
-                >
-                  Reset Filters
-                </button>
-              </div>
-            )}
-
-            {/* Feed Footer */}
-            {displayedPosts.length > 0 && (
-              <div className="py-8 text-center text-xs text-slate-400 flex items-center justify-center gap-1.5">
-                <Sparkles className="w-4 h-4 text-blue-500" />
-                <span>You&apos;ve viewed all {displayedPosts.length} posts!</span>
+                {searchQuery || activeTab === 'following' || typeFilter !== 'ALL' ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('for-you');
+                      setTypeFilter('ALL');
+                      setSearchQuery('');
+                    }}
+                    className="text-xs font-semibold text-blue-600 hover:underline pt-1"
+                  >
+                    Reset Filters
+                  </button>
+                ) : (
+                  <Link
+                    href="/create"
+                    className="mt-1 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-full inline-flex items-center gap-1.5 shadow-xs"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Create Post
+                  </Link>
+                )}
               </div>
             )}
           </div>
         </div>
 
-        {/* Desktop Right Rail (1280px+ / 1440px+) */}
+        {/* Desktop Right Rail (1280px+) */}
         <aside className="hidden xl:flex flex-col gap-4 w-72 desktop:w-80 shrink-0 sticky top-6">
           {showLoggedOutBanner ? (
             <div className="p-4 bg-blue-50/80 border border-blue-100 rounded-2xl flex flex-col gap-3 shadow-xs">
@@ -552,34 +951,38 @@ export function HomeFeedClient({
                 Watch all
               </Link>
             </div>
-            <div className="space-y-2.5">
-              {filteredStories.slice(0, 5).map((story) => (
-                <Link
-                  key={`rail-${story.id}`}
-                  href={`/stories/${story.username}`}
-                  className="flex items-center gap-3 p-1.5 -mx-1.5 rounded-xl hover:bg-slate-50 transition-colors"
-                >
-                  <div className="w-9 h-9 rounded-full ring-2 ring-blue-500 overflow-hidden shrink-0">
-                    <Image
-                      src={story.image}
-                      alt={story.username}
-                      width={36}
-                      height={36}
-                      sizes="36px"
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold text-slate-900 truncate">
-                      @{story.username}
-                    </p>
-                    <p className="text-[11px] text-slate-400 truncate">
-                      {story.stories.length} {story.stories.length === 1 ? 'story' : 'stories'}
-                    </p>
-                  </div>
-                </Link>
-              ))}
-            </div>
+            {filteredStories.length > 0 ? (
+              <div className="space-y-2.5">
+                {filteredStories.slice(0, 5).map((story) => (
+                  <Link
+                    key={`rail-${story.id}`}
+                    href={`/stories/${story.username}`}
+                    className="flex items-center gap-3 p-1.5 -mx-1.5 rounded-xl hover:bg-slate-50 transition-colors"
+                  >
+                    <div className="w-9 h-9 rounded-full ring-2 ring-blue-500 overflow-hidden shrink-0">
+                      <Image
+                        src={story.image}
+                        alt={story.username}
+                        width={36}
+                        height={36}
+                        sizes="36px"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-semibold text-slate-900 truncate">
+                        @{story.username}
+                      </p>
+                      <p className="text-[11px] text-slate-400 truncate">
+                        {story.stories.length} {story.stories.length === 1 ? 'story' : 'stories'}
+                      </p>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-400">No active stories right now.</p>
+            )}
           </div>
         </aside>
       </div>
@@ -597,7 +1000,7 @@ export function HomeFeedClient({
       {/* Interactive Comments Drawer / Modal */}
       <ResponsiveDialog
         isOpen={Boolean(activeCommentPost)}
-        onClose={() => setActiveCommentPost(null)}
+        onClose={() => setActiveCommentPostId(null)}
         maxWidth="md"
         ariaLabel="Comments"
         className="p-4 xs:p-5"
@@ -614,7 +1017,7 @@ export function HomeFeedClient({
               </div>
               <button
                 type="button"
-                onClick={() => setActiveCommentPost(null)}
+                onClick={() => setActiveCommentPostId(null)}
                 className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-full shrink-0"
                 aria-label="Close comments"
               >
@@ -623,17 +1026,25 @@ export function HomeFeedClient({
             </div>
 
             <div className="flex-1 overflow-y-auto py-3 space-y-3 max-h-64 md:max-h-80 no-scrollbar">
-              {activeCommentPost.comments.map((c) => (
-                <div key={c.id} className="text-xs space-y-0.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-slate-900 truncate">
-                      @{c.user}
-                    </span>
-                    <span className="text-[10px] text-slate-400 shrink-0">{c.timeAgo}</span>
-                  </div>
-                  <p className="text-slate-600 break-words">{c.text}</p>
+              {isLoadingComments ? (
+                <div className="py-6 flex justify-center text-slate-400">
+                  <Loader2 className="w-5 h-5 animate-spin" />
                 </div>
-              ))}
+              ) : activeCommentPost.comments.length === 0 ? (
+                <p className="text-xs text-slate-400 text-center py-6">
+                  No comments yet. Be the first to comment!
+                </p>
+              ) : (
+                activeCommentPost.comments.map((c) => (
+                  <div key={c.id} className="text-xs space-y-0.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-900 truncate">@{c.user}</span>
+                      <span className="text-[10px] text-slate-400 shrink-0">{c.timeAgo}</span>
+                    </div>
+                    <p className="text-slate-600 break-words">{c.text}</p>
+                  </div>
+                ))
+              )}
             </div>
 
             <form
@@ -650,9 +1061,9 @@ export function HomeFeedClient({
               <button
                 type="submit"
                 className="text-xs font-semibold text-blue-600 px-3 py-2 disabled:opacity-50 shrink-0"
-                disabled={!commentInput.trim()}
+                disabled={!commentInput.trim() || isSubmittingComment}
               >
-                Post
+                {isSubmittingComment ? 'Posting...' : 'Post'}
               </button>
             </form>
           </>

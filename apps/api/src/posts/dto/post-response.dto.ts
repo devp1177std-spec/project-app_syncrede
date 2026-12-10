@@ -6,6 +6,11 @@ export class PostMediaResponseDto {
   @ApiPropertyOptional({ nullable: true }) path?: string | null;
   @ApiPropertyOptional({ nullable: true }) thumbnailUrl?: string | null;
   @ApiProperty({ enum: ['IMAGE', 'VIDEO'] }) type: 'IMAGE' | 'VIDEO';
+  @ApiPropertyOptional({ nullable: true }) mimeType?: string | null;
+  @ApiPropertyOptional({ nullable: true }) size?: number | null;
+  @ApiPropertyOptional({ nullable: true }) width?: number | null;
+  @ApiPropertyOptional({ nullable: true }) height?: number | null;
+  @ApiPropertyOptional({ nullable: true }) durationMs?: number | null;
   @ApiProperty({ enum: ['UPLOADING', 'PROCESSING', 'READY', 'FAILED'] })
   processingStatus: 'UPLOADING' | 'PROCESSING' | 'READY' | 'FAILED';
   @ApiProperty() order: number;
@@ -66,7 +71,9 @@ export class FeedPostResponseDto {
   @ApiPropertyOptional({ nullable: true }) location?: string | null;
   @ApiProperty({ type: [String] }) tags: string[];
   @ApiProperty({ type: () => [PostMediaResponseDto] }) media: PostMediaResponseDto[];
+  @ApiPropertyOptional({ nullable: true }) durationMs?: number | null;
   @ApiProperty({ enum: ['UPLOADING', 'PROCESSING', 'READY', 'FAILED'] }) processingStatus: string;
+  @ApiPropertyOptional({ nullable: true }) processingError?: string | null;
   @ApiPropertyOptional({ type: () => PostPollResponseDto, nullable: true }) poll?: PostPollResponseDto | null;
   @ApiProperty() likeCount: number;
   @ApiProperty() commentCount: number;
@@ -74,6 +81,8 @@ export class FeedPostResponseDto {
   @ApiProperty() viewCount: number;
   @ApiProperty() likedByMe: boolean;
   @ApiProperty() savedByMe: boolean;
+  @ApiPropertyOptional({ type: () => [PostCommentResponseDto] })
+  commentsPreview?: PostCommentResponseDto[];
   @ApiProperty() createdAt: string;
   @ApiProperty() updatedAt: string;
 }

@@ -14,6 +14,7 @@ import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
 import { StoriesModule } from './stories/stories.module';
 import { PostsModule } from './posts/posts.module';
+import { FeedModule } from './feed/feed.module';
 
 import { GlobalExceptionFilter } from './common/filters/global-exception.filter';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor';
@@ -75,6 +76,7 @@ import { RedisThrottlerStorageService } from './common/guards/redis-throttler-st
     UsersModule,
     StoriesModule,
     PostsModule,
+    FeedModule,
   ],
   providers: [
     {

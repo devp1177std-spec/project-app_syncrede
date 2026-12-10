@@ -3,6 +3,8 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import type { Socket } from 'socket.io-client';
+import { useAuth } from '@/providers/auth-provider';
+import { auth } from '@/lib/firebase/client';
 
 interface SocketContextValue {
   socket: Socket | null;
@@ -42,46 +44,69 @@ function resolveSocketUrl(): string {
 
 export function SocketProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const { user } = useAuth();
   const [socket, setSocket] = useState<Socket | null>(null);
   const [isConnected, setIsConnected] = useState(false);
 
   useEffect(() => {
-    // Only load socket.io-client and connect on real-time routes
-    const needsSocket = pathname.startsWith('/chat') || pathname.startsWith('/social');
-    if (!needsSocket) {
+    const needsSocket =
+      pathname === '/' ||
+      pathname.startsWith('/chat') ||
+      pathname.startsWith('/social') ||
+      pathname.startsWith('/create') ||
+      pathname.startsWith('/live');
+
+    // Server rejects anonymous sockets; connect only when authenticated
+    if (!needsSocket || !user) {
       return;
     }
 
     let cancelled = false;
     let socketInstance: Socket | null = null;
 
-    import('socket.io-client')
-      .then(({ io }) => {
-        if (cancelled) return;
-        const socketUrl = resolveSocketUrl();
-        socketInstance = io(socketUrl, {
-          withCredentials: true,
-          autoConnect: true,
-          reconnectionAttempts: 3,
-          reconnectionDelay: 1500,
-          transports: ['websocket', 'polling'],
-        });
+    const connect = async () => {
+      let token: string | undefined;
+      if (auth.currentUser) {
+        try {
+          token = await auth.currentUser.getIdToken(false);
+        } catch {
+          token = undefined;
+        }
+      }
+      if (!token && typeof window !== 'undefined') {
+        token = localStorage.getItem('social_auth_token') || undefined;
+      }
+      if (!token || cancelled) return;
 
-        socketInstance.on('connect', () => {
-          if (!cancelled) setIsConnected(true);
-        });
+      const { io } = await import('socket.io-client');
+      if (cancelled) return;
 
-        socketInstance.on('disconnect', () => {
-          if (!cancelled) setIsConnected(false);
-        });
+      const socketUrl = resolveSocketUrl();
+      socketInstance = io(socketUrl, {
+        withCredentials: true,
+        autoConnect: true,
+        auth: { token },
+        reconnectionAttempts: 3,
+        reconnectionDelay: 1500,
+        transports: ['websocket', 'polling'],
+      });
 
-        socketInstance.on('connect_error', () => {
-          if (!cancelled) setIsConnected(false);
-        });
+      socketInstance.on('connect', () => {
+        if (!cancelled) setIsConnected(true);
+      });
 
-        setSocket(socketInstance);
-      })
-      .catch(() => {});
+      socketInstance.on('disconnect', () => {
+        if (!cancelled) setIsConnected(false);
+      });
+
+      socketInstance.on('connect_error', () => {
+        if (!cancelled) setIsConnected(false);
+      });
+
+      setSocket(socketInstance);
+    };
+
+    connect().catch(() => {});
 
     return () => {
       cancelled = true;
@@ -91,7 +116,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       setSocket(null);
       setIsConnected(false);
     };
-  }, [pathname]);
+  }, [pathname, user?.id]);
 
   return (
     <SocketContext.Provider value={{ socket, isConnected }}>

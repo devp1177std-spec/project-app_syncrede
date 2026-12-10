@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import { useCamera } from '@/hooks/use-camera';
 import { apiClient } from '@/lib/api-client';
+import { useSocket } from '@/providers/socket-provider';
+import { SocketEvents, type LiveCommentDto } from '@social/types';
 import { Spinner } from '@/components/ui/spinner';
 import { ToastBanner } from '@/components/ui/toast-banner';
 import { AudioSelectorSheet, AudioTrack } from './audio-selector-sheet';
@@ -95,11 +97,26 @@ function ReelsAudioWaveform({ active }: { active: boolean }) {
   );
 }
 
-function LiveChatOverlay({ isStreaming }: { isStreaming: boolean }) {
+function LiveChatOverlay({
+  isStreaming,
+  messages,
+}: {
+  isStreaming: boolean;
+  messages: Array<{ id: string; user: string; text: string }>;
+}) {
   if (isStreaming) {
+    if (messages.length === 0) {
+      return (
+        <div className="px-4 pb-3">
+          <span className="inline-block bg-black/35 backdrop-blur-sm px-3 py-1.5 rounded-full border border-white/10 text-xs text-white/75">
+            Live chat is open — waiting for comments...
+          </span>
+        </div>
+      );
+    }
     return (
-      <div className="flex flex-col gap-2.5 items-start px-4 pb-3">
-        {SIMULATED_LIVE_MESSAGES.map((msg) => (
+      <div className="flex flex-col gap-2.5 items-start px-4 pb-3 max-h-40 overflow-y-auto no-scrollbar">
+        {messages.map((msg) => (
           <div key={msg.id} className="flex items-center gap-2.5 bg-black/35 backdrop-blur-sm px-3 py-1.5 rounded-full border border-white/10">
             <div className="w-6 h-6 rounded-full bg-blue-500/80 flex items-center justify-center text-[10px] font-bold text-white shrink-0">
               {msg.user[0].toUpperCase()}
@@ -147,10 +164,13 @@ export function CreateCameraView({
   const [countdownRemaining, setCountdownRemaining] = useState<number | null>(null);
 
   // Live controls
+  const { socket } = useSocket();
   const [isLiveStreaming, setIsLiveStreaming] = useState(false);
+  const [activeLiveId, setActiveLiveId] = useState<string | null>(null);
   const [isLiveMicMuted, setIsLiveMicMuted] = useState(false);
-  const [liveViewerCount, setLiveViewerCount] = useState(24);
+  const [liveViewerCount, setLiveViewerCount] = useState(0);
   const [liveElapsedSec, setLiveElapsedSec] = useState(0);
+  const [liveComments, setLiveComments] = useState<Array<{ id: string; user: string; text: string }>>([]);
 
   const activeMaxDurationMs = createTab === 'reels' ? reelsDurationSec * 1000 : 15000;
 
@@ -266,7 +286,7 @@ export function CreateCameraView({
     isConfirmExitOpen,
   ]);
 
-  // Live timer & simulated viewer fluctuation when live stream is active
+  // Live elapsed timer when live stream is active
   useEffect(() => {
     if (!isLiveStreaming) {
       setLiveElapsedSec(0);
@@ -274,10 +294,49 @@ export function CreateCameraView({
     }
     const timer = setInterval(() => {
       setLiveElapsedSec((prev) => prev + 1);
-      setLiveViewerCount((prev) => Math.max(18, prev + (Math.random() > 0.45 ? 1 : -1)));
     }, 1000);
     return () => clearInterval(timer);
   }, [isLiveStreaming]);
+
+  // Real-time viewer count & live chat over Socket.IO while broadcasting
+  useEffect(() => {
+    if (!isLiveStreaming || !activeLiveId || !socket) return;
+
+    socket.emit(SocketEvents.LIVE_JOIN, { liveId: activeLiveId }, (ack?: { viewerCount?: number }) => {
+      if (typeof ack?.viewerCount === 'number') {
+        setLiveViewerCount(ack.viewerCount);
+      }
+    });
+
+    const hbTimer = setInterval(() => {
+      socket.emit(SocketEvents.LIVE_HEARTBEAT, { liveId: activeLiveId });
+    }, 20000);
+
+    const onViewerCount = (payload: { liveId: string; viewerCount: number }) => {
+      if (payload.liveId === activeLiveId) {
+        setLiveViewerCount(payload.viewerCount);
+      }
+    };
+
+    const onNewComment = (comment: LiveCommentDto) => {
+      if (comment.liveSessionId !== activeLiveId) return;
+      setLiveComments((prev) =>
+        prev.some((c) => c.id === comment.id)
+          ? prev
+          : [...prev, { id: comment.id, user: comment.username, text: comment.text }],
+      );
+    };
+
+    socket.on(SocketEvents.LIVE_VIEWER_COUNT, onViewerCount);
+    socket.on(SocketEvents.LIVE_NEW_COMMENT, onNewComment);
+
+    return () => {
+      clearInterval(hbTimer);
+      socket.emit(SocketEvents.LIVE_LEAVE, { liveId: activeLiveId });
+      socket.off(SocketEvents.LIVE_VIEWER_COUNT, onViewerCount);
+      socket.off(SocketEvents.LIVE_NEW_COMMENT, onNewComment);
+    };
+  }, [isLiveStreaming, activeLiveId, socket]);
 
   // Countdown timer effect for Reels
   useEffect(() => {
@@ -440,11 +499,23 @@ export function CreateCameraView({
   const handleCapture = async () => {
     if (createTab === 'live') {
       if (isLiveStreaming) {
+        if (activeLiveId) {
+          await apiClient.live.end(activeLiveId);
+        }
         setIsLiveStreaming(false);
+        setActiveLiveId(null);
+        setLiveComments([]);
         showToast('Live stream ended');
       } else {
+        const res = await apiClient.live.start({});
+        if (!res.success || !res.data) {
+          showToast(res.error?.message || 'Unable to start live stream.', 'error');
+          return;
+        }
+        setActiveLiveId(res.data.session.id);
         setIsLiveStreaming(true);
-        setLiveViewerCount(24);
+        setLiveViewerCount(res.data.session.viewerCount ?? 0);
+        setLiveComments([]);
         showToast('You are now LIVE!');
       }
       return;
@@ -1416,7 +1487,7 @@ export function CreateCameraView({
 
         {createTab === 'live' && (
           <div className="relative z-20">
-            <LiveChatOverlay isStreaming={isLiveStreaming} />
+            <LiveChatOverlay isStreaming={isLiveStreaming} messages={liveComments} />
           </div>
         )}
 

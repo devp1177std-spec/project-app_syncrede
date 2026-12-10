@@ -14,6 +14,7 @@ export const NOTIFICATION_JOBS = {
   POST_COMMENTED: 'notification:post_commented',
   POST_READY: 'notification:post_ready',
   POST_FAILED: 'notification:post_failed',
+  LIVE_STARTED: 'notification:live_started',
 } as const;
 
 // Stories Queue Job Names

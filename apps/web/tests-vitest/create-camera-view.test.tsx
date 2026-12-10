@@ -11,6 +11,10 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: mockPush, replace: vi.fn(), back: vi.fn() }),
 }));
 
+vi.mock('@/providers/socket-provider', () => ({
+  useSocket: () => ({ socket: null, isConnected: false }),
+}));
+
 vi.mock('@/hooks/use-camera', () => ({
   useCamera: () => ({
     status: 'ready',
@@ -185,5 +189,48 @@ describe('CreateCameraView M5 Wiring', () => {
       (globalThis as any).FileReader = originalFileReader;
       createElementSpy.mockRestore();
     }
+  });
+
+  it('starts and ends a Live stream via apiClient.live on the Live tab', async () => {
+    const startSpy = vi.spyOn(apiClient.live, 'start').mockResolvedValue({
+      success: true,
+      data: {
+        session: {
+          id: 'live-session-1',
+          hostId: 'u1',
+          host: {
+            id: 'u1',
+            username: 'host',
+            displayName: 'Host',
+            avatarUrl: null,
+            isVerified: false,
+          },
+          status: 'LIVE',
+          roomName: 'live_u1_1',
+          provider: 'mock',
+          viewerCount: 0,
+          peakViewerCount: 0,
+          startedAt: new Date().toISOString(),
+        },
+        livekitUrl: null,
+        token: 'mock-pub',
+      },
+    });
+    const endSpy = vi.spyOn(apiClient.live, 'end').mockResolvedValue({
+      success: true,
+      data: { id: 'live-session-1', status: 'ENDED' } as any,
+    });
+
+    render(<CreateCameraView initialTab="live" />);
+
+    const shutter = screen.getByRole('button', { name: /start live stream/i });
+    fireEvent.click(shutter);
+
+    await waitFor(() => expect(startSpy).toHaveBeenCalledWith({}));
+
+    const endBtn = await screen.findByRole('button', { name: /stop live stream/i });
+    fireEvent.click(endBtn);
+
+    await waitFor(() => expect(endSpy).toHaveBeenCalledWith('live-session-1'));
   });
 });

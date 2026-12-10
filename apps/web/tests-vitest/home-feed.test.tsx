@@ -57,6 +57,10 @@ vi.mock('@/providers/auth-provider', () => ({
   useAuth: () => mockAuthState,
 }));
 
+vi.mock('@/providers/socket-provider', () => ({
+  useSocket: () => ({ socket: null, isConnected: false }),
+}));
+
 // IntersectionObserver mock for one-at-a-time REEL playback
 type IOEntry = { target: Element; isIntersecting: boolean; intersectionRatio: number };
 const observerInstances: Array<{
@@ -126,6 +130,7 @@ describe('HomeFeedClient & PostCard M4 Integration', () => {
       isLoading: false,
     };
     vi.spyOn(api.stories, 'getFeed').mockResolvedValue({ success: true, data: [] });
+    vi.spyOn(api.live, 'getActive').mockResolvedValue({ success: true, data: [] });
   });
 
   it('renders error state with Retry button on API failure and recovers on Retry (no INITIAL_POSTS)', async () => {
@@ -346,5 +351,55 @@ describe('HomeFeedClient & PostCard M4 Integration', () => {
     });
 
     expect(playSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides Live Now strip when nobody is live and renders it above Stories when active lives exist', async () => {
+    const getActiveSpy = vi.spyOn(api.live, 'getActive').mockResolvedValueOnce({
+      success: true,
+      data: [],
+    });
+    vi.spyOn(api.feed, 'getFeed').mockResolvedValue({
+      success: true,
+      data: { items: [], hasMore: false },
+    });
+
+    const { unmount } = render(<HomeFeedClient hasSessionCookie={true} />);
+    await waitFor(() => expect(getActiveSpy).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('live-now-strip')).toBeNull();
+    unmount();
+
+    getActiveSpy.mockResolvedValueOnce({
+      success: true,
+      data: [
+        {
+          id: 'live-1',
+          hostId: 'host-1',
+          host: {
+            id: 'host-1',
+            username: 'livecreator',
+            displayName: 'Live Creator',
+            avatarUrl: '/avatar.png',
+            isVerified: true,
+          },
+          title: 'Live Studio Session',
+          status: 'LIVE',
+          roomName: 'live_host-1_123',
+          provider: 'mock',
+          viewerCount: 9,
+          peakViewerCount: 9,
+          startedAt: new Date().toISOString(),
+          endedAt: null,
+        },
+      ],
+    });
+    vi.spyOn(api.live, 'getComments').mockResolvedValue({ success: true, data: [] });
+
+    render(<HomeFeedClient hasSessionCookie={true} />);
+    const strip = await screen.findByTestId('live-now-strip');
+    expect(strip).toBeTruthy();
+    expect(screen.getByText('9 watching')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Join @livecreator live stream/i }));
+    expect(await screen.findByText('Live Stream Active (Mock Provider)')).toBeTruthy();
   });
 });

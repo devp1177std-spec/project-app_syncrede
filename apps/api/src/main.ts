@@ -5,6 +5,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module';
 import { verifyDependencies } from './common/dependency-check';
+import { RedisIoAdapter } from './realtime/redis-io.adapter';
 
 function isAllowedDevOrigin(origin: string): boolean {
   try {
@@ -45,20 +46,33 @@ async function bootstrap() {
     .filter(Boolean);
   const isDev = process.env.NODE_ENV !== 'production';
 
+  const corsOriginHandler = (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
+    if (!origin || configuredOrigins.includes(origin)) {
+      callback(null, true);
+      return;
+    }
+    if (isDev && isAllowedDevOrigin(origin)) {
+      callback(null, true);
+      return;
+    }
+    callback(new Error(`Origin ${origin} not allowed by CORS`));
+  };
+
   app.enableCors({
-    origin: (origin, callback) => {
-      if (!origin || configuredOrigins.includes(origin)) {
-        callback(null, true);
-        return;
-      }
-      if (isDev && isAllowedDevOrigin(origin)) {
-        callback(null, true);
-        return;
-      }
-      callback(new Error(`Origin ${origin} not allowed by CORS`));
-    },
+    origin: corsOriginHandler,
     credentials: true,
   });
+
+  const redisIoAdapter = new RedisIoAdapter(app, {
+    origin: corsOriginHandler,
+    credentials: true,
+  });
+  try {
+    await redisIoAdapter.connectToRedis(process.env.REDIS_URL || 'redis://localhost:6379');
+    app.useWebSocketAdapter(redisIoAdapter);
+  } catch (err: any) {
+    pinoLogger.warn(`Socket.IO Redis adapter connection failed, falling back to default adapter: ${err?.message}`);
+  }
 
   app.useGlobalPipes(
     new ValidationPipe({
@@ -78,6 +92,7 @@ async function bootstrap() {
     .addTag('users', 'User profile, social follow graph, grid posts, and moderation')
     .addTag('posts', 'Posts, reels, polls, likes, saves, and comments')
     .addTag('feed', 'Mixed home feed and discovery streams')
+    .addTag('live', 'Live streaming sessions, viewer counts, and live comments')
     .addTag('stories', '24-hour disappearing stories and story polls')
     .addTag('admin-verifications', 'Administrative verification request management')
     .addBearerAuth()

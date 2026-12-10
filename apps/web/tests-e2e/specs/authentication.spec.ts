@@ -18,10 +18,18 @@ function makeFakeJwt(uid = 'e2e_auth_user', email = 'olivia@example.com') {
 }
 
 test.describe('Authentication E2E — Email/Password, Google Sign-In, Password Reset, Sessions, Cookies & Protected Routes', () => {
-  test('Middleware protects private routes and allows public routes without __session cookie', async ({
+  test('Middleware protects private routes (including /profile/[username]) and allows only home & auth routes without __session cookie', async ({
     page,
   }) => {
-    const protectedRoutes = ['/profile', '/create-profile', '/chat', '/social', '/stories', '/search'];
+    const protectedRoutes = [
+      '/profile',
+      '/profile/daniel',
+      '/create-profile',
+      '/chat',
+      '/social',
+      '/stories',
+      '/search',
+    ];
 
     for (const route of protectedRoutes) {
       await page.goto(route, { waitUntil: 'domcontentloaded' });
@@ -252,5 +260,139 @@ test.describe('Authentication E2E — Email/Password, Google Sign-In, Password R
     ]);
     await page.goto('/profile', { waitUntil: 'domcontentloaded' });
     expect(new URL(page.url()).pathname).toBe('/profile');
+  });
+
+  test('Logging out from an internal page redirects only to /login and blocks returning to internal pages', async ({
+    page,
+    context,
+  }) => {
+    const fakeJwt = makeFakeJwt();
+    let hasCookie = false;
+
+    await page.route('https://identitytoolkit.googleapis.com/**', async (route) => {
+      const url = route.request().url();
+      if (url.includes('accounts:signInWithPassword')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            kind: 'identitytoolkit#VerifyPasswordResponse',
+            localId: 'e2e_auth_user',
+            email: 'olivia@example.com',
+            displayName: 'Olivia Martinez',
+            idToken: fakeJwt,
+            registered: true,
+            refreshToken: 'e2e-refresh',
+            expiresIn: '3600',
+          }),
+        });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          kind: 'identitytoolkit#GetAccountInfoResponse',
+          users: [
+            {
+              localId: 'e2e_auth_user',
+              email: 'olivia@example.com',
+              displayName: 'Olivia Martinez',
+              emailVerified: true,
+            },
+          ],
+        }),
+      });
+    });
+
+    await page.route('**/api/auth/session', async (route) => {
+      hasCookie = true;
+      await context.addCookies([
+        {
+          name: '__session',
+          value: 'e2e_logout_test_cookie',
+          domain: 'localhost',
+          path: '/',
+          httpOnly: true,
+          sameSite: 'Lax',
+        },
+      ]);
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: {
+          'set-cookie': '__session=e2e_logout_test_cookie; Path=/; HttpOnly; SameSite=Lax',
+        },
+        body: JSON.stringify({
+          success: true,
+          user: { uid: 'e2e_auth_user', email: 'olivia@example.com', name: 'Olivia Martinez' },
+        }),
+      });
+    });
+
+    await page.route('**/api/auth/logout', async (route) => {
+      hasCookie = false;
+      await context.clearCookies();
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: {
+          'set-cookie': '__session=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax',
+        },
+        body: JSON.stringify({ success: true }),
+      });
+    });
+
+    await page.route('**/api/users/me', async (route) => {
+      if (!hasCookie) {
+        return route.fulfill({ status: 401, contentType: 'application/json', body: '{}' });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          success: true,
+          data: {
+            id: 'e2e_auth_user',
+            displayName: 'Olivia Martinez',
+            username: 'oliviamartinez',
+            onboardingStatus: 'COMPLETED',
+            followerCount: 10,
+            followingCount: 5,
+            postCount: 2,
+            relationship: {
+              isFollowing: false,
+              isFollowedBy: false,
+              isBlocked: false,
+              isBlocking: false,
+              isMuted: false,
+              requested: false,
+            },
+          },
+        }),
+      });
+    });
+
+    await page.goto('/login', { waitUntil: 'networkidle' });
+    await page.fill('input#identifier', 'olivia@example.com');
+    await page.fill('input#password', 'ValidPass123!');
+    await page.getByRole('button', { name: 'Log In' }).click();
+    await page.waitForURL((url) => url.pathname !== '/login', { timeout: 10000 });
+
+    await page.goto('/profile', { waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: 'More options' }).click();
+    await page.getByRole('button', { name: 'Log Out' }).click();
+
+    await page.waitForURL((url) => url.pathname === '/login', { timeout: 10000 });
+    expect(new URL(page.url()).pathname).toBe('/login');
+
+    // Protected internal pages stay redirected to /login after logout
+    for (const internalRoute of ['/profile', '/profile/daniel', '/social', '/chat']) {
+      await page.goto(internalRoute, { waitUntil: 'domcontentloaded' });
+      expect(new URL(page.url()).pathname).toBe('/login');
+    }
+
+    // Home (/) remains publicly accessible
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    expect(new URL(page.url()).pathname).toBe('/');
   });
 });

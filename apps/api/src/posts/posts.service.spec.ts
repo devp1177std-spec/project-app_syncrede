@@ -184,6 +184,59 @@ describe('PostsService', () => {
   });
 
   describe('createPost & transitionPostToReady', () => {
+    it('creates POLL, IMAGE, and ALBUM posts as READY and increments User.postCount exactly once each', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({ id: 'author_1' });
+
+      mockPrisma.post.create.mockResolvedValueOnce(
+        makePostRecord({ type: 'POLL', media: [], caption: null }),
+      );
+      await service.createPost('author_1', {
+        type: 'POLL',
+        visibility: 'PUBLIC',
+        poll: { question: 'Pick one', options: ['A', 'B'] },
+      });
+
+      mockPrisma.post.create.mockResolvedValueOnce(
+        makePostRecord({ type: 'IMAGE' }),
+      );
+      await service.createPost('author_1', {
+        type: 'IMAGE',
+        visibility: 'PUBLIC',
+        media: [
+          {
+            url: 'http://localhost:4000/api/storage/files/users/author_1/posts/images/pic.jpg',
+            type: 'IMAGE',
+          },
+        ],
+      });
+
+      mockPrisma.post.create.mockResolvedValueOnce(
+        makePostRecord({ type: 'ALBUM' }),
+      );
+      await service.createPost('author_1', {
+        type: 'ALBUM',
+        visibility: 'PUBLIC',
+        media: [
+          {
+            url: 'http://localhost:4000/api/storage/files/users/author_1/posts/images/pic.jpg',
+            type: 'IMAGE',
+          },
+          {
+            url: 'http://localhost:4000/api/storage/files/users/author_1/posts/images/pic2.jpg',
+            type: 'IMAGE',
+          },
+        ],
+      });
+
+      expect(mockPrisma.user.update).toHaveBeenCalledTimes(3);
+      for (const call of mockPrisma.user.update.mock.calls) {
+        expect(call[0]).toEqual({
+          where: { id: 'author_1' },
+          data: { postCount: { increment: 1 } },
+        });
+      }
+    });
+
     it('creates TEXT post as READY and increments User.postCount immediately', async () => {
       mockPrisma.user.findUnique.mockResolvedValue({ id: 'author_1' });
       mockPrisma.post.create.mockResolvedValue(
@@ -290,6 +343,20 @@ describe('PostsService', () => {
       expect(second).toEqual({ transitioned: false, authorId: 'author_1' });
       expect(mockPrisma.user.update).toHaveBeenCalledTimes(1);
       expect(mockRedis.del).toHaveBeenCalledTimes(1);
+    });
+
+    it('skips markPostReady when post has deletedAt set (no postCount change or resurrection)', async () => {
+      mockPrisma.post.findUnique.mockResolvedValue({
+        id: 'reel_deleted',
+        authorId: 'author_1',
+        deletedAt: new Date(),
+        processingStatus: 'PROCESSING',
+      });
+
+      const res = await service.transitionPostToReady({ postId: 'reel_deleted', durationMs: 10000 });
+      expect(res).toEqual({ transitioned: false });
+      expect(mockPrisma.post.updateMany).not.toHaveBeenCalled();
+      expect(mockPrisma.user.update).not.toHaveBeenCalled();
     });
   });
 
@@ -642,10 +709,18 @@ describe('PostsService', () => {
       );
     });
 
-    it('rejects votes on expired or invalid options', async () => {
+    it('rejects votes on expired, closed, or invalid options', async () => {
       mockPrisma.post.findUnique.mockResolvedValueOnce({
         ...pollPost,
         poll: { ...pollPost.poll, expiresAt: new Date(Date.now() - 1000) },
+      });
+      await expect(service.votePoll('post_poll_1', 'viewer_1', 'opt_1')).rejects.toThrow(
+        BadRequestException,
+      );
+
+      mockPrisma.post.findUnique.mockResolvedValueOnce({
+        ...pollPost,
+        poll: { ...pollPost.poll, isClosed: true },
       });
       await expect(service.votePoll('post_poll_1', 'viewer_1', 'opt_1')).rejects.toThrow(
         BadRequestException,

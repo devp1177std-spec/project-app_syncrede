@@ -18,6 +18,41 @@ enum PostType {
   IMAGE
   VIDEO
   ALBUM
+  TEXT
+  POLL
+  REEL
+}
+
+enum PostVisibility {
+  PUBLIC
+  FOLLOWERS
+}
+
+enum MediaProcessingStatus {
+  UPLOADING
+  PROCESSING
+  READY
+  FAILED
+}
+
+enum LiveStatus {
+  LIVE
+  ENDED
+}
+
+enum ReportTargetType {
+  POST
+  STORY
+  USER
+  COMMENT
+  LIVE
+}
+
+enum ReportStatus {
+  PENDING
+  REVIEWED
+  DISMISSED
+  ACTION_TAKEN
 }
 
 enum MediaType {
@@ -83,6 +118,13 @@ model User {
   mutedUsers            Mute[]                 @relation("UserMutes")
   mutedByUsers          Mute[]                 @relation("UserMutedBy")
   posts                 Post[]
+  postLikes             PostLike[]
+  postComments          PostComment[]
+  postSaves             PostSave[]
+  postPollVotes         PostPollVote[]
+  liveSessions          LiveSession[]
+  liveComments          LiveComment[]
+  reportsFiled          Report[]               @relation("UserReportsFiled")
   verificationRequests  VerificationRequest[]
   stories               Story[]
   storyViews            StoryView[]
@@ -193,41 +235,228 @@ model Mute {
 
 // Post Model
 model Post {
-  id           String      @id @default(cuid())
-  authorId     String
-  caption      String?
-  type         PostType    @default(IMAGE)
-  likeCount    Int         @default(0)
-  commentCount Int         @default(0)
-  shareCount   Int         @default(0)
-  viewCount    Int         @default(0)
-  score        Float       @default(0) // Denormalized engagement score for popular ranking
-  createdAt    DateTime    @default(now())
-  updatedAt    DateTime    @updatedAt
+  id               String                @id @default(cuid())
+  authorId         String
+  caption          String?
+  type             PostType              @default(IMAGE)
+  visibility       PostVisibility        @default(PUBLIC)
+  location         String?
+  tags             String[]              @default([])
+  textOverlays     Json?
+  audio            Json?
+  background       Json?
+  durationMs       Int?
+  processingStatus MediaProcessingStatus @default(READY)
+  processingError  String?
+  deletedAt        DateTime?
+  likeCount        Int                   @default(0)
+  commentCount     Int                   @default(0)
+  shareCount       Int                   @default(0)
+  viewCount        Int                   @default(0)
+  score            Float                 @default(0) // Denormalized engagement score for popular ranking
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
 
-  author       User        @relation(fields: [authorId], references: [id], onDelete: Cascade)
-  media        PostMedia[]
+  author           User                  @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  media            PostMedia[]
+  poll             PostPoll?
+  likes            PostLike[]
+  comments         PostComment[]
+  saves            PostSave[]
+  reports          Report[]
 
   @@index([authorId, createdAt(sort: Desc)], map: "posts_author_created_desc_idx")
   @@index([authorId, score(sort: Desc)], map: "posts_author_score_desc_idx")
   @@index([authorId, createdAt(sort: Asc)], map: "posts_author_created_asc_idx")
+  @@index([deletedAt, processingStatus, createdAt(sort: Desc), id(sort: Desc)], map: "posts_feed_cursor_idx")
+  @@index([type, deletedAt, processingStatus, createdAt(sort: Desc)], map: "posts_type_feed_idx")
+  @@index([authorId, deletedAt, processingStatus, createdAt(sort: Desc)], map: "posts_author_visible_idx")
   @@map("posts")
 }
 
 // Post Media Model
 model PostMedia {
-  id           String    @id @default(cuid())
-  postId       String
-  url          String
-  thumbnailUrl String?
-  type         MediaType @default(IMAGE)
-  order        Int       @default(0)
-  createdAt    DateTime  @default(now())
+  id               String                @id @default(cuid())
+  postId           String
+  url              String
+  path             String?
+  thumbnailUrl     String?
+  thumbnailPath    String?
+  type             MediaType             @default(IMAGE)
+  mimeType         String?
+  size             Int?
+  width            Int?
+  height           Int?
+  durationMs       Int?
+  processingStatus MediaProcessingStatus @default(READY)
+  order            Int                   @default(0)
+  createdAt        DateTime              @default(now())
 
-  post         Post      @relation(fields: [postId], references: [id], onDelete: Cascade)
+  post             Post                  @relation(fields: [postId], references: [id], onDelete: Cascade)
 
   @@index([postId, order])
   @@map("post_media")
+}
+
+// Post Poll Model (2-4 options, optional expiry, immutable single vote per user)
+model PostPoll {
+  id         String           @id @default(cuid())
+  postId     String           @unique
+  question   String
+  expiresAt  DateTime?
+  isClosed   Boolean          @default(false)
+  totalVotes Int              @default(0)
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  post       Post             @relation(fields: [postId], references: [id], onDelete: Cascade)
+  options    PostPollOption[]
+  votes      PostPollVote[]
+
+  @@index([expiresAt, isClosed])
+  @@map("post_polls")
+}
+
+model PostPollOption {
+  id        String         @id @default(cuid())
+  pollId    String
+  text      String
+  order     Int            @default(0)
+  voteCount Int            @default(0)
+
+  poll      PostPoll       @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  votes     PostPollVote[]
+
+  @@index([pollId, order])
+  @@map("post_poll_options")
+}
+
+model PostPollVote {
+  id        String         @id @default(cuid())
+  pollId    String
+  optionId  String
+  userId    String
+  createdAt DateTime       @default(now())
+
+  poll      PostPoll       @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  option    PostPollOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([pollId, userId])
+  @@index([optionId])
+  @@index([userId])
+  @@map("post_poll_votes")
+}
+
+model PostLike {
+  id        String   @id @default(cuid())
+  postId    String
+  userId    String
+  createdAt DateTime @default(now())
+
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+  @@index([postId])
+  @@index([userId])
+  @@map("post_likes")
+}
+
+model PostSave {
+  id        String   @id @default(cuid())
+  postId    String
+  userId    String
+  createdAt DateTime @default(now())
+
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("post_saves")
+}
+
+model PostComment {
+  id        String        @id @default(cuid())
+  postId    String
+  userId    String
+  parentId  String?
+  text      String
+  deletedAt DateTime?
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  post      Post          @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent    PostComment?  @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies   PostComment[] @relation("CommentReplies")
+
+  @@index([postId, deletedAt, createdAt(sort: Asc), id(sort: Asc)], map: "post_comments_feed_idx")
+  @@index([parentId])
+  @@map("post_comments")
+}
+
+// Live Streaming Sessions & Persisted Comments
+model LiveSession {
+  id              String        @id @default(cuid())
+  hostId          String
+  title           String?
+  status          LiveStatus    @default(LIVE)
+  roomName        String        @unique
+  provider        String        @default("livekit")
+  thumbnailUrl    String?
+  viewerCount     Int           @default(0)
+  peakViewerCount Int           @default(0)
+  startedAt       DateTime      @default(now())
+  endedAt         DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  host            User          @relation(fields: [hostId], references: [id], onDelete: Cascade)
+  comments        LiveComment[]
+
+  @@index([status, startedAt(sort: Desc)])
+  @@index([hostId, status])
+  @@map("live_sessions")
+}
+
+model LiveComment {
+  id            String      @id @default(cuid())
+  liveSessionId String
+  userId        String
+  text          String
+  createdAt     DateTime    @default(now())
+
+  liveSession   LiveSession @relation(fields: [liveSessionId], references: [id], onDelete: Cascade)
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([liveSessionId, createdAt(sort: Asc)])
+  @@map("live_comments")
+}
+
+// Content & User Moderation Reports
+model Report {
+  id         String           @id @default(cuid())
+  reporterId String
+  targetType ReportTargetType
+  targetId   String
+  postId     String?
+  reason     String
+  details    String?
+  status     ReportStatus     @default(PENDING)
+  reviewedBy String?
+  reviewedAt DateTime?
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  reporter   User             @relation("UserReportsFiled", fields: [reporterId], references: [id], onDelete: Cascade)
+  post       Post?            @relation(fields: [postId], references: [id], onDelete: SetNull)
+
+  @@unique([reporterId, targetType, targetId])
+  @@index([status, createdAt(sort: Desc)])
+  @@index([targetType, targetId])
+  @@map("reports")
 }
 
 // Verification Request Model

@@ -351,15 +351,11 @@ export const onboardingProfileSchema = z.object({
   completeOnboarding: z.boolean().optional(),
 });
 
-export const createPostSchema = z.object({
-  content: z.string().min(1, 'Post cannot be empty').max(2000, 'Post cannot exceed 2000 characters'),
-  mediaUrls: z.array(z.string().url()).max(10).default([]),
-});
-
 export const presignedUrlSchema = z.object({
   filename: z.string().min(1, 'Filename is required'),
   contentType: z.string().min(1, 'Content type is required'),
-  fileSize: z.number().positive().max(100 * 1024 * 1024, 'File size exceeds maximum limit of 100MB').optional(),
+  fileSize: z.number().positive().max(200 * 1024 * 1024, 'File size exceeds maximum limit of 200MB').optional(),
+  purpose: z.enum(['avatar', 'cover', 'story', 'post', 'reel']).optional(),
 });
 
 export const envSchema = z.object({
@@ -369,6 +365,7 @@ export const envSchema = z.object({
   CORS_ORIGIN: z.string().default('http://localhost:3000'),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   REDIS_URL: z.string().url().default('redis://localhost:6379'),
+  LOCAL_STORAGE_DIR: z.string().optional(),
   STORAGE_ENDPOINT: z.string().optional(),
   STORAGE_REGION: z.string().default('auto'),
   STORAGE_ACCESS_KEY_ID: z.string().optional(),
@@ -400,12 +397,28 @@ export const envSchema = z.object({
   NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: z.string().optional(),
   NEXT_PUBLIC_FIREBASE_APP_ID: z.string().optional(),
   NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST: z.string().optional(),
+  OPENSEARCH_NODE: z.string().optional(),
+  VAPID_PUBLIC_KEY: z.string().optional(),
+  VAPID_PRIVATE_KEY: z.string().optional(),
+  VAPID_SUBJECT: z.string().optional(),
+  LIVEKIT_URL: z.string().optional().default('http://localhost:7880'),
+  LIVEKIT_API_KEY: z.string().optional().default('devkey'),
+  LIVEKIT_API_SECRET: z.string().optional().default('secret'),
+  NEXT_PUBLIC_LIVEKIT_URL: z.string().optional().default('ws://localhost:7880'),
+  FFMPEG_PATH: z.string().optional(),
+  FFPROBE_PATH: z.string().optional(),
+  MAX_VIDEO_UPLOAD_MB: z.coerce.number().int().min(1).max(500).default(50),
+  MAX_REEL_DURATION_SEC: z.coerce.number().int().min(5).max(120).default(30),
+  ENABLE_ORPHAN_CLEANUP_DELETE: z
+    .string()
+    .optional()
+    .transform((val) => val === 'true'),
+  SOFT_DELETE_MEDIA_GRACE_DAYS: z.coerce.number().int().min(1).max(90).default(7),
 });
 
 export type PaginationInput = z.infer<typeof paginationSchema>;
 export type SignUpInput = z.infer<typeof signUpSchema>;
 export type SignInInput = z.infer<typeof signInSchema>;
-export type CreatePostInput = z.infer<typeof createPostSchema>;
 export type PresignedUrlInput = z.infer<typeof presignedUrlSchema>;
 export const loginFormSchema = z.object({
   identifier: z.string().min(1, 'Email or username is required'),
@@ -553,10 +566,145 @@ export const createStorySchema = z.object({
   poll: storyPollInputSchema.optional(),
 });
 
+export const postTypeSchema = z.enum(['IMAGE', 'VIDEO', 'ALBUM', 'TEXT', 'POLL', 'REEL']);
+export const postVisibilitySchema = z.enum(['PUBLIC', 'FOLLOWERS']);
+export const feedTabSchema = z.enum(['for-you', 'following']);
+export const feedTypeFilterSchema = z.enum(['ALL', 'MEDIA', 'REEL', 'TEXT', 'POLL']);
+
+export const createPostMediaSchema = z.object({
+  url: z.string().url('Invalid media URL'),
+  path: z.string().optional().nullable(),
+  thumbnailUrl: z.string().url('Invalid thumbnail URL').optional().nullable(),
+  thumbnailPath: z.string().optional().nullable(),
+  type: z.enum(['IMAGE', 'VIDEO']),
+  mimeType: z.string().optional().nullable(),
+  size: z.number().positive().optional().nullable(),
+  width: z.number().int().positive().optional().nullable(),
+  height: z.number().int().positive().optional().nullable(),
+  durationMs: z.number().int().positive().max(180000).optional().nullable(),
+  order: z.number().int().min(0).max(20).optional(),
+});
+
+export const createPostPollSchema = z.object({
+  question: z.string().trim().min(1, 'Poll question is required').max(200),
+  options: z
+    .array(z.string().trim().min(1, 'Poll option cannot be empty').max(60))
+    .min(2, 'Poll must have at least 2 options')
+    .max(4, 'Poll cannot have more than 4 options'),
+  expiresInHours: z.coerce.number().int().min(1).max(168).optional().nullable(),
+});
+
+export const createPostSchema = z
+  .object({
+    type: postTypeSchema.default('IMAGE'),
+    caption: z.string().trim().max(2000, 'Caption cannot exceed 2000 characters').optional(),
+    visibility: postVisibilitySchema.default('PUBLIC'),
+    location: z.string().trim().max(100).optional(),
+    tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
+    media: z.array(createPostMediaSchema).max(10).optional(),
+    textOverlays: z.array(storyTextOverlaySchema).optional(),
+    audio: storyAudioSchema.optional(),
+    background: storyBackgroundSchema.optional(),
+    durationMs: z.coerce.number().int().min(1000).max(180000).optional(),
+    deferProcessing: z.boolean().optional(),
+    poll: createPostPollSchema.optional(),
+  })
+  .superRefine((data, ctx) => {
+    const hasMedia = Array.isArray(data.media) && data.media.length > 0;
+    const hasText =
+      Boolean(data.caption && data.caption.trim().length > 0) ||
+      Boolean(data.textOverlays && data.textOverlays.length > 0);
+
+    if (data.type === 'TEXT' && !hasText) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Text posts require a caption or text overlay',
+        path: ['caption'],
+      });
+    }
+
+    if (data.type === 'POLL' && !data.poll) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Poll posts require a poll payload',
+        path: ['poll'],
+      });
+    }
+
+    if (
+      (data.type === 'IMAGE' || data.type === 'VIDEO' || data.type === 'ALBUM' || data.type === 'REEL') &&
+      !hasMedia &&
+      !data.deferProcessing
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `${data.type} posts require at least one media item`,
+        path: ['media'],
+      });
+    }
+
+    if (data.type === 'REEL' && hasMedia) {
+      const hasNonVideo = data.media!.some((item) => item.type !== 'VIDEO');
+      if (hasNonVideo) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Reels only accept VIDEO media items',
+          path: ['media'],
+        });
+      }
+    }
+  });
+
+export const feedQuerySchema = z.object({
+  tab: feedTabSchema.default('for-you'),
+  type: feedTypeFilterSchema.default('ALL'),
+  cursor: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(15),
+});
+
+export const createPostCommentSchema = z.object({
+  text: z.string().trim().min(1, 'Comment cannot be empty').max(1000, 'Comment cannot exceed 1000 characters'),
+  parentId: z.string().min(1).optional(),
+});
+
+export const votePostPollSchema = z.object({
+  optionId: z.string().min(1, 'Poll option ID is required'),
+});
+
+export const startLiveSchema = z.object({
+  title: z.string().trim().max(120).optional(),
+  thumbnailUrl: z.string().url('Invalid thumbnail URL').optional(),
+});
+
+export const liveCommentSchema = z.object({
+  liveId: z.string().min(1, 'Live session ID is required'),
+  text: z.string().trim().min(1, 'Comment cannot be empty').max(300, 'Comment cannot exceed 300 characters'),
+});
+
+export const createReportSchema = z.object({
+  targetType: z.enum(['POST', 'STORY', 'USER', 'COMMENT', 'LIVE']),
+  targetId: z.string().min(1, 'Target ID is required'),
+  reason: z.string().trim().min(2, 'Reason is required').max(120),
+  details: z.string().trim().max(1000).optional(),
+});
+
+export const reviewReportSchema = z.object({
+  status: z.enum(['REVIEWED', 'DISMISSED', 'ACTION_TAKEN']),
+  action: z.enum(['NONE', 'HIDE_CONTENT']).default('NONE'),
+});
+
 export type UserPostsQueryInput = z.infer<typeof userPostsQuerySchema>;
 export type CreateVerificationInput = z.infer<typeof createVerificationSchema>;
 export type ReviewVerificationInput = z.infer<typeof reviewVerificationSchema>;
 export type CreateStoryInput = z.infer<typeof createStorySchema>;
 export type VotePollInput = z.infer<typeof votePollSchema>;
+export type CreatePostInput = z.infer<typeof createPostSchema>;
+export type FeedQueryInput = z.infer<typeof feedQuerySchema>;
+export type CreatePostCommentInput = z.infer<typeof createPostCommentSchema>;
+export type VotePostPollInput = z.infer<typeof votePostPollSchema>;
+export type StartLiveInput = z.infer<typeof startLiveSchema>;
+export type LiveCommentInput = z.infer<typeof liveCommentSchema>;
+export type CreateReportInput = z.infer<typeof createReportSchema>;
+export type ReviewReportInput = z.infer<typeof reviewReportSchema>;
 
 

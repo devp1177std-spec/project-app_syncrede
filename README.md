@@ -67,12 +67,22 @@ docker compose up -d
 npm install
 ```
 
-### 5. Generate Database Client
+### 5. Generate Database Client & Apply Migrations
 ```bash
 npm run db:generate
+
+# Fresh database:
+npm run db:migrate:deploy
+
+# Existing dev DB previously created with `db:push` (mark baseline applied first):
+npx prisma migrate resolve --applied 0000_baseline --schema packages/database/prisma/schema.prisma
+npm run db:migrate:deploy
 ```
 
-### 6. Run the Application
+### 6. FFmpeg Configuration (Worker Video Processing)
+The worker resolves `FFMPEG_PATH` / `FFPROBE_PATH` environment variables first, and falls back to `ffmpeg-static` (dev fallback) or system `ffmpeg`/`ffprobe` on `PATH`.
+
+### 7. Run the Application
 Run all services simultaneously using Turbo:
 ```bash
 npm run dev

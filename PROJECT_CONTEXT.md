@@ -393,9 +393,14 @@ npm install
 # 3. Verify PostgreSQL & Redis TCP availability
 npm run check:services
 
-# 4. Generate Prisma client & push schema
+# 4. Generate Prisma client & apply migrations
 npm run db:generate
-npm run db:push
+npm run db:migrate:deploy
+
+# Note: If your existing dev DB was previously initialized with `npm run db:push`
+# (no `_prisma_migrations` table yet), mark the baseline applied once first:
+# npx prisma migrate resolve --applied 0000_baseline --schema packages/database/prisma/schema.prisma
+# npm run db:migrate:deploy
 
 # 5. Start all apps in parallel (Web :3000, API :4000, Worker)
 npm run dev

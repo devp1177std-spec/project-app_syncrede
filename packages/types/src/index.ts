@@ -181,6 +181,20 @@ export enum SocketEvents {
 
   // Notifications
   NEW_NOTIFICATION = 'notification:new',
+
+  // Live Streaming
+  LIVE_JOIN = 'live:join',
+  LIVE_LEAVE = 'live:leave',
+  LIVE_HEARTBEAT = 'live:heartbeat',
+  LIVE_VIEWER_COUNT = 'live:viewer_count',
+  LIVE_COMMENT = 'live:comment',
+  LIVE_NEW_COMMENT = 'live:new_comment',
+  LIVE_STARTED = 'live:started',
+  LIVE_ENDED = 'live:ended',
+
+  // Async Media Processing
+  POST_READY = 'post:ready',
+  POST_FAILED = 'post:failed',
 }
 
 // User Relationship (Viewer -> Target)
@@ -225,12 +239,19 @@ export interface UserProfileResponse {
 }
 
 // User Post Grid Item (Mobile 3-Column Grid)
+export type PostType = 'IMAGE' | 'VIDEO' | 'ALBUM' | 'TEXT' | 'POLL' | 'REEL';
 export type PostMediaType = 'IMAGE' | 'VIDEO' | 'ALBUM';
+export type PostVisibility = 'PUBLIC' | 'FOLLOWERS';
+export type MediaProcessingStatus = 'UPLOADING' | 'PROCESSING' | 'READY' | 'FAILED';
+export type MediaAssetType = 'IMAGE' | 'VIDEO';
+export type StorageUploadPurpose = 'avatar' | 'cover' | 'story' | 'post' | 'reel';
+export type FeedTab = 'for-you' | 'following';
+export type FeedTypeFilter = 'ALL' | 'MEDIA' | 'REEL' | 'TEXT' | 'POLL';
 
 export interface UserGridPostItem {
   id: string;
   thumbUrl: string | null;
-  type: PostMediaType;
+  type: PostType;
   mediaCount: number;
   likeCount: number;
   commentCount: number;
@@ -453,6 +474,247 @@ export interface StoryViewUserDto {
   displayName: string;
   avatarUrl: string | null;
   viewedAt: string;
+}
+
+// ==========================================
+// POSTS, POLLS, COMMENTS & FEED DTOs
+// ==========================================
+
+export interface PostMediaDto {
+  id: string;
+  url: string;
+  path?: string | null;
+  thumbnailUrl?: string | null;
+  thumbnailPath?: string | null;
+  type: MediaAssetType;
+  mimeType?: string | null;
+  size?: number | null;
+  width?: number | null;
+  height?: number | null;
+  durationMs?: number | null;
+  processingStatus: MediaProcessingStatus;
+  order: number;
+}
+
+export interface PostPollOptionDto {
+  id: string;
+  text: string;
+  order: number;
+  voteCount: number;
+}
+
+export interface PostPollDto {
+  id: string;
+  postId: string;
+  question: string;
+  expiresAt?: string | null;
+  isClosed: boolean;
+  totalVotes: number;
+  options: PostPollOptionDto[];
+  userVotedOptionId?: string | null;
+}
+
+export interface PostAuthorDto {
+  id: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string | null;
+  isVerified: boolean;
+  location?: string | null;
+  isFollowing: boolean;
+}
+
+export interface PostCommentDto {
+  id: string;
+  postId: string;
+  parentId?: string | null;
+  text: string;
+  createdAt: string;
+  updatedAt: string;
+  author: {
+    id: string;
+    username: string;
+    displayName: string;
+    avatarUrl: string | null;
+    isVerified: boolean;
+  };
+  replyCount?: number;
+  replies?: PostCommentDto[];
+}
+
+export interface FeedPostDto {
+  id: string;
+  authorId: string;
+  author: PostAuthorDto;
+  type: PostType;
+  visibility: PostVisibility;
+  caption?: string | null;
+  location?: string | null;
+  tags: string[];
+  media: PostMediaDto[];
+  textOverlays?: StoryTextOverlayDto[] | null;
+  audio?: StoryAudioDto | null;
+  background?: StoryBackgroundDto | null;
+  durationMs?: number | null;
+  processingStatus: MediaProcessingStatus;
+  processingError?: string | null;
+  poll?: PostPollDto | null;
+  likeCount: number;
+  commentCount: number;
+  shareCount: number;
+  viewCount: number;
+  likedByMe: boolean;
+  savedByMe: boolean;
+  likedByPreviewUser?: string | null;
+  commentsPreview?: PostCommentDto[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FeedResponseDto {
+  items: FeedPostDto[];
+  nextCursor?: string;
+  hasMore: boolean;
+}
+
+export interface CreatePostMediaInputDto {
+  url: string;
+  path?: string | null;
+  thumbnailUrl?: string | null;
+  thumbnailPath?: string | null;
+  type: MediaAssetType;
+  mimeType?: string | null;
+  size?: number | null;
+  width?: number | null;
+  height?: number | null;
+  durationMs?: number | null;
+  order?: number;
+}
+
+export interface CreatePostPollInputDto {
+  question: string;
+  options: string[];
+  expiresInHours?: number | null;
+}
+
+export interface CreatePostDto {
+  type: PostType;
+  caption?: string;
+  visibility?: PostVisibility;
+  location?: string;
+  tags?: string[];
+  media?: CreatePostMediaInputDto[];
+  textOverlays?: StoryTextOverlayDto[];
+  audio?: StoryAudioDto;
+  background?: StoryBackgroundDto;
+  durationMs?: number;
+  deferProcessing?: boolean;
+  poll?: CreatePostPollInputDto;
+}
+
+export interface CreatePostCommentDto {
+  text: string;
+  parentId?: string;
+}
+
+export interface VotePostPollDto {
+  optionId: string;
+}
+
+export interface PostCommentsResponseDto {
+  items: PostCommentDto[];
+  nextCursor?: string;
+  hasMore: boolean;
+}
+
+// ==========================================
+// LIVE STREAMING DTOs
+// ==========================================
+
+export type LiveStatus = 'LIVE' | 'ENDED';
+
+export interface LiveHostDto {
+  id: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string | null;
+  isVerified: boolean;
+}
+
+export interface LiveSessionDto {
+  id: string;
+  hostId: string;
+  host: LiveHostDto;
+  title?: string | null;
+  status: LiveStatus;
+  roomName: string;
+  provider: string;
+  thumbnailUrl?: string | null;
+  viewerCount: number;
+  peakViewerCount: number;
+  startedAt: string;
+  endedAt?: string | null;
+}
+
+export interface StartLiveResponseDto {
+  session: LiveSessionDto;
+  livekitUrl?: string | null;
+  token?: string | null;
+}
+
+export interface LiveTokenResponseDto {
+  liveId: string;
+  roomName: string;
+  provider: string;
+  livekitUrl?: string | null;
+  token?: string | null;
+}
+
+export interface LiveCommentDto {
+  id: string;
+  liveSessionId: string;
+  userId: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string | null;
+  text: string;
+  createdAt: string;
+}
+
+// ==========================================
+// MODERATION & REPORTS DTOs
+// ==========================================
+
+export type ReportTargetType = 'POST' | 'STORY' | 'USER' | 'COMMENT' | 'LIVE';
+export type ReportStatus = 'PENDING' | 'REVIEWED' | 'DISMISSED' | 'ACTION_TAKEN';
+export type ReportModerationAction = 'NONE' | 'HIDE_CONTENT';
+
+export interface CreateReportDto {
+  targetType: ReportTargetType;
+  targetId: string;
+  reason: string;
+  details?: string;
+}
+
+export interface ReportDto {
+  id: string;
+  reporterId: string;
+  targetType: ReportTargetType;
+  targetId: string;
+  postId?: string | null;
+  reason: string;
+  details?: string | null;
+  status: ReportStatus;
+  reviewedBy?: string | null;
+  reviewedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ReportsListResponseDto {
+  items: ReportDto[];
+  nextCursor?: string;
+  hasMore: boolean;
 }
 
 

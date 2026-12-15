@@ -6,4 +6,7 @@ module.exports = {
     '^.+\\.(t|j)s$': ['ts-jest', { diagnostics: { ignoreCodes: [151002] } }],
   },
   testEnvironment: 'node',
+  moduleNameMapper: {
+    '^@social/database$': '<rootDir>/../../../packages/database/src/index.ts',
+  },
 };

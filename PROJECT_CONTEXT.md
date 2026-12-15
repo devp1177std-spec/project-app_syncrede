@@ -1,6 +1,6 @@
 # PROJECT CONTEXT: Social Media Platform Monorepo
 
-> **Last Verified Against Codebase:** Branch `profile-features-1` (with uncommitted working-copy updates across storage, stories/polls, home feed SSR, and drafts).
+> **Last Verified Against Codebase:** Branch `backend-of-create-page` (merged to local `main`), Milestones 1–8 complete.
 
 ---
 
@@ -8,9 +8,9 @@
 
 This repository is a TypeScript full-stack monorepo managed with **Turborepo** and **npm workspaces** (`npm@11.8.0`). It is structured as a mobile-first social media platform featuring:
 
-- **Implemented full-stack:** Firebase Authentication (email/password, Google Sign-In, password reset, server session cookies, Edge route guard), user profiles & social graph (follow, private follow requests, block, mute, identity verification requests, online presence, 3D stats flip card, edit profile modal), Instagram-style 24-hour user stories (camera capture, text overlays, audio waveform selector, poll & message stickers, interactive poll voting, view receipts, BullMQ expiration cleanup), and dual media storage (S3/R2/MinIO presigned URLs + local disk multipart upload & HTTP Range streaming).
-- **Interactive UI prototypes (mock/client state):** Home feed (`/`), social hub (`/social`), user search (`/search`), and 1:1/group chat (`/chat`, `/chat/[id]`).
-- **Stub / Planned:** Posts CRUD & Likes/Comments backend, Activity Feed fan-out, NestJS WebSocket Gateway for real-time chat/presence, FFmpeg video transcoding, Web Push/FCM delivery, and OpenSearch full-text indexing.
+- **Implemented full-stack:** Firebase Authentication (email/password, Google Sign-In, password reset, server session cookies, Edge route guard), user profiles & social graph (follow, private follow requests, block, mute, identity verification requests, online presence, 3D stats flip card, edit profile modal), 24-hour user stories (camera capture, text overlays, audio waveform selector, poll & message stickers, interactive poll voting, view receipts, BullMQ expiration cleanup), dual media storage (S3/R2/MinIO presigned URLs + local disk multipart upload & HTTP Range streaming), **Posts & Reels** (`IMAGE`, `VIDEO`, `ALBUM`, `TEXT`, `POLL`, `REEL` with FFmpeg video transcoding, immutable 2–4 option polls, likes, saves, comments/replies, soft-delete grace purge), **Mixed Home Feed (`GET /api/feed`)** with `HomeFeedClient` + `PostCard` variants, **Live Streaming (`LiveModule`, `RealtimeGateway`, Socket.IO Redis adapter, `LiveKitProvider` / `MockLiveProvider`, Live Now strip)**, and **Content/User Moderation (`ReportsModule`)**.
+- **Interactive UI prototypes (mock/client state):** Social hub (`/social`), user search (`/search`), and 1:1/group chat (`/chat`, `/chat/[id]`, chat backend out of scope).
+- **Stub / Planned:** Chat backend, Web Push/FCM delivery (`notifications` worker logs events), and OpenSearch full-text indexing.
 
 ---
 
@@ -30,8 +30,9 @@ This repository is a TypeScript full-stack monorepo managed with **Turborepo** a
 | **Cache & Queues** | Redis & BullMQ | Redis 7 (Docker), `ioredis ^5.11.1` (`^5.5.0` in worker), `bullmq ^5.81.5` (`^5.41.6` in worker) | Rate-limit storage, presence, ZSET ranking, block/mute sets, async queues |
 | **Object & Local Storage** | AWS SDK S3 + Local Disk | `@aws-sdk/client-s3 ^3.1146.0`, `@aws-sdk/s3-request-presigner ^3.1146.0` | MinIO/R2/S3 presigned URLs + `LocalStorageProvider` (`uploads/`) |
 | **Logging & API Docs** | Pino & Swagger | `nestjs-pino ^5.3.1`, `pino ^10.4.0`, `@nestjs/swagger ^11.4.7` | Structured logs with `x-request-id`, OpenAPI at `/api/docs` |
-| **Realtime (Client/Deps)** | Socket.IO | `socket.io ^4.8.1`, `socket.io-client ^4.8.1` | Client lazy-loads on `/chat` & `/social`; no NestJS gateway registered yet |
-| **Testing** | Jest / Node Test / Playwright | `jest ^29.7.0`, `ts-jest ^29.2.6`, Node `--test`, Playwright CLI | 71 API unit tests (8 suites), 15 web unit tests (2 files), E2E scripts |
+| **Realtime** | Socket.IO + Redis Adapter | `socket.io ^4.8.1`, `@socket.io/redis-adapter`, `socket.io-client ^4.8.1` | `RealtimeGateway` with Firebase handshake auth, `RedisIoAdapter`, live rooms & viewer counts |
+| **Live Streaming** | LiveKit WebRTC | `livekit/livekit-server:v1.8.2`, `livekit-server-sdk`, `livekit-client` | `LiveKitProvider` + `MockLiveProvider` fallback (`LIVE_PROVIDER=auto\|livekit\|mock`) |
+| **Testing** | Jest / Vitest / Node Test / Playwright | `jest ^29.7.0`, `vitest`, Node `--test`, Playwright CLI | API Jest (21 suites, 175 tests), Worker Jest (2 suites, 15 tests), Web node tests (18), Vitest (10 files, 62 tests) |
 
 ---
 
@@ -51,9 +52,14 @@ gg-ag-1-pr/
 │   │   │   │   ├── interceptors/           # TransformInterceptor ({ success, data, meta })
 │   │   │   │   └── dependency-check.ts     # Pre-flight TCP check for PostgreSQL & Redis
 │   │   │   ├── config/                     # ConfigModule + Zod env validation
+│   │   │   ├── feed/                       # FeedController (/api/feed), FeedService, public feed cache
 │   │   │   ├── health/                     # HealthController (/api/health) + spec
+│   │   │   ├── live/                       # LiveController, LiveService, LiveKitProvider, MockLiveProvider
+│   │   │   ├── posts/                      # PostsController, PostsService, post.mapper, DTOs + specs
 │   │   │   ├── prisma/                     # PrismaModule & PrismaService
+│   │   │   ├── realtime/                   # RealtimeGateway (Socket.IO) & RedisIoAdapter
 │   │   │   ├── redis/                      # RedisModule & RedisService
+│   │   │   ├── reports/                    # ReportsController, ReportsService (moderation + HIDE_CONTENT)
 │   │   │   ├── storage/                    # StorageController, StorageService, LocalStorageProvider, DTOs
 │   │   │   ├── stories/                    # StoriesController, StoriesService, Story/Poll DTOs + spec
 │   │   │   ├── users/                      # UsersController, AdminVerificationsController, UsersService + specs
@@ -297,6 +303,32 @@ erDiagram
 - `DELETE /api/stories/:id` *(Auth)* — Delete story (creator or admin).
 - `GET /api/stories/:id/views` *(Auth)* — List story viewers (creator only).
 
+### Posts (`/api/posts`) & Feed (`/api/feed`)
+- `GET /api/feed` *(OptionalAuth)* — Mixed home feed (`tab=for-you|following`, `type=ALL|MEDIA|REEL|TEXT|POLL`, `cursor`, `limit`). Returns `401` for `tab=following` when unauthenticated; excludes blocked/muted users; caches anonymous `for-you` page 1 in Redis (`20s` TTL).
+- `POST /api/posts` *(Auth, 10/min)* — Create `IMAGE`, `VIDEO`, `ALBUM`, `TEXT`, `POLL`, or `REEL` post; verifies media ownership & magic bytes; enforces max 3 concurrent `PROCESSING` posts per user; enqueues `video:process` for `VIDEO`/`REEL`.
+- `GET /api/posts/:id` *(OptionalAuth)* — Fetch single post with privacy/block checks (owners can view own `PROCESSING`/`FAILED` posts).
+- `DELETE /api/posts/:id` *(Auth)* — Soft-delete post, decrement `User.postCount` if `READY`, invalidate caches, and enqueue delayed `post:purge_media` (`SOFT_DELETE_MEDIA_GRACE_DAYS`).
+- `POST|DELETE /api/posts/:id/like` *(Auth, 60/min)* — Idempotent transactional like/unlike; enqueues `notification:post_liked`.
+- `POST|DELETE /api/posts/:id/save` *(Auth, 60/min)* — Idempotent bookmark/unbookmark.
+- `GET /api/posts/:id/comments` *(OptionalAuth)* — Cursor-paginated comments/replies (`parentId`).
+- `POST /api/posts/:id/comments` *(Auth, 20/min)* — Create comment/reply; enqueues `notification:post_commented`.
+- `DELETE /api/posts/:id/comments/:commentId` *(Auth)* — Soft-delete comment (comment author, post author, or admin).
+- `POST /api/posts/:id/poll/vote` *(Auth, 30/min)* — Cast immutable poll vote (`409` on repeat vote, `400` if expired/closed).
+
+### Live Streaming (`/api/live` & Socket.IO)
+- `GET /api/live/active` *(OptionalAuth)* — Active `LIVE` sessions for Live Now strip (excludes blocked/muted & unauthorized private hosts).
+- `POST /api/live/start` *(Auth, 5/min)* — Start live session, create room, issue publish token (`LiveKitProvider` or `MockLiveProvider`), emit `live:started`, enqueue `notification:live_started`.
+- `GET /api/live/:id` *(OptionalAuth)* — Live session details.
+- `POST /api/live/:id/end` *(Auth)* — End live session (host/admin), persist `peakViewerCount`, clear Redis viewer ZSET, emit `live:ended`.
+- `POST /api/live/:id/token` *(Auth)* — Issue viewer token (`LiveKitProvider` / `MockLiveProvider`).
+- `GET /api/live/:id/comments` *(OptionalAuth)* & `POST /api/live/:id/comments` *(Auth, 30/min)* — List or post rate-limited live comments.
+- Socket.IO Events (`RealtimeGateway`, Firebase handshake auth): `live:join`, `live:leave`, `live:heartbeat`, `live:viewer_count`, `live:comment`, `live:new_comment`, `live:started`, `live:ended`.
+
+### Moderation & Reports (`/api/reports`)
+- `POST /api/reports` *(Auth, 10/min)* — Report `POST`, `STORY`, `USER`, `COMMENT`, or `LIVE` (`409` on duplicate).
+- `GET /api/reports` *(Auth + Admin)* — Cursor-paginated moderation queue (`status` filter).
+- `PATCH /api/reports/:id` *(Auth + Admin)* — Review report (`REVIEWED` | `DISMISSED` | `ACTION_TAKEN`, optional `action: 'HIDE_CONTENT'`).
+
 ### Storage (`/api/storage`)
 - `POST /api/storage/presigned-url` — Generate S3/R2/MinIO presigned PUT URL.
 - `POST /api/storage/upload` — Direct multipart upload (`file`, 50MB max) to `LocalStorageProvider`.
@@ -367,21 +399,17 @@ All configuration is driven by environment variables (values omitted for securit
 - **OAuth (in `envSchema`)**: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `APPLE_CLIENT_ID`, `APPLE_CLIENT_SECRET`
 - **Storage**: `LOCAL_STORAGE_DIR`, `STORAGE_ENDPOINT`, `STORAGE_REGION`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`, `STORAGE_BUCKET_NAME`, `STORAGE_PUBLIC_URL`, `STORAGE_FORCE_PATH_STYLE`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`, `R2_PUBLIC_URL`, `MAX_VIDEO_UPLOAD_MB`, `ENABLE_ORPHAN_CLEANUP_DELETE`, `SOFT_DELETE_MEDIA_GRACE_DAYS`
 - **Media / Worker Processing**: `FFMPEG_PATH`, `FFPROBE_PATH`, `MAX_VIDEO_DURATION_SEC`, `MAX_REEL_DURATION_SEC`, `FFMPEG_TIMEOUT_MS`, `VIDEO_WORKER_CONCURRENCY`, `STUCK_PROCESSING_MINUTES`
-- **Live (planned in M6)**: `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `NEXT_PUBLIC_LIVEKIT_URL`
+- **Live Streaming**: `LIVE_PROVIDER` (`auto` | `livekit` | `mock`), `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `NEXT_PUBLIC_LIVEKIT_URL`
 - **Search & Push (planned)**: `OPENSEARCH_NODE`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`
 
 ---
 
 ## 13. Existing Limitations & Technical Debt
 
-1. **No NestJS WebSocket Gateway**: `SocketProvider` connects to `http://localhost:4000` on `/chat` and `/social`, but `apps/api` has no `@WebSocketGateway` registered yet (`@nestjs/websockets` and `@nestjs/platform-socket.io` are installed).
-2. **Posts, Comments & Likes Backend Missing**: `Post` and `PostMedia` exist in Prisma, and `HomeFeedClient` / `PostCard` implement interactive UI state, but there is no `PostsModule` or Comment/Like schema/API.
-3. **Mock Data Fallbacks**: `/`, `/social`, `/search`, `/chat`, and `/profile` (when API is unreachable or empty) rely on mock data files.
-4. **Missing Auth Legal Routes**: `apps/web/app/(auth)/signup/page.tsx` links to `/terms` and `/privacy`, which do not exist.
-5. **Multiple `PrismaClient` Instantiations**: `PrismaService` instantiates `new PrismaClient()`, `packages/database/src/index.ts` exports a global singleton `prisma`, and `UsersService` has a fallback `prismaService?.client ?? new PrismaClient()` for unit tests. Consolidating `PrismaService` onto `@social/database` would prevent duplicate pools.
-6. **Debug `console.log` Statements**: `apps/web/app/chat/page.tsx` (line 2) has `console.log("changes 2 made here");`, and `apps/web/components/profile/profile-screen.tsx` (line 204) logs tapped posts.
-7. **Lint Scripts Are No-Ops**: `lint` in `apps/api`, `apps/web`, `apps/worker`, and `packages/*` runs `echo 0`; `apps/web/next.config.ts` sets `eslint: { ignoreDuringBuilds: true }`.
-8. **Worker Stubs**: `video-processing` returns a mock completion; `notifications` only logs to stdout.
+1. **Prototype Routes Remaining**: `/social`, `/search`, `/chat`, `/chat/[id]`, and `/reels` still use mock/client state (chat backend & OpenSearch are out of scope).
+2. **Missing Auth Legal Routes**: `apps/web/app/(auth)/signup/page.tsx` links to `/terms` and `/privacy`, which do not exist.
+3. **Notification Delivery**: `notifications` worker logs events to stdout (FCM / Web Push dispatch not yet wired).
+4. **Lint Scripts Are No-Ops**: `lint` in `apps/api`, `apps/web`, `apps/worker`, and `packages/*` runs `echo 0`; `apps/web/next.config.ts` sets `eslint: { ignoreDuringBuilds: true }`.
 
 ---
 
@@ -415,9 +443,10 @@ npm run dev --workspace=@social/api
 npm run dev --workspace=@social/worker
 
 # Verification commands:
-npm run typecheck   # Typechecks all 8 workspace packages
-npm run test        # Runs Jest (apps/api: 71 tests) & Node test runner (apps/web: 15 tests)
-npm run build       # Production build via Turborepo
+npm run typecheck                        # Typechecks all 7 typed workspace packages
+npm run test                             # Runs API Jest, Worker Jest, and Web node --test
+npm run test:vitest --workspace=@social/web  # Runs Vitest component & integration suite
+npm run build                            # Builds @social/database, @social/worker, @social/api, @social/web
 ```
 
 *Note: Local PostgreSQL runs on port `5433` (`docker-compose.yml`), not `5432`.*

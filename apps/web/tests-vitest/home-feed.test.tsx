@@ -402,4 +402,47 @@ describe('HomeFeedClient & PostCard M4 Integration', () => {
     fireEvent.click(screen.getByRole('button', { name: /Join @livecreator live stream/i }));
     expect(await screen.findByText('Live Stream Active (Mock Provider)')).toBeTruthy();
   });
+
+  it('submits a post report via api.reports.create from PostCard menu', async () => {
+    vi.spyOn(api.feed, 'getFeed').mockResolvedValue({
+      success: true,
+      data: {
+        items: [makeFeedPostDto({ id: 'post-rep-1', type: 'TEXT', caption: 'Reportable post' })],
+        hasMore: false,
+      },
+    });
+    const reportSpy = vi.spyOn(api.reports, 'create').mockResolvedValue({
+      success: true,
+      data: {
+        id: 'rep-1',
+        reporterId: 'user-owner',
+        targetType: 'POST',
+        targetId: 'post-rep-1',
+        reason: 'Spam link',
+        status: 'PENDING',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+    });
+
+    render(<HomeFeedClient hasSessionCookie={true} />);
+    await screen.findByText('Reportable post');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Post actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Report Content/i }));
+
+    const textarea = await screen.findByLabelText(/Reason for reporting/i);
+    fireEvent.change(textarea, { target: { value: 'Spam link' } });
+    fireEvent.click(screen.getByRole('button', { name: /Submit Report/i }));
+
+    await waitFor(() =>
+      expect(reportSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          targetType: 'POST',
+          targetId: 'post-rep-1',
+          reason: 'Spam link',
+        }),
+      ),
+    );
+  });
 });

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useCamera } from '@/hooks/use-camera';
 import { apiClient } from '@/lib/api-client';
+import { publishToLiveKitRoom } from '@/lib/livekit-browser';
 import { useSocket } from '@/providers/socket-provider';
 import { SocketEvents, type LiveCommentDto } from '@social/types';
 import { Spinner } from '@/components/ui/spinner';
@@ -171,6 +172,7 @@ export function CreateCameraView({
   const [liveViewerCount, setLiveViewerCount] = useState(0);
   const [liveElapsedSec, setLiveElapsedSec] = useState(0);
   const [liveComments, setLiveComments] = useState<Array<{ id: string; user: string; text: string }>>([]);
+  const livekitRoomRef = useRef<{ disconnect: () => Promise<void>; localParticipant?: { setMicrophoneEnabled: (enabled: boolean) => Promise<unknown> } } | null>(null);
 
   const activeMaxDurationMs = createTab === 'reels' ? reelsDurationSec * 1000 : 15000;
 
@@ -499,6 +501,10 @@ export function CreateCameraView({
   const handleCapture = async () => {
     if (createTab === 'live') {
       if (isLiveStreaming) {
+        if (livekitRoomRef.current) {
+          await livekitRoomRef.current.disconnect().catch(() => {});
+          livekitRoomRef.current = null;
+        }
         if (activeLiveId) {
           await apiClient.live.end(activeLiveId);
         }
@@ -516,6 +522,25 @@ export function CreateCameraView({
         setIsLiveStreaming(true);
         setLiveViewerCount(res.data.session.viewerCount ?? 0);
         setLiveComments([]);
+
+        if (
+          res.data.session.provider === 'livekit' &&
+          res.data.livekitUrl &&
+          res.data.token
+        ) {
+          publishToLiveKitRoom({
+            url: res.data.livekitUrl,
+            token: res.data.token,
+            micEnabled: !isLiveMicMuted,
+          })
+            .then((room) => {
+              livekitRoomRef.current = room;
+            })
+            .catch(() => {
+              showToast('LiveKit media connection unavailable — chat & room remain active.', 'error');
+            });
+        }
+
         showToast('You are now LIVE!');
       }
       return;

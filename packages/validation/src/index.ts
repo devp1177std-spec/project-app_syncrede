@@ -405,6 +405,7 @@ export const envSchema = z.object({
   LIVEKIT_API_KEY: z.string().optional().default('devkey'),
   LIVEKIT_API_SECRET: z.string().optional().default('secret'),
   NEXT_PUBLIC_LIVEKIT_URL: z.string().optional().default('ws://localhost:7880'),
+  LIVE_PROVIDER: z.enum(['auto', 'livekit', 'mock']).optional().default('auto'),
   FFMPEG_PATH: z.string().optional(),
   FFPROBE_PATH: z.string().optional(),
   MAX_VIDEO_UPLOAD_MB: z.coerce.number().int().min(1).max(500).default(50),

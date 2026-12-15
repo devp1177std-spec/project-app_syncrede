@@ -85,6 +85,16 @@ services:
       /usr/bin/mc anonymous set download myminio/social-media-assets;
       exit 0;"
 
+  livekit:
+    image: livekit/livekit-server:v1.8.2
+    container_name: social_livekit
+    restart: always
+    command: --dev --bind 0.0.0.0
+    ports:
+      - '7880:7880'
+      - '7881:7881'
+      - '7882:7882/udp'
+
 volumes:
   postgres_data:
   redis_data:

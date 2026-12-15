@@ -27,6 +27,7 @@ import { useSocket } from '@/providers/socket-provider';
 import { SearchBar } from '@/components/search-bar';
 import type { UserStoryGroup } from '@/lib/stories-data';
 import { api } from '@/lib/api-client';
+import { subscribeToLiveKitRoom } from '@/lib/livekit-browser';
 import { PostCard } from '@/components/post-card';
 import {
   mapCommentDtoToItem,
@@ -88,8 +89,10 @@ export function HomeFeedClient({
   const [liveComments, setLiveComments] = useState<LiveCommentDto[]>([]);
   const [liveCommentInput, setLiveCommentInput] = useState('');
   const [isSendingLiveComment, setIsSendingLiveComment] = useState(false);
+  const [isLiveVideoReady, setIsLiveVideoReady] = useState(false);
 
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
+  const liveVideoRef = useRef<HTMLVideoElement | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -197,17 +200,43 @@ export function HomeFeedClient({
   useEffect(() => {
     if (!selectedLive) return;
     const liveId = selectedLive.id;
+    let cancelled = false;
+    let livekitRoom: { disconnect: () => Promise<void> } | null = null;
+    setIsLiveVideoReady(false);
 
     api.live
       .getComments(liveId, 50)
       .then((res) => {
-        if (res.success && Array.isArray(res.data)) {
+        if (!cancelled && res.success && Array.isArray(res.data)) {
           setLiveComments(res.data);
         }
       })
       .catch(() => {});
 
-    if (!socket) return;
+    if (selectedLive.provider === 'livekit') {
+      api.live
+        .getToken(liveId)
+        .then(async (res) => {
+          if (!cancelled && res.success && res.data?.livekitUrl && res.data?.token) {
+            livekitRoom = await subscribeToLiveKitRoom({
+              url: res.data.livekitUrl,
+              token: res.data.token,
+              videoEl: liveVideoRef.current,
+              onTrackReady: () => {
+                if (!cancelled) setIsLiveVideoReady(true);
+              },
+            });
+          }
+        })
+        .catch(() => {});
+    }
+
+    if (!socket) {
+      return () => {
+        cancelled = true;
+        livekitRoom?.disconnect().catch(() => {});
+      };
+    }
 
     socket.emit(SocketEvents.LIVE_JOIN, { liveId }, (ack?: { viewerCount?: number }) => {
       if (typeof ack?.viewerCount === 'number') {
@@ -248,13 +277,15 @@ export function HomeFeedClient({
     socket.on(SocketEvents.LIVE_ENDED, onEnded);
 
     return () => {
+      cancelled = true;
+      livekitRoom?.disconnect().catch(() => {});
       clearInterval(hbTimer);
       socket.emit(SocketEvents.LIVE_LEAVE, { liveId });
       socket.off(SocketEvents.LIVE_VIEWER_COUNT, onViewerCount);
       socket.off(SocketEvents.LIVE_NEW_COMMENT, onNewComment);
       socket.off(SocketEvents.LIVE_ENDED, onEnded);
     };
-  }, [selectedLive?.id, socket, showToast]);
+  }, [selectedLive?.id, selectedLive?.provider, socket, showToast]);
 
   const fetchFeedPage = useCallback(
     async (opts: { reset: boolean; cursor?: string }) => {
@@ -1306,14 +1337,26 @@ export function HomeFeedClient({
               </div>
             </div>
 
-            <div className="my-3 rounded-2xl bg-slate-950 text-white/80 p-5 text-center space-y-1">
-              <Radio className="w-6 h-6 text-rose-500 mx-auto animate-pulse" />
-              <p className="text-xs font-semibold text-white">
-                {selectedLive.provider === 'mock'
-                  ? 'Live Stream Active (Mock Provider)'
-                  : 'Connected to Live Stream'}
-              </p>
-              <p className="text-[11px] text-white/60">Room: {selectedLive.roomName}</p>
+            <div className="my-3 rounded-2xl bg-slate-950 text-white/80 overflow-hidden relative">
+              {selectedLive.provider === 'livekit' && (
+                <video
+                  ref={liveVideoRef}
+                  autoPlay
+                  playsInline
+                  className={`w-full h-56 object-cover bg-black ${isLiveVideoReady ? 'block' : 'hidden'}`}
+                />
+              )}
+              {(!isLiveVideoReady || selectedLive.provider !== 'livekit') && (
+                <div className="p-5 text-center space-y-1">
+                  <Radio className="w-6 h-6 text-rose-500 mx-auto animate-pulse" />
+                  <p className="text-xs font-semibold text-white">
+                    {selectedLive.provider === 'mock'
+                      ? 'Live Stream Active (Mock Provider)'
+                      : 'Connecting to LiveKit stream...'}
+                  </p>
+                  <p className="text-[11px] text-white/60">Room: {selectedLive.roomName}</p>
+                </div>
+              )}
             </div>
 
             <div className="flex-1 overflow-y-auto py-2 space-y-2 max-h-56 no-scrollbar">

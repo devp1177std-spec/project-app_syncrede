@@ -164,38 +164,40 @@ export interface HealthStatusResponse {
 }
 
 // Socket Events Definition
-export enum SocketEvents {
+export const SocketEvents = {
   // Connection / Presence
-  CONNECT = 'connect',
-  DISCONNECT = 'disconnect',
-  USER_ONLINE = 'user:online',
-  USER_OFFLINE = 'user:offline',
+  CONNECT: 'connect',
+  DISCONNECT: 'disconnect',
+  USER_ONLINE: 'user:online',
+  USER_OFFLINE: 'user:offline',
 
   // Chat
-  JOIN_CONVERSATION = 'chat:join',
-  LEAVE_CONVERSATION = 'chat:leave',
-  SEND_MESSAGE = 'chat:send_message',
-  NEW_MESSAGE = 'chat:new_message',
-  TYPING_START = 'chat:typing_start',
-  TYPING_STOP = 'chat:typing_stop',
+  JOIN_CONVERSATION: 'chat:join',
+  LEAVE_CONVERSATION: 'chat:leave',
+  SEND_MESSAGE: 'chat:send_message',
+  NEW_MESSAGE: 'chat:new_message',
+  TYPING_START: 'chat:typing_start',
+  TYPING_STOP: 'chat:typing_stop',
 
   // Notifications
-  NEW_NOTIFICATION = 'notification:new',
+  NEW_NOTIFICATION: 'notification:new',
 
   // Live Streaming
-  LIVE_JOIN = 'live:join',
-  LIVE_LEAVE = 'live:leave',
-  LIVE_HEARTBEAT = 'live:heartbeat',
-  LIVE_VIEWER_COUNT = 'live:viewer_count',
-  LIVE_COMMENT = 'live:comment',
-  LIVE_NEW_COMMENT = 'live:new_comment',
-  LIVE_STARTED = 'live:started',
-  LIVE_ENDED = 'live:ended',
+  LIVE_JOIN: 'live:join',
+  LIVE_LEAVE: 'live:leave',
+  LIVE_HEARTBEAT: 'live:heartbeat',
+  LIVE_VIEWER_COUNT: 'live:viewer_count',
+  LIVE_COMMENT: 'live:comment',
+  LIVE_NEW_COMMENT: 'live:new_comment',
+  LIVE_STARTED: 'live:started',
+  LIVE_ENDED: 'live:ended',
 
   // Async Media Processing
-  POST_READY = 'post:ready',
-  POST_FAILED = 'post:failed',
-}
+  POST_READY: 'post:ready',
+  POST_FAILED: 'post:failed',
+} as const;
+
+export type SocketEvents = (typeof SocketEvents)[keyof typeof SocketEvents];
 
 // User Relationship (Viewer -> Target)
 export interface UserRelationship {

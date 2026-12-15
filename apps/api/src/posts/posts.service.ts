@@ -35,6 +35,8 @@ import { REDIS_CLIENT } from '../redis/redis.constants';
 import {
   MAINTENANCE_JOBS,
   MAINTENANCE_QUEUE_TOKEN,
+  NOTIFICATION_JOBS,
+  NOTIFICATIONS_QUEUE_TOKEN,
   VIDEO_PROCESSING_JOBS,
   VIDEO_PROCESSING_QUEUE_TOKEN,
 } from '../bullmq/bullmq.constants';
@@ -74,6 +76,7 @@ export class PostsService implements OnModuleInit {
     @Optional() private readonly configService?: ConfigService,
     @Optional() @Inject(VIDEO_PROCESSING_QUEUE_TOKEN) private readonly videoProcessingQueue?: Queue,
     @Optional() @Inject(MAINTENANCE_QUEUE_TOKEN) private readonly maintenanceQueue?: Queue,
+    @Optional() @Inject(NOTIFICATIONS_QUEUE_TOKEN) private readonly notificationsQueue?: Queue,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -590,7 +593,7 @@ export class PostsService implements OnModuleInit {
     await this.assertCanAccessPost(post, userId, { allowOwnerProcessing: false });
 
     try {
-      const likeCount = await this.prisma.$transaction(async (tx) => {
+      const { likeCount, createdNewLike } = await this.prisma.$transaction(async (tx) => {
         const existing = await tx.postLike.findUnique({
           where: { postId_userId: { postId, userId } },
           select: { id: true },
@@ -600,7 +603,10 @@ export class PostsService implements OnModuleInit {
             where: { id: postId },
             select: { likeCount: true },
           });
-          return current?.likeCount ?? post!.likeCount;
+          return {
+            likeCount: current?.likeCount ?? post!.likeCount,
+            createdNewLike: false,
+          };
         }
 
         await tx.postLike.create({ data: { postId, userId } });
@@ -609,10 +615,26 @@ export class PostsService implements OnModuleInit {
           data: { likeCount: { increment: 1 } },
           select: { likeCount: true },
         });
-        return updated.likeCount;
+        return { likeCount: updated.likeCount, createdNewLike: true };
       });
 
       await this.invalidatePopularCache(post!.authorId);
+
+      if (createdNewLike && post!.authorId !== userId && this.notificationsQueue) {
+        this.notificationsQueue
+          .add(
+            NOTIFICATION_JOBS.POST_LIKED,
+            {
+              postId,
+              authorId: post!.authorId,
+              actorId: userId,
+              timestamp: new Date().toISOString(),
+            },
+            { removeOnComplete: true, removeOnFail: 100 },
+          )
+          .catch(() => {});
+      }
+
       return { liked: true, likeCount };
     } catch (err) {
       if (isPrismaUniqueConstraintError(err)) {
@@ -831,6 +853,23 @@ export class PostsService implements OnModuleInit {
     });
 
     await this.invalidatePopularCache(post!.authorId);
+
+    if (post!.authorId !== userId && this.notificationsQueue) {
+      this.notificationsQueue
+        .add(
+          NOTIFICATION_JOBS.POST_COMMENTED,
+          {
+            postId,
+            commentId: created.id,
+            authorId: post!.authorId,
+            actorId: userId,
+            timestamp: new Date().toISOString(),
+          },
+          { removeOnComplete: true, removeOnFail: 100 },
+        )
+        .catch(() => {});
+    }
+
     return this.mapCommentToDto(created);
   }
 

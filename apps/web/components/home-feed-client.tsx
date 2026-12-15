@@ -615,10 +615,22 @@ export function HomeFeedClient({
   }, []);
 
   const handleReportSubmit = useCallback(
-    (_post: Post, _comment: string) => {
-      showToast('Report submitted. Thank you for your feedback.');
+    async (post: Post, comment: string) => {
+      if (!requireAuth('report content')) return;
+      const trimmed = comment.trim();
+      const res = await api.reports.create({
+        targetType: 'POST',
+        targetId: post.id,
+        reason: trimmed.slice(0, 120),
+        details: trimmed.length > 120 ? trimmed : undefined,
+      });
+      if (res.success) {
+        showToast('Report submitted. Thank you for your feedback.');
+      } else {
+        showToast(res.error?.message || 'Could not submit report.');
+      }
     },
-    [showToast],
+    [requireAuth, showToast],
   );
 
   const activeCommentPost = useMemo(

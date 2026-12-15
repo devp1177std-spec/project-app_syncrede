@@ -31,6 +31,8 @@ import {
   LiveCommentDto,
   LiveTokenResponseDto,
   StartLiveResponseDto,
+  CreateReportDto,
+  ReportDto,
 } from '@social/types';
 import {
   OnboardingProfileInput,
@@ -694,6 +696,15 @@ export const apiClient = {
       return fetchApi<LiveCommentDto>(`api/live/${encodeURIComponent(liveId)}/comments`, {
         method: 'POST',
         body: JSON.stringify({ text }),
+      });
+    },
+  },
+
+  reports: {
+    async create(dto: CreateReportDto): Promise<ApiResponse<ReportDto>> {
+      return fetchApi<ReportDto>('api/reports', {
+        method: 'POST',
+        body: JSON.stringify(dto),
       });
     },
   },

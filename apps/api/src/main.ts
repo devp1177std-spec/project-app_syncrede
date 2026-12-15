@@ -93,6 +93,7 @@ async function bootstrap() {
     .addTag('posts', 'Posts, reels, polls, likes, saves, and comments')
     .addTag('feed', 'Mixed home feed and discovery streams')
     .addTag('live', 'Live streaming sessions, viewer counts, and live comments')
+    .addTag('reports', 'Content and user moderation reports')
     .addTag('stories', '24-hour disappearing stories and story polls')
     .addTag('admin-verifications', 'Administrative verification request management')
     .addBearerAuth()

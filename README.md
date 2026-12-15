@@ -107,12 +107,12 @@ npm run dev --workspace=@social/worker
 
 ## Feature-by-Feature Roadmap
 - [x] **Feature 0: Monorepo Foundation & Core Infrastructure**
-- [ ] **Feature 1: Authentication & User Accounts (Firebase Authentication + NestJS Guards)**
-- [ ] **Feature 2: User Profiles & Follows System**
-- [ ] **Feature 3: Posts & Cloudflare R2 Media Uploads**
-- [ ] **Feature 4: Comments & Likes System**
-- [ ] **Feature 5: Activity Feed (Chronological & Algorithmic with Redis)**
-- [ ] **Feature 6: Realtime Chat (Socket.IO + Redis)**
-- [ ] **Feature 7: Video Processing Pipeline (BullMQ + FFmpeg)**
-- [ ] **Feature 8: Realtime & Push Notifications (Socket.IO, Web Push, FCM)**
-- [ ] **Feature 9: Full-Text Search (OpenSearch)**
+- [x] **Feature 1: Authentication & User Accounts (Firebase Authentication + NestJS Guards)**
+- [x] **Feature 2: User Profiles & Follows System**
+- [x] **Feature 3: Posts, Polls, & Dual Storage (S3/MinIO + Local Disk)**
+- [x] **Feature 4: Comments, Likes, Saves & Reports Moderation**
+- [x] **Feature 5: Mixed Home Feed (`GET /api/feed` + Redis Public Cache)**
+- [x] **Feature 6: Live Streaming & Realtime Gateway (Socket.IO Redis Adapter + LiveKit WebRTC)**
+- [x] **Feature 7: Video Processing Pipeline (BullMQ + FFmpeg + Orphan Sweeper)**
+- [ ] **Feature 8: Push Notifications Dispatch (FCM / Web Push — currently log-only)**
+- [ ] **Feature 9: Full-Text Search (OpenSearch) & Chat Backend**

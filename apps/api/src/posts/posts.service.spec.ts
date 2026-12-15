@@ -14,6 +14,8 @@ import { REDIS_CLIENT } from '../redis/redis.constants';
 import {
   MAINTENANCE_JOBS,
   MAINTENANCE_QUEUE_TOKEN,
+  NOTIFICATION_JOBS,
+  NOTIFICATIONS_QUEUE_TOKEN,
   VIDEO_PROCESSING_JOBS,
   VIDEO_PROCESSING_QUEUE_TOKEN,
 } from '../bullmq/bullmq.constants';
@@ -25,6 +27,7 @@ describe('PostsService', () => {
   let mockRedis: any;
   let mockVideoQueue: any;
   let mockMaintenanceQueue: any;
+  let mockNotificationsQueue: any;
 
   const baseAuthor = {
     id: 'author_1',
@@ -161,6 +164,10 @@ describe('PostsService', () => {
       add: jest.fn().mockResolvedValue({ id: 'purge_job_1' }),
     };
 
+    mockNotificationsQueue = {
+      add: jest.fn().mockResolvedValue({ id: 'notif_job_1' }),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         PostsService,
@@ -179,6 +186,7 @@ describe('PostsService', () => {
         },
         { provide: VIDEO_PROCESSING_QUEUE_TOKEN, useValue: mockVideoQueue },
         { provide: MAINTENANCE_QUEUE_TOKEN, useValue: mockMaintenanceQueue },
+        { provide: NOTIFICATIONS_QUEUE_TOKEN, useValue: mockNotificationsQueue },
       ],
     }).compile();
 
@@ -769,6 +777,54 @@ describe('PostsService', () => {
       mockPrisma.post.findUnique.mockResolvedValueOnce(pollPost);
       await expect(service.votePoll('post_poll_1', 'viewer_1', 'nonexistent')).rejects.toThrow(
         BadRequestException,
+      );
+    });
+  });
+
+  describe('notification events', () => {
+    it('enqueues post_liked only for new likes by other users and post_commented for comments by other users', async () => {
+      mockPrisma.post.findUnique.mockResolvedValue(makePostRecord());
+      mockPrisma.block.findFirst.mockResolvedValue(null);
+
+      // New like by viewer_1 -> enqueues notification
+      mockPrisma.postLike.findUnique.mockResolvedValueOnce(null);
+      mockPrisma.post.update.mockResolvedValueOnce({ likeCount: 1 });
+      await service.likePost('post_1', 'viewer_1');
+      expect(mockNotificationsQueue.add).toHaveBeenCalledWith(
+        NOTIFICATION_JOBS.POST_LIKED,
+        expect.objectContaining({ postId: 'post_1', authorId: 'author_1', actorId: 'viewer_1' }),
+        expect.any(Object),
+      );
+
+      // Repeat idempotent like -> no extra notification
+      mockNotificationsQueue.add.mockClear();
+      mockPrisma.postLike.findUnique.mockResolvedValueOnce({ id: 'like_1' });
+      await service.likePost('post_1', 'viewer_1');
+      expect(mockNotificationsQueue.add).not.toHaveBeenCalled();
+
+      // Self-like -> no notification
+      mockPrisma.postLike.findUnique.mockResolvedValueOnce(null);
+      mockPrisma.post.update.mockResolvedValueOnce({ likeCount: 2 });
+      await service.likePost('post_1', 'author_1');
+      expect(mockNotificationsQueue.add).not.toHaveBeenCalled();
+
+      // Comment by viewer_1 -> enqueues notification
+      mockPrisma.postComment.create.mockResolvedValueOnce({
+        id: 'c_new',
+        postId: 'post_1',
+        userId: 'viewer_1',
+        parentId: null,
+        text: 'Nice!',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        user: { id: 'viewer_1', username: 'viewer', displayUsername: 'Viewer', name: 'Viewer', image: null, isVerified: false },
+        _count: { replies: 0 },
+      });
+      await service.createComment('post_1', 'viewer_1', { text: 'Nice!' });
+      expect(mockNotificationsQueue.add).toHaveBeenCalledWith(
+        NOTIFICATION_JOBS.POST_COMMENTED,
+        expect.objectContaining({ postId: 'post_1', commentId: 'c_new', authorId: 'author_1', actorId: 'viewer_1' }),
+        expect.any(Object),
       );
     });
   });

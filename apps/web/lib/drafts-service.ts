@@ -48,6 +48,7 @@ export async function saveStoryDraft(draft: StoryDraft): Promise<void> {
   if (typeof window === 'undefined') return;
 
   try {
+    // 1. Save media Blob to IndexedDB
     if (draft.mediaBlob) {
       const db = await openDB();
       await new Promise<void>((resolve, reject) => {
@@ -59,6 +60,7 @@ export async function saveStoryDraft(draft: StoryDraft): Promise<void> {
       });
     }
 
+    // 2. Save metadata to localStorage
     const meta = {
       mediaType: draft.mediaType,
       textOverlays: draft.textOverlays,
@@ -84,6 +86,7 @@ export async function getStoryDraft(): Promise<StoryDraft | null> {
 
     const meta = JSON.parse(rawMeta);
 
+    // Draft expires after 48 hours
     if (Date.now() - meta.savedAt > 48 * 60 * 60 * 1000) {
       await clearStoryDraft();
       return null;
@@ -138,3 +141,4 @@ export async function clearStoryDraft(): Promise<void> {
     // ignore cleanup errors
   }
 }
+

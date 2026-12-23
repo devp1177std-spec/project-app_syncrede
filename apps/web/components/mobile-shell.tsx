@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { NavigationOverlay } from '@/providers/navigation-provider';
 import { cn } from '@/lib/utils';
 
 interface MobileShellProps {
@@ -10,17 +11,22 @@ interface MobileShellProps {
   hideHomeIndicator?: boolean;
   bgWhite?: boolean;
   statusBarWhite?: boolean;
+  homeIndicatorWhite?: boolean;
+  indicatorOverlay?: boolean;
+  showNavigationLoader?: boolean;
   onClick?: () => void;
 }
 
 /**
  * Responsive application shell container.
- * Renders a fluid, full-viewport layout across phones, tablets, laptops, and desktops.
+ * Preserves the MobileShell symbol for existing callers while rendering a fluid,
+ * full-viewport layout across phones, tablets, laptops, and desktops.
  */
 export function MobileShell({
   children,
   className = '',
   bgWhite = true,
+  showNavigationLoader = true,
   onClick,
 }: MobileShellProps) {
   return (
@@ -35,6 +41,7 @@ export function MobileShell({
     >
       <div className="flex-1 relative flex flex-col min-h-0 min-w-0">
         {children}
+        {showNavigationLoader && <NavigationOverlay />}
       </div>
     </div>
   );

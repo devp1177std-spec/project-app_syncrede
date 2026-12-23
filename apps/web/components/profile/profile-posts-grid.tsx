@@ -3,6 +3,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Layers, Video, ImageOff, RefreshCw } from 'lucide-react';
 import { UserGridPostItem } from '@social/types';
+import { ComponentLoader } from '@/components/ui/loader';
 
 interface ProfilePostsGridProps {
   items: UserGridPostItem[];
@@ -13,6 +14,7 @@ interface ProfilePostsGridProps {
   onFetchNextPage: () => void;
   onRetry: () => void;
   onPostClick?: (post: UserGridPostItem) => void;
+  compactBottom?: boolean;
 }
 
 export function ProfilePostsGrid({
@@ -24,6 +26,7 @@ export function ProfilePostsGrid({
   onFetchNextPage,
   onRetry,
   onPostClick,
+  compactBottom = false,
 }: ProfilePostsGridProps) {
   const observerRef = useRef<HTMLDivElement | null>(null);
 
@@ -52,10 +55,10 @@ export function ProfilePostsGrid({
     };
   }, [hasNextPage, isFetchingNextPage, isLoading, onFetchNextPage]);
 
-  // Loading State (Responsive Skeleton Grid)
+  // Loading State (3x3 Skeleton)
   if (isLoading && items.length === 0) {
     return (
-      <div className="w-full px-4 sm:px-5 mt-3 grid grid-cols-3 md:grid-cols-4 gap-1.5 sm:gap-2 md:gap-3 pb-6">
+      <div className="w-full px-4 sm:px-5 mt-3 grid grid-cols-3 lg:grid-cols-4 gap-1.5 xs:gap-2 md:gap-3 pb-6">
         {Array.from({ length: 9 }).map((_, i) => (
           <div
             key={i}
@@ -106,10 +109,10 @@ export function ProfilePostsGrid({
     );
   }
 
-  // Responsive Square Grid (3 cols mobile, 4 cols tablet/desktop)
+  // Responsive Square Grid
   return (
-    <div className="w-full px-4 sm:px-5 mt-3 flex flex-col pb-6">
-      <div className="grid grid-cols-3 md:grid-cols-4 gap-1.5 sm:gap-2 md:gap-3">
+    <div className={`w-full px-4 sm:px-5 mt-3 flex flex-col ${compactBottom ? 'pb-2' : 'pb-6'}`}>
+      <div className="grid grid-cols-3 lg:grid-cols-4 gap-1.5 xs:gap-2 md:gap-3">
         {items.map((post) => (
           <div
             key={post.id}
@@ -157,12 +160,9 @@ export function ProfilePostsGrid({
       </div>
 
       {/* Sentinel Element for Infinite Scroll */}
-      <div ref={observerRef} className="w-full h-4 mt-2 flex justify-center items-center">
+      <div ref={observerRef} className="w-full min-h-[24px] mt-2 flex justify-center items-center">
         {isFetchingNextPage && (
-          <div className="flex items-center gap-1.5 text-xs text-slate-400 py-3">
-            <span className="w-2 h-2 rounded-full bg-blue-600 animate-ping" />
-            <span>Loading more posts...</span>
-          </div>
+          <ComponentLoader size="xs" tone="primary" label="Loading more posts..." />
         )}
       </div>
     </div>

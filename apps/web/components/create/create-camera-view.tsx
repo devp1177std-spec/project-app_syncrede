@@ -15,6 +15,9 @@ import {
 } from 'lucide-react';
 import { useCamera } from '@/hooks/use-camera';
 import { apiClient } from '@/lib/api-client';
+import { publishToLiveKitRoom } from '@/lib/livekit-browser';
+import { useSocket } from '@/providers/socket-provider';
+import { SocketEvents, type LiveCommentDto } from '@social/types';
 import { Spinner } from '@/components/ui/spinner';
 import { ToastBanner } from '@/components/ui/toast-banner';
 import { AudioSelectorSheet, AudioTrack } from './audio-selector-sheet';
@@ -95,11 +98,26 @@ function ReelsAudioWaveform({ active }: { active: boolean }) {
   );
 }
 
-function LiveChatOverlay({ isStreaming }: { isStreaming: boolean }) {
+function LiveChatOverlay({
+  isStreaming,
+  messages,
+}: {
+  isStreaming: boolean;
+  messages: Array<{ id: string; user: string; text: string }>;
+}) {
   if (isStreaming) {
+    if (messages.length === 0) {
+      return (
+        <div className="px-4 pb-3">
+          <span className="inline-block bg-black/35 backdrop-blur-sm px-3 py-1.5 rounded-full border border-white/10 text-xs text-white/75">
+            Live chat is open — waiting for comments...
+          </span>
+        </div>
+      );
+    }
     return (
-      <div className="flex flex-col gap-2.5 items-start px-4 pb-3">
-        {SIMULATED_LIVE_MESSAGES.map((msg) => (
+      <div className="flex flex-col gap-2.5 items-start px-4 pb-3 max-h-40 overflow-y-auto no-scrollbar">
+        {messages.map((msg) => (
           <div key={msg.id} className="flex items-center gap-2.5 bg-black/35 backdrop-blur-sm px-3 py-1.5 rounded-full border border-white/10">
             <div className="w-6 h-6 rounded-full bg-blue-500/80 flex items-center justify-center text-[10px] font-bold text-white shrink-0">
               {msg.user[0].toUpperCase()}
@@ -129,10 +147,14 @@ function LiveChatOverlay({ isStreaming }: { isStreaming: boolean }) {
   );
 }
 
-export function CreateCameraView() {
+export function CreateCameraView({
+  initialTab = 'story',
+}: {
+  initialTab?: CreateTabMode;
+}) {
   const router = useRouter();
 
-  const [createTab, setCreateTab] = useState<CreateTabMode>('story');
+  const [createTab, setCreateTab] = useState<CreateTabMode>(initialTab);
   const [activeMode, setActiveMode] = useState<'camera' | 'text'>('camera');
   const [selectedGradientIndex, setSelectedGradientIndex] = useState(0);
   const [textStoryContent, setTextStoryContent] = useState('');
@@ -143,10 +165,14 @@ export function CreateCameraView() {
   const [countdownRemaining, setCountdownRemaining] = useState<number | null>(null);
 
   // Live controls
+  const { socket } = useSocket();
   const [isLiveStreaming, setIsLiveStreaming] = useState(false);
+  const [activeLiveId, setActiveLiveId] = useState<string | null>(null);
   const [isLiveMicMuted, setIsLiveMicMuted] = useState(false);
-  const [liveViewerCount, setLiveViewerCount] = useState(24);
+  const [liveViewerCount, setLiveViewerCount] = useState(0);
   const [liveElapsedSec, setLiveElapsedSec] = useState(0);
+  const [liveComments, setLiveComments] = useState<Array<{ id: string; user: string; text: string }>>([]);
+  const livekitRoomRef = useRef<{ disconnect: () => Promise<void>; localParticipant?: { setMicrophoneEnabled: (enabled: boolean) => Promise<unknown> } } | null>(null);
 
   const activeMaxDurationMs = createTab === 'reels' ? reelsDurationSec * 1000 : 15000;
 
@@ -262,7 +288,7 @@ export function CreateCameraView() {
     isConfirmExitOpen,
   ]);
 
-  // Live timer & simulated viewer fluctuation when live stream is active
+  // Live elapsed timer when live stream is active
   useEffect(() => {
     if (!isLiveStreaming) {
       setLiveElapsedSec(0);
@@ -270,10 +296,49 @@ export function CreateCameraView() {
     }
     const timer = setInterval(() => {
       setLiveElapsedSec((prev) => prev + 1);
-      setLiveViewerCount((prev) => Math.max(18, prev + (Math.random() > 0.45 ? 1 : -1)));
     }, 1000);
     return () => clearInterval(timer);
   }, [isLiveStreaming]);
+
+  // Real-time viewer count & live chat over Socket.IO while broadcasting
+  useEffect(() => {
+    if (!isLiveStreaming || !activeLiveId || !socket) return;
+
+    socket.emit(SocketEvents.LIVE_JOIN, { liveId: activeLiveId }, (ack?: { viewerCount?: number }) => {
+      if (typeof ack?.viewerCount === 'number') {
+        setLiveViewerCount(ack.viewerCount);
+      }
+    });
+
+    const hbTimer = setInterval(() => {
+      socket.emit(SocketEvents.LIVE_HEARTBEAT, { liveId: activeLiveId });
+    }, 20000);
+
+    const onViewerCount = (payload: { liveId: string; viewerCount: number }) => {
+      if (payload.liveId === activeLiveId) {
+        setLiveViewerCount(payload.viewerCount);
+      }
+    };
+
+    const onNewComment = (comment: LiveCommentDto) => {
+      if (comment.liveSessionId !== activeLiveId) return;
+      setLiveComments((prev) =>
+        prev.some((c) => c.id === comment.id)
+          ? prev
+          : [...prev, { id: comment.id, user: comment.username, text: comment.text }],
+      );
+    };
+
+    socket.on(SocketEvents.LIVE_VIEWER_COUNT, onViewerCount);
+    socket.on(SocketEvents.LIVE_NEW_COMMENT, onNewComment);
+
+    return () => {
+      clearInterval(hbTimer);
+      socket.emit(SocketEvents.LIVE_LEAVE, { liveId: activeLiveId });
+      socket.off(SocketEvents.LIVE_VIEWER_COUNT, onViewerCount);
+      socket.off(SocketEvents.LIVE_NEW_COMMENT, onNewComment);
+    };
+  }, [isLiveStreaming, activeLiveId, socket]);
 
   // Countdown timer effect for Reels
   useEffect(() => {
@@ -292,7 +357,7 @@ export function CreateCameraView() {
   const handleTabSwitch = (nextTab: CreateTabMode) => {
     if (isRecording || isLiveStreaming || countdownRemaining !== null) return;
     setCreateTab(nextTab);
-    if (nextTab !== 'story' && activeMode === 'text') {
+    if (nextTab === 'live' && activeMode === 'text') {
       setActiveMode('camera');
     }
   };
@@ -436,11 +501,46 @@ export function CreateCameraView() {
   const handleCapture = async () => {
     if (createTab === 'live') {
       if (isLiveStreaming) {
+        if (livekitRoomRef.current) {
+          await livekitRoomRef.current.disconnect().catch(() => {});
+          livekitRoomRef.current = null;
+        }
+        if (activeLiveId) {
+          await apiClient.live.end(activeLiveId);
+        }
         setIsLiveStreaming(false);
+        setActiveLiveId(null);
+        setLiveComments([]);
         showToast('Live stream ended');
       } else {
+        const res = await apiClient.live.start({});
+        if (!res.success || !res.data) {
+          showToast(res.error?.message || 'Unable to start live stream.', 'error');
+          return;
+        }
+        setActiveLiveId(res.data.session.id);
         setIsLiveStreaming(true);
-        setLiveViewerCount(24);
+        setLiveViewerCount(res.data.session.viewerCount ?? 0);
+        setLiveComments([]);
+
+        if (
+          res.data.session.provider === 'livekit' &&
+          res.data.livekitUrl &&
+          res.data.token
+        ) {
+          publishToLiveKitRoom({
+            url: res.data.livekitUrl,
+            token: res.data.token,
+            micEnabled: !isLiveMicMuted,
+          })
+            .then((room) => {
+              livekitRoomRef.current = room;
+            })
+            .catch(() => {
+              showToast('LiveKit media connection unavailable — chat & room remain active.', 'error');
+            });
+        }
+
         showToast('You are now LIVE!');
       }
       return;
@@ -536,10 +636,39 @@ export function CreateCameraView() {
     }
 
     const isVideo = file.type.startsWith('video/');
+    if (createTab === 'reels' && !isVideo) {
+      showToast('Reels require a video file.', 'error');
+      e.target.value = '';
+      return;
+    }
+
     const reader = new FileReader();
 
     reader.onload = async () => {
       const dataUrl = reader.result as string;
+
+      if (isVideo && createTab === 'reels' && typeof document !== 'undefined') {
+        const probeVideo = document.createElement('video');
+        probeVideo.preload = 'metadata';
+        const durationSec = await new Promise<number | null>((resolve) => {
+          const timer = setTimeout(() => resolve(null), 1500);
+          probeVideo.onloadedmetadata = () => {
+            clearTimeout(timer);
+            resolve(Number.isFinite(probeVideo.duration) ? probeVideo.duration : null);
+          };
+          probeVideo.onerror = () => {
+            clearTimeout(timer);
+            resolve(null);
+          };
+          probeVideo.src = dataUrl;
+        });
+
+        if (durationSec !== null && durationSec > reelsDurationSec + 1) {
+          showToast(`Reel video exceeds ${reelsDurationSec}s maximum duration.`, 'error');
+          return;
+        }
+      }
+
       setCapturedMedia({
         blob: file,
         dataUrl,
@@ -592,29 +721,160 @@ export function CreateCameraView() {
     setUploadProgress(0);
 
     try {
+      const rawMime = capturedMedia?.blob.type?.split(';')[0]?.trim().toLowerCase() || '';
+      const isVideo = capturedMedia?.mediaType === 'video';
+      const contentType = rawMime || (isVideo ? 'video/mp4' : 'image/jpeg');
+      const ext =
+        contentType === 'video/webm'
+          ? 'webm'
+          : contentType === 'video/quicktime'
+            ? 'mov'
+            : isVideo
+              ? 'mp4'
+              : contentType === 'image/png'
+                ? 'png'
+                : contentType === 'image/webp'
+                  ? 'webp'
+                  : 'jpg';
+
+      const audioPayload = selectedAudioTrack
+        ? {
+            trackId: selectedAudioTrack.id,
+            title: selectedAudioTrack.title,
+            artist: selectedAudioTrack.artist,
+            audioUrl: selectedAudioTrack.audioUrl,
+            volume: selectedAudioTrack.volume,
+          }
+        : undefined;
+
+      const textOverlaysPayload = textOverlay
+        ? [
+            {
+              id: textOverlay.id || `txt-${Date.now()}`,
+              text: textOverlay.text,
+              color: textOverlay.color,
+              bgColor: textOverlay.bgColor,
+              alignment: textOverlay.alignment,
+              x: textOverlay.x ?? 50,
+              y: textOverlay.y ?? 42,
+              scale: textOverlay.scale ?? 1,
+              rotation: textOverlay.rotation ?? 0,
+            },
+          ]
+        : undefined;
+
+      const backgroundPayload =
+        activeMode === 'text'
+          ? { type: 'gradient' as const, value: GRADIENT_PRESETS[selectedGradientIndex] }
+          : undefined;
+
+      // Post & Reels tabs -> POST /api/posts (via storage purpose 'post' | 'reel')
+      if (createTab === 'post' || createTab === 'reels') {
+        const trimmedBody =
+          activeMode === 'text' && textStoryContent.trim()
+            ? textStoryContent.trim()
+            : textOverlay?.text?.trim() || '';
+
+        if (!capturedMedia && !trimmedBody && !pollSticker.isActive) {
+          showToast('Please add media, text, or a poll before publishing.', 'error');
+          return;
+        }
+
+        const postType = capturedMedia
+          ? createTab === 'reels' && isVideo
+            ? 'REEL'
+            : isVideo
+              ? 'VIDEO'
+              : 'IMAGE'
+          : pollSticker.isActive && !trimmedBody
+            ? 'POLL'
+            : 'TEXT';
+
+        let uploadedMediaItem:
+          | {
+              url: string;
+              path?: string;
+              type: 'IMAGE' | 'VIDEO';
+              mimeType: string;
+              size: number;
+              durationMs?: number;
+              order: number;
+            }
+          | undefined;
+
+        if (capturedMedia) {
+          const filename = `${createTab}-${Date.now()}.${ext}`;
+          const uploadPurpose = createTab === 'reels' ? 'reel' : 'post';
+          const uploadResult = await apiClient.storage.uploadFile(
+            capturedMedia.blob,
+            filename,
+            contentType,
+            (percent) => setUploadProgress(percent),
+            uploadPurpose,
+          );
+
+          if (!uploadResult.success || !uploadResult.publicUrl) {
+            showToast(uploadResult.error || 'Failed to upload media.', 'error');
+            return;
+          }
+
+          uploadedMediaItem = {
+            url: uploadResult.publicUrl,
+            path: uploadResult.fileKey || uploadResult.filePath || undefined,
+            type: isVideo ? 'VIDEO' : 'IMAGE',
+            mimeType: uploadResult.mimetype || contentType,
+            size: uploadResult.size || capturedMedia.blob.size,
+            durationMs:
+              isVideo && createTab === 'reels' ? reelsDurationSec * 1000 : undefined,
+            order: 0,
+          };
+        }
+
+        const createRes = await apiClient.posts.create({
+          type: postType,
+          caption: trimmedBody || undefined,
+          visibility: 'PUBLIC',
+          media: uploadedMediaItem ? [uploadedMediaItem] : undefined,
+          textOverlays: textOverlaysPayload,
+          audio: audioPayload,
+          background: backgroundPayload,
+          durationMs: postType === 'REEL' ? reelsDurationSec * 1000 : undefined,
+          poll: pollSticker.isActive
+            ? {
+                question: pollSticker.question,
+                options: [pollSticker.optionA, pollSticker.optionB].filter((o) =>
+                  Boolean(o?.trim()),
+                ),
+              }
+            : undefined,
+        });
+
+        if (!createRes.success) {
+          showToast(createRes.error?.message || 'Failed to publish post.', 'error');
+          return;
+        }
+
+        await clearStoryDraft();
+        const isProcessing = createRes.data?.processingStatus === 'PROCESSING';
+        showToast(
+          postType === 'REEL' || isProcessing
+            ? 'Published! Video is processing and will appear shortly.'
+            : `${createTab === 'reels' ? 'Reel' : 'Post'} published successfully!`,
+        );
+        setTimeout(() => {
+          router.push('/');
+        }, 900);
+        return;
+      }
+
+      // Story tab -> POST /api/stories
       let mediaUrl: string | null = null;
       let mediaPath: string | null = null;
       let mediaSize: number | null = null;
       let mediaMimeType: string | null = null;
 
       if (capturedMedia) {
-        const rawMime = capturedMedia.blob.type?.split(';')[0]?.trim().toLowerCase() || '';
-        const isVideo = capturedMedia.mediaType === 'video';
-        const contentType = rawMime || (isVideo ? 'video/mp4' : 'image/jpeg');
-        const ext =
-          contentType === 'video/webm'
-            ? 'webm'
-            : contentType === 'video/quicktime'
-              ? 'mov'
-              : isVideo
-                ? 'mp4'
-                : contentType === 'image/png'
-                  ? 'png'
-                  : contentType === 'image/webp'
-                    ? 'webp'
-                    : 'jpg';
-        const filename = `${createTab}-${Date.now()}.${ext}`;
-
+        const filename = `story-${Date.now()}.${ext}`;
         const uploadResult = await apiClient.storage.uploadFile(
           capturedMedia.blob,
           filename,
@@ -623,12 +883,15 @@ export function CreateCameraView() {
           'story',
         );
 
-        if (uploadResult.success && uploadResult.publicUrl) {
-          mediaUrl = uploadResult.publicUrl;
-          mediaPath = uploadResult.filePath || uploadResult.fileKey || null;
-          mediaSize = uploadResult.size || capturedMedia.blob.size;
-          mediaMimeType = uploadResult.mimetype || contentType;
+        if (!uploadResult.success || !uploadResult.publicUrl) {
+          showToast(uploadResult.error || 'Failed to upload story media.', 'error');
+          return;
         }
+
+        mediaUrl = uploadResult.publicUrl;
+        mediaPath = uploadResult.filePath || uploadResult.fileKey || null;
+        mediaSize = uploadResult.size || capturedMedia.blob.size;
+        mediaMimeType = uploadResult.mimetype || contentType;
       }
 
       let caption = textOverlay?.text || '';
@@ -644,29 +907,10 @@ export function CreateCameraView() {
         mediaPath,
         mediaSize,
         mediaMimeType,
-        mediaType: capturedMedia?.mediaType === 'video' ? 'VIDEO' : 'IMAGE',
-        duration:
-          capturedMedia?.mediaType === 'video'
-            ? createTab === 'reels'
-              ? reelsDurationSec * 1000
-              : 15000
-            : 5000,
+        mediaType: isVideo ? 'VIDEO' : 'IMAGE',
+        duration: isVideo ? 15000 : 5000,
         caption: caption || undefined,
-        textOverlays: textOverlay
-          ? [
-              {
-                id: textOverlay.id || `txt-${Date.now()}`,
-                text: textOverlay.text,
-                color: textOverlay.color,
-                bgColor: textOverlay.bgColor,
-                alignment: textOverlay.alignment,
-                x: textOverlay.x ?? 50,
-                y: textOverlay.y ?? 42,
-                scale: textOverlay.scale ?? 1,
-                rotation: textOverlay.rotation ?? 0,
-              },
-            ]
-          : undefined,
+        textOverlays: textOverlaysPayload,
         stickers: messageSticker.isActive
           ? [
               {
@@ -679,19 +923,8 @@ export function CreateCameraView() {
               },
             ]
           : undefined,
-        audio: selectedAudioTrack
-          ? {
-              trackId: selectedAudioTrack.id,
-              title: selectedAudioTrack.title,
-              artist: selectedAudioTrack.artist,
-              audioUrl: selectedAudioTrack.audioUrl,
-              volume: selectedAudioTrack.volume,
-            }
-          : undefined,
-        background:
-          activeMode === 'text'
-            ? { type: 'gradient', value: GRADIENT_PRESETS[selectedGradientIndex] }
-            : undefined,
+        audio: audioPayload,
+        background: backgroundPayload,
         poll: pollSticker.isActive
           ? {
               question: pollSticker.question,
@@ -701,25 +934,13 @@ export function CreateCameraView() {
           : undefined,
       });
 
-      const labelMap: Record<CreateTabMode, string> = {
-        story: 'Story',
-        post: 'Post',
-        reels: 'Reel',
-        live: 'Live',
-      };
-
       if (!createRes.success) {
-        // Fallback prototype confirmation when stories API endpoint is unavailable on current backend
-        await clearStoryDraft();
-        showToast(`${labelMap[createTab]} saved locally!`);
-        setTimeout(() => {
-          router.push('/');
-        }, 900);
+        showToast(createRes.error?.message || 'Failed to publish story.', 'error');
         return;
       }
 
       await clearStoryDraft();
-      showToast(`${labelMap[createTab]} published successfully!`);
+      showToast('Story published successfully!');
       setTimeout(() => {
         router.push('/');
       }, 900);
@@ -1140,7 +1361,7 @@ export function CreateCameraView() {
           >
             {/* Row 1: Text pill (+ Story helper label) */}
             <div className="flex items-center gap-[8px]">
-              {createTab === 'story' && !capturedMedia && (
+              {!capturedMedia && (
                 <button
                   type="button"
                   onClick={() => setActiveMode((prev) => (prev === 'text' ? 'camera' : 'text'))}
@@ -1166,7 +1387,7 @@ export function CreateCameraView() {
 
             {/* Row 2: Poll pill (+ Story helper label) */}
             <div className="flex items-center gap-[8px]">
-              {createTab === 'story' && !capturedMedia && (
+              {!capturedMedia && (
                 <button
                   type="button"
                   onClick={() => {
@@ -1291,7 +1512,7 @@ export function CreateCameraView() {
 
         {createTab === 'live' && (
           <div className="relative z-20">
-            <LiveChatOverlay isStreaming={isLiveStreaming} />
+            <LiveChatOverlay isStreaming={isLiveStreaming} messages={liveComments} />
           </div>
         )}
 

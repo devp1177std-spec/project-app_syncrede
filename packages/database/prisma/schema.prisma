@@ -18,6 +18,41 @@ enum PostType {
   IMAGE
   VIDEO
   ALBUM
+  TEXT
+  POLL
+  REEL
+}
+
+enum PostVisibility {
+  PUBLIC
+  FOLLOWERS
+}
+
+enum MediaProcessingStatus {
+  UPLOADING
+  PROCESSING
+  READY
+  FAILED
+}
+
+enum LiveStatus {
+  LIVE
+  ENDED
+}
+
+enum ReportTargetType {
+  POST
+  STORY
+  USER
+  COMMENT
+  LIVE
+}
+
+enum ReportStatus {
+  PENDING
+  REVIEWED
+  DISMISSED
+  ACTION_TAKEN
 }
 
 enum MediaType {
@@ -29,6 +64,12 @@ enum VerificationStatus {
   PENDING
   APPROVED
   REJECTED
+}
+
+enum AccountType {
+  PERSONAL
+  CREATOR
+  BUSINESS
 }
 
 // User Model (Integrated with Better Auth & App Profile)
@@ -56,13 +97,16 @@ model User {
   termsAcceptedAt       DateTime?
   termsVersion          String?
   onboardingCompletedAt DateTime?
-  onboardingSkipped     Boolean   @default(false)
+  onboardingSkipped     Boolean     @default(false)
+  onboardingStep        Int         @default(1)
+  accountType           AccountType @default(PERSONAL)
+  avatarCrop            Json?
+  coverFocal            Json?
+  lat                   Float?
+  lng                   Float?
 
-  createdAt             DateTime  @default(now())
-  updatedAt             DateTime  @updatedAt
-
-  sessions              Session[]
-  accounts              Account[]
+  createdAt             DateTime    @default(now())
+  updatedAt             DateTime    @updatedAt
 
   // Social Relations
   following             Follow[]               @relation("UserFollowing")
@@ -74,62 +118,53 @@ model User {
   mutedUsers            Mute[]                 @relation("UserMutes")
   mutedByUsers          Mute[]                 @relation("UserMutedBy")
   posts                 Post[]
+  postLikes             PostLike[]
+  postComments          PostComment[]
+  postSaves             PostSave[]
+  postPollVotes         PostPollVote[]
+  liveSessions          LiveSession[]
+  liveComments          LiveComment[]
+  reportsFiled          Report[]               @relation("UserReportsFiled")
   verificationRequests  VerificationRequest[]
+  stories               Story[]
+  storyViews            StoryView[]
+  pollVotes             StoryPollVote[]
+  businessDetails       BusinessDetails?
+  links                 ProfileLink[]
 
   @@map("users")
 }
 
-// Better Auth Session Model
-model Session {
+model BusinessDetails {
+  id           String   @id @default(cuid())
+  userId       String   @unique
+  category     String?
+  address      String?
+  hours        Json?
+  phone        String?
+  contactEmail String?
+  timezone     String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("business_details")
+}
+
+model ProfileLink {
   id        String   @id @default(cuid())
   userId    String
-  token     String   @unique
-  expiresAt DateTime
-  ipAddress String?
-  userAgent String?
+  url       String
+  title     String?
+  position  Int      @default(0)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([userId])
-  @@map("sessions")
-}
-
-// Better Auth Account Model (for credentials and OAuth providers)
-model Account {
-  id                    String    @id @default(cuid())
-  userId                String
-  accountId             String
-  providerId            String
-  accessToken           String?
-  refreshToken          String?
-  accessTokenExpiresAt  DateTime?
-  refreshTokenExpiresAt DateTime?
-  scope                 String?
-  idToken               String?
-  password              String?
-  createdAt             DateTime  @default(now())
-  updatedAt             DateTime  @updatedAt
-
-  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@unique([providerId, accountId])
-  @@index([userId])
-  @@map("accounts")
-}
-
-// Better Auth Verification Token Model
-model Verification {
-  id         String   @id @default(cuid())
-  identifier String
-  value      String
-  expiresAt  DateTime
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
-
-  @@unique([identifier, value])
-  @@map("verifications")
+  @@index([userId, position])
+  @@map("profile_links")
 }
 
 // Social Follow Model
@@ -200,41 +235,228 @@ model Mute {
 
 // Post Model
 model Post {
-  id           String      @id @default(cuid())
-  authorId     String
-  caption      String?
-  type         PostType    @default(IMAGE)
-  likeCount    Int         @default(0)
-  commentCount Int         @default(0)
-  shareCount   Int         @default(0)
-  viewCount    Int         @default(0)
-  score        Float       @default(0) // Denormalized engagement score for popular ranking
-  createdAt    DateTime    @default(now())
-  updatedAt    DateTime    @updatedAt
+  id               String                @id @default(cuid())
+  authorId         String
+  caption          String?
+  type             PostType              @default(IMAGE)
+  visibility       PostVisibility        @default(PUBLIC)
+  location         String?
+  tags             String[]              @default([])
+  textOverlays     Json?
+  audio            Json?
+  background       Json?
+  durationMs       Int?
+  processingStatus MediaProcessingStatus @default(READY)
+  processingError  String?
+  deletedAt        DateTime?
+  likeCount        Int                   @default(0)
+  commentCount     Int                   @default(0)
+  shareCount       Int                   @default(0)
+  viewCount        Int                   @default(0)
+  score            Float                 @default(0) // Denormalized engagement score for popular ranking
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
 
-  author       User        @relation(fields: [authorId], references: [id], onDelete: Cascade)
-  media        PostMedia[]
+  author           User                  @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  media            PostMedia[]
+  poll             PostPoll?
+  likes            PostLike[]
+  comments         PostComment[]
+  saves            PostSave[]
+  reports          Report[]
 
   @@index([authorId, createdAt(sort: Desc)], map: "posts_author_created_desc_idx")
   @@index([authorId, score(sort: Desc)], map: "posts_author_score_desc_idx")
   @@index([authorId, createdAt(sort: Asc)], map: "posts_author_created_asc_idx")
+  @@index([deletedAt, processingStatus, createdAt(sort: Desc), id(sort: Desc)], map: "posts_feed_cursor_idx")
+  @@index([type, deletedAt, processingStatus, createdAt(sort: Desc)], map: "posts_type_feed_idx")
+  @@index([authorId, deletedAt, processingStatus, createdAt(sort: Desc)], map: "posts_author_visible_idx")
   @@map("posts")
 }
 
 // Post Media Model
 model PostMedia {
-  id           String    @id @default(cuid())
-  postId       String
-  url          String
-  thumbnailUrl String?
-  type         MediaType @default(IMAGE)
-  order        Int       @default(0)
-  createdAt    DateTime  @default(now())
+  id               String                @id @default(cuid())
+  postId           String
+  url              String
+  path             String?
+  thumbnailUrl     String?
+  thumbnailPath    String?
+  type             MediaType             @default(IMAGE)
+  mimeType         String?
+  size             Int?
+  width            Int?
+  height           Int?
+  durationMs       Int?
+  processingStatus MediaProcessingStatus @default(READY)
+  order            Int                   @default(0)
+  createdAt        DateTime              @default(now())
 
-  post         Post      @relation(fields: [postId], references: [id], onDelete: Cascade)
+  post             Post                  @relation(fields: [postId], references: [id], onDelete: Cascade)
 
   @@index([postId, order])
   @@map("post_media")
+}
+
+// Post Poll Model (2-4 options, optional expiry, immutable single vote per user)
+model PostPoll {
+  id         String           @id @default(cuid())
+  postId     String           @unique
+  question   String
+  expiresAt  DateTime?
+  isClosed   Boolean          @default(false)
+  totalVotes Int              @default(0)
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  post       Post             @relation(fields: [postId], references: [id], onDelete: Cascade)
+  options    PostPollOption[]
+  votes      PostPollVote[]
+
+  @@index([expiresAt, isClosed])
+  @@map("post_polls")
+}
+
+model PostPollOption {
+  id        String         @id @default(cuid())
+  pollId    String
+  text      String
+  order     Int            @default(0)
+  voteCount Int            @default(0)
+
+  poll      PostPoll       @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  votes     PostPollVote[]
+
+  @@index([pollId, order])
+  @@map("post_poll_options")
+}
+
+model PostPollVote {
+  id        String         @id @default(cuid())
+  pollId    String
+  optionId  String
+  userId    String
+  createdAt DateTime       @default(now())
+
+  poll      PostPoll       @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  option    PostPollOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([pollId, userId])
+  @@index([optionId])
+  @@index([userId])
+  @@map("post_poll_votes")
+}
+
+model PostLike {
+  id        String   @id @default(cuid())
+  postId    String
+  userId    String
+  createdAt DateTime @default(now())
+
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+  @@index([postId])
+  @@index([userId])
+  @@map("post_likes")
+}
+
+model PostSave {
+  id        String   @id @default(cuid())
+  postId    String
+  userId    String
+  createdAt DateTime @default(now())
+
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("post_saves")
+}
+
+model PostComment {
+  id        String        @id @default(cuid())
+  postId    String
+  userId    String
+  parentId  String?
+  text      String
+  deletedAt DateTime?
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  post      Post          @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent    PostComment?  @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies   PostComment[] @relation("CommentReplies")
+
+  @@index([postId, deletedAt, createdAt(sort: Asc), id(sort: Asc)], map: "post_comments_feed_idx")
+  @@index([parentId])
+  @@map("post_comments")
+}
+
+// Live Streaming Sessions & Persisted Comments
+model LiveSession {
+  id              String        @id @default(cuid())
+  hostId          String
+  title           String?
+  status          LiveStatus    @default(LIVE)
+  roomName        String        @unique
+  provider        String        @default("livekit")
+  thumbnailUrl    String?
+  viewerCount     Int           @default(0)
+  peakViewerCount Int           @default(0)
+  startedAt       DateTime      @default(now())
+  endedAt         DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  host            User          @relation(fields: [hostId], references: [id], onDelete: Cascade)
+  comments        LiveComment[]
+
+  @@index([status, startedAt(sort: Desc)])
+  @@index([hostId, status])
+  @@map("live_sessions")
+}
+
+model LiveComment {
+  id            String      @id @default(cuid())
+  liveSessionId String
+  userId        String
+  text          String
+  createdAt     DateTime    @default(now())
+
+  liveSession   LiveSession @relation(fields: [liveSessionId], references: [id], onDelete: Cascade)
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([liveSessionId, createdAt(sort: Asc)])
+  @@map("live_comments")
+}
+
+// Content & User Moderation Reports
+model Report {
+  id         String           @id @default(cuid())
+  reporterId String
+  targetType ReportTargetType
+  targetId   String
+  postId     String?
+  reason     String
+  details    String?
+  status     ReportStatus     @default(PENDING)
+  reviewedBy String?
+  reviewedAt DateTime?
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  reporter   User             @relation("UserReportsFiled", fields: [reporterId], references: [id], onDelete: Cascade)
+  post       Post?            @relation(fields: [postId], references: [id], onDelete: SetNull)
+
+  @@unique([reporterId, targetType, targetId])
+  @@index([status, createdAt(sort: Desc)])
+  @@index([targetType, targetId])
+  @@map("reports")
 }
 
 // Verification Request Model
@@ -259,3 +481,89 @@ model VerificationRequest {
   @@index([status, createdAt(sort: Desc)])
   @@map("verification_requests")
 }
+
+// Story Model (24-hour disappearing content)
+model Story {
+  id            String         @id @default(cuid())
+  userId        String
+  mediaUrl      String?        // Nullable to support text-only stories
+  mediaPath     String?        // Local disk relative path for physical file cleanup
+  mediaType     MediaType      @default(IMAGE)
+  mediaSize     Int?           // File size in bytes
+  mediaMimeType String?        // MIME type (e.g. image/jpeg, video/mp4)
+  duration      Int            @default(5000) // in milliseconds
+  caption       String?
+  location      String?
+  linkText      String?
+  linkUrl       String?
+
+  // Rich visual, interactive & audio metadata (JSON format for agility & zero join overhead)
+  textOverlays  Json?          // Array of { id, text, color, bgColor, alignment, x, y, scale, rotation }
+  stickers      Json?          // Array of { id, type, prompt, x, y, scale }
+  audio         Json?          // Object { trackId, title, artist, audioUrl, volume, startOffset }
+  background    Json?          // Object { type: 'gradient'|'solid', value: string } for text stories
+
+  expiresAt     DateTime
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  views         StoryView[]
+  poll          StoryPoll?
+
+  @@index([userId, expiresAt])
+  @@index([expiresAt])
+  @@map("stories")
+}
+
+// Story View Model (View receipts & analytics)
+model StoryView {
+  id        String   @id @default(cuid())
+  storyId   String
+  viewerId  String
+  createdAt DateTime @default(now())
+
+  story     Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  viewer    User     @relation(fields: [viewerId], references: [id], onDelete: Cascade)
+
+  @@unique([storyId, viewerId])
+  @@index([viewerId])
+  @@index([storyId])
+  @@map("story_views")
+}
+
+// Story Poll Model (Interactive voting)
+model StoryPoll {
+  id          String          @id @default(cuid())
+  storyId     String          @unique
+  question    String
+  optionA     String
+  optionB     String
+  votesACount Int             @default(0)
+  votesBCount Int             @default(0)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  story       Story           @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  votes       StoryPollVote[]
+
+  @@map("story_polls")
+}
+
+// Story Poll Vote Model (Unique voter receipt and choice)
+model StoryPollVote {
+  id        String    @id @default(cuid())
+  pollId    String
+  userId    String
+  option    String    // "A" | "B"
+  createdAt DateTime  @default(now())
+
+  poll      StoryPoll @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([pollId, userId]) // Enforces 1 vote per user per poll
+  @@index([pollId])
+  @@index([userId])
+  @@map("story_poll_votes")
+}
+

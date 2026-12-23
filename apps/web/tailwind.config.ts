@@ -1,4 +1,5 @@
 import type { Config } from 'tailwindcss';
+import tailwindcssAnimate from 'tailwindcss-animate';
 
 const config: Config = {
   darkMode: ['class'],
@@ -69,10 +70,6 @@ const config: Config = {
           light: '#38BDF8',
           cyan: '#06B6D4',
         },
-        market: {
-          DEFAULT: '#3B82F6',
-          foreground: '#FFFFFF',
-        },
         success: {
           DEFAULT: '#10B981',
           subtle: '#ECFDF5',
@@ -104,7 +101,7 @@ const config: Config = {
       },
     },
   },
-  plugins: [require('tailwindcss-animate')],
+  plugins: [tailwindcssAnimate],
 };
 
 export default config;

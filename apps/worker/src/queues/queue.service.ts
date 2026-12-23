@@ -1,10 +1,48 @@
 import { Queue, Worker, Job } from 'bullmq';
 import Redis from 'ioredis';
+import { processVideoJob } from './video-processor';
+import {
+  handleCleanupOrphansJob,
+  handleFailStuckProcessingJob,
+  handlePostPurgeMediaJob,
+} from './maintenance-handlers';
+import { createWorkerStorageClient, deleteWorkerMediaKey } from '../media/storage-client';
+
+export {
+  handleCleanupOrphansJob,
+  handleFailStuckProcessingJob,
+  handlePostPurgeMediaJob,
+  processVideoJob,
+};
 
 const redisUrl = process.env.REDIS_URL || 'redis://localhost:6379';
 export const redisConnection = new Redis(redisUrl, {
   maxRetriesPerRequest: null,
   lazyConnect: true,
+  enableReadyCheck: true,
+  retryStrategy(times) {
+    return Math.min(times * 500, 5000);
+  },
+});
+
+redisConnection.on('connect', () => {
+  console.log('[Worker Service] Connected to Redis successfully.');
+});
+
+redisConnection.on('ready', () => {
+  console.log('[Worker Service] Redis client ready.');
+});
+
+redisConnection.on('reconnecting', (delay: number) => {
+  console.warn(`[Worker Service] Redis client reconnecting in ${delay}ms...`);
+});
+
+redisConnection.on('close', () => {
+  console.warn('[Worker Service] Redis connection closed.');
+});
+
+redisConnection.on('error', (err) => {
+  console.warn(`[Worker Service] Redis connection error: ${err.message}`);
 });
 
 export const videoProcessingQueue = new Queue('video-processing', {
@@ -15,15 +53,56 @@ export const notificationsQueue = new Queue('notifications', {
   connection: redisConnection,
 });
 
+export const storiesQueue = new Queue('stories', {
+  connection: redisConnection,
+});
+
+export const maintenanceQueue = new Queue('maintenance', {
+  connection: redisConnection,
+});
+
 export function setupWorkers() {
+  const s3Client = createWorkerStorageClient();
+  const videoConcurrency = Math.max(1, Number(process.env.VIDEO_WORKER_CONCURRENCY || 2));
+
+  const enqueueNotification = async (name: string, payload: Record<string, unknown>) => {
+    await notificationsQueue.add(name, payload, {
+      removeOnComplete: true,
+      removeOnFail: 100,
+    });
+  };
+
+  const enqueuePurgeMedia = async (postId: string, fileKeys: string[]) => {
+    const graceDays = Number(process.env.SOFT_DELETE_MEDIA_GRACE_DAYS || 7);
+    await maintenanceQueue.add(
+      'post:purge_media',
+      { postId, fileKeys },
+      {
+        jobId: `post-purge-media-${postId}`,
+        delay: graceDays * 24 * 60 * 60 * 1000,
+        removeOnComplete: true,
+        removeOnFail: 100,
+      },
+    );
+  };
+
   const videoWorker = new Worker(
     'video-processing',
     async (job: Job) => {
       console.log(`[Worker] Processing video job ${job.id}:`, job.data);
-      // FFmpeg processing will be implemented in Feature 7
-      return { status: 'completed' };
+      return processVideoJob(job, {
+        s3: s3Client,
+        invalidatePopularCache: async (authorId) => {
+          await redisConnection.del(`user:${authorId}:popular_posts`);
+        },
+        enqueueNotification,
+        enqueuePurgeMedia,
+      });
     },
-    { connection: redisConnection },
+    {
+      connection: redisConnection,
+      concurrency: videoConcurrency,
+    },
   );
 
   const notificationsWorker = new Worker(
@@ -46,6 +125,23 @@ export function setupWorkers() {
         case 'notification:verification_rejected':
           console.log(`[Worker] Verification rejected notification dispatched to user ${job.data.userId}`);
           break;
+        case 'notification:post_ready':
+          console.log(`[Worker] Post ready notification for user ${job.data.userId} (post ${job.data.postId})`);
+          break;
+        case 'notification:post_failed':
+          console.log(
+            `[Worker] Post failed notification for user ${job.data.userId} (post ${job.data.postId}): ${job.data.reason}`,
+          );
+          break;
+        case 'notification:post_liked':
+          console.log(`[Worker] Post liked notification for user ${job.data.authorId}`);
+          break;
+        case 'notification:post_commented':
+          console.log(`[Worker] Post commented notification for user ${job.data.authorId}`);
+          break;
+        case 'notification:live_started':
+          console.log(`[Worker] Live started notification for host ${job.data.hostId}`);
+          break;
         default:
           console.log(`[Worker] Unknown notification job: ${job.name}`);
       }
@@ -54,13 +150,80 @@ export function setupWorkers() {
     { connection: redisConnection },
   );
 
+  const storiesWorker = new Worker(
+    'stories',
+    async (job: Job) => {
+      console.log(`[Worker] Stories job ${job.id} (${job.name}):`, job.data);
+      if (job.name === 'story:cleanup_expired') {
+        try {
+          const { prisma } = await import('@social/database');
+          const expiredStories = await prisma.story.findMany({
+            where: {
+              expiresAt: { lte: new Date() },
+            },
+            select: { id: true, mediaPath: true },
+          });
+
+          for (const s of expiredStories) {
+            if (s.mediaPath) {
+              await deleteWorkerMediaKey(s.mediaPath, s3Client);
+            }
+          }
+
+          const result = await prisma.story.deleteMany({
+            where: {
+              expiresAt: { lte: new Date() },
+            },
+          });
+          console.log(`[Worker] Cleaned up ${result.count} expired stories.`);
+          return { status: 'cleaned', count: result.count };
+        } catch (err) {
+          console.error('[Worker] Error purging expired stories:', err);
+          throw err;
+        }
+      }
+      return { status: 'ignored' };
+    },
+    { connection: redisConnection },
+  );
+
+  const maintenanceWorker = new Worker(
+    'maintenance',
+    async (job: Job) => {
+      console.log(`[Worker] Maintenance job ${job.id} (${job.name}):`, job.data);
+      if (job.name === 'post:purge_media') {
+        return handlePostPurgeMediaJob(job.data, { s3: s3Client });
+      }
+      if (job.name === 'post:fail_stuck_processing') {
+        return handleFailStuckProcessingJob({ enqueueNotification });
+      }
+      if (job.name === 'storage:cleanup_orphans') {
+        return handleCleanupOrphansJob({ s3: s3Client });
+      }
+      return { status: 'ignored' };
+    },
+    { connection: redisConnection },
+  );
+
   videoWorker.on('completed', (job) => {
     console.log(`[Worker] Video job ${job.id} completed successfully`);
+  });
+
+  videoWorker.on('failed', (job, err) => {
+    console.warn(`[Worker] Video job ${job?.id} failed: ${err?.message}`);
   });
 
   notificationsWorker.on('completed', (job) => {
     console.log(`[Worker] Notification job ${job.id} completed successfully`);
   });
 
-  return { videoWorker, notificationsWorker };
+  storiesWorker.on('completed', (job) => {
+    console.log(`[Worker] Stories job ${job.id} completed successfully`);
+  });
+
+  maintenanceWorker.on('completed', (job) => {
+    console.log(`[Worker] Maintenance job ${job.id} completed successfully`);
+  });
+
+  return { videoWorker, notificationsWorker, storiesWorker, maintenanceWorker };
 }

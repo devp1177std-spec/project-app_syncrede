@@ -3,8 +3,8 @@ import './globals.css';
 import { AppProviders } from '@/providers/app-providers';
 
 export const metadata: Metadata = {
-  title: 'SocialFeed Market',
-  description: 'Mobile-first social and marketplace application',
+  title: 'SocialFeed',
+  description: 'Mobile-first social media application',
   icons: {
     icon: '/images/logo.png',
     apple: '/images/logo.png',
@@ -18,7 +18,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body className="font-sans antialiased bg-slate-50 text-slate-900">
+      <body className="font-sans antialiased bg-slate-50 text-slate-900 min-h-[100dvh]">
         <AppProviders>{children}</AppProviders>
       </body>
     </html>

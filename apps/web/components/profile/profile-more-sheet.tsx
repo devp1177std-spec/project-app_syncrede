@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Share2,
   Copy,
@@ -12,6 +12,7 @@ import {
   X,
   Check,
 } from 'lucide-react';
+import { Spinner } from '@/components/ui/spinner';
 import { ResponsiveDialog } from '@/components/ui/responsive-dialog';
 
 interface ProfileMoreSheetProps {
@@ -24,7 +25,7 @@ interface ProfileMoreSheetProps {
   onMute?: () => void;
   onBlock?: () => void;
   onEditProfile?: () => void;
-  onLogout?: () => void;
+  onLogout?: () => Promise<void> | void;
   copied?: boolean;
 }
 
@@ -41,7 +42,20 @@ export function ProfileMoreSheet({
   onLogout,
   copied = false,
 }: ProfileMoreSheetProps) {
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+
   if (!isOpen) return null;
+
+  const handleLogoutClick = async () => {
+    if (isLoggingOut || !onLogout) return;
+    setIsLoggingOut(true);
+    try {
+      await onLogout();
+      onClose();
+    } finally {
+      setIsLoggingOut(false);
+    }
+  };
 
   return (
     <ResponsiveDialog
@@ -53,14 +67,14 @@ export function ProfileMoreSheet({
     >
       {/* Header */}
       <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-        <span className="text-xs font-bold text-slate-900 tracking-tight">
+        <span className="text-xs font-bold text-slate-900 tracking-tight truncate">
           @{username}
         </span>
         <button
           type="button"
           onClick={onClose}
-          className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center"
-          aria-label="Close options"
+          aria-label="Close menu"
+          className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center shrink-0"
         >
           <X className="w-4 h-4 stroke-[2.2]" />
         </button>
@@ -112,14 +126,16 @@ export function ProfileMoreSheet({
 
             <button
               type="button"
-              onClick={() => {
-                onLogout?.();
-                onClose();
-              }}
-              className="flex items-center gap-3 w-full py-2.5 px-3 rounded-xl hover:bg-red-50 text-red-600 font-medium transition-colors"
+              disabled={isLoggingOut}
+              onClick={handleLogoutClick}
+              className="flex items-center gap-3 w-full py-2.5 px-3 rounded-xl hover:bg-red-50 disabled:opacity-60 text-red-600 font-medium transition-colors"
             >
-              <LogOut className="w-4 h-4 text-red-500" />
-              <span>Log Out</span>
+              {isLoggingOut ? (
+                <Spinner size="sm" tone="default" label="Logging out" />
+              ) : (
+                <LogOut className="w-4 h-4 text-red-500" />
+              )}
+              <span>{isLoggingOut ? 'Logging Out...' : 'Log Out'}</span>
             </button>
           </>
         ) : (

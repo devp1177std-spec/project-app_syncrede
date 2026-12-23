@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback, useId } from 'react';
 import { useRouter } from 'next/navigation';
+import Image from 'next/image';
 import {
   Search,
   X,
@@ -10,6 +11,8 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { useDebounce } from '@/hooks/use-debounce';
+import { useNavigation } from '@/providers/navigation-provider';
+import { VerifiedBadge } from '@/components/ui/verified-badge';
 import {
   SearchUser,
   RecentSearchItem,
@@ -35,6 +38,7 @@ export function SearchBar({
   className = '',
 }: SearchBarProps) {
   const router = useRouter();
+  const { startNavigation } = useNavigation();
   const listboxId = useId();
 
   // Component state
@@ -58,10 +62,30 @@ export function SearchBar({
     setRecent(getRecentSearches());
   }, []);
 
-  // Load suggested users on mount
+  // Defer loading suggested users and recent searches until browser is idle
   useEffect(() => {
-    getSuggestedUsers(5).then(setSuggested);
-    loadRecent();
+    let cancelled = false;
+    const load = () => {
+      if (cancelled) return;
+      getSuggestedUsers(5).then((users) => {
+        if (!cancelled) setSuggested(users);
+      });
+      loadRecent();
+    };
+
+    if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+      const id = window.requestIdleCallback(load, { timeout: 1500 });
+      return () => {
+        cancelled = true;
+        window.cancelIdleCallback(id);
+      };
+    }
+
+    const timer = setTimeout(load, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [loadRecent]);
 
   // Execute search when debouncedQuery changes
@@ -153,7 +177,9 @@ export function SearchBar({
     const updated = addRecentSearch({ type: 'user', user });
     setRecent(updated);
     handleClose();
-    router.push(`/profile/${user.username}`);
+    const target = `/profile/${user.username}`;
+    startNavigation(target);
+    router.push(target);
   };
 
   // Select a search query
@@ -164,7 +190,9 @@ export function SearchBar({
     if (onSearchSubmit) {
       onSearchSubmit(text);
     } else {
-      router.push(`/search?q=${encodeURIComponent(text)}`);
+      const target = `/search?q=${encodeURIComponent(text)}`;
+      startNavigation(target);
+      router.push(target);
     }
   };
 
@@ -361,10 +389,13 @@ export function SearchBar({
                         <div className="flex items-center gap-2.5 min-w-0 flex-1">
                           <Clock className="w-4 h-4 text-slate-400 shrink-0" />
                           <div className="w-8 h-8 rounded-full ring-2 ring-blue-500 overflow-hidden shrink-0 bg-slate-100">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
+                            <Image
                               src={item.user.avatarUrl}
                               alt={item.user.fullName}
+                              width={32}
+                              height={32}
+                              sizes="32px"
+                              quality={75}
                               className="w-full h-full object-cover"
                             />
                           </div>
@@ -374,13 +405,7 @@ export function SearchBar({
                                 @{item.user.username}
                               </span>
                               {item.user.isVerified && (
-                                <svg
-                                  className="w-3 h-3 text-blue-600 shrink-0"
-                                  viewBox="0 0 24 24"
-                                  fill="currentColor"
-                                >
-                                  <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 14.5l-4-4 1.41-1.41L11 13.67l6.59-6.59L19 8.5l-8 8z" />
-                                </svg>
+                                <VerifiedBadge className="w-3 h-3" />
                               )}
                             </div>
                             <span className="text-[11px] text-slate-400 truncate">
@@ -464,10 +489,13 @@ export function SearchBar({
                     >
                       <div className="flex items-center gap-2.5 min-w-0 flex-1">
                         <div className="w-8 h-8 rounded-full ring-2 ring-blue-500 overflow-hidden shrink-0 bg-slate-100">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
+                          <Image
                             src={user.avatarUrl}
                             alt={user.fullName}
+                            width={32}
+                            height={32}
+                            sizes="32px"
+                            quality={75}
                             className="w-full h-full object-cover"
                           />
                         </div>
@@ -477,13 +505,7 @@ export function SearchBar({
                               @{user.username}
                             </span>
                             {user.isVerified && (
-                              <svg
-                                className="w-3 h-3 text-blue-600 shrink-0"
-                                viewBox="0 0 24 24"
-                                fill="currentColor"
-                              >
-                                <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 14.5l-4-4 1.41-1.41L11 13.67l6.59-6.59L19 8.5l-8 8z" />
-                              </svg>
+                              <VerifiedBadge className="w-3 h-3" />
                             )}
                           </div>
                           <span className="text-[11px] text-slate-400 truncate">
@@ -549,10 +571,13 @@ export function SearchBar({
                     >
                       <div className="flex items-center gap-2.5 min-w-0 flex-1">
                         <div className="w-8 h-8 rounded-full ring-2 ring-blue-500 overflow-hidden shrink-0 bg-slate-100">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
+                          <Image
                             src={user.avatarUrl}
                             alt={user.fullName}
+                            width={32}
+                            height={32}
+                            sizes="32px"
+                            quality={75}
                             className="w-full h-full object-cover"
                           />
                         </div>
@@ -562,13 +587,7 @@ export function SearchBar({
                               {renderHighlightedUsername(user.username, query)}
                             </span>
                             {user.isVerified && (
-                              <svg
-                                className="w-3 h-3 text-blue-600 shrink-0"
-                                viewBox="0 0 24 24"
-                                fill="currentColor"
-                              >
-                                <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 14.5l-4-4 1.41-1.41L11 13.67l6.59-6.59L19 8.5l-8 8z" />
-                              </svg>
+                              <VerifiedBadge className="w-3 h-3" />
                             )}
                           </div>
                           <span className="text-[11px] text-slate-400 truncate">
@@ -596,13 +615,15 @@ export function SearchBar({
               {/* Enter prompt for full search */}
               <div
                 onClick={() => handleSelectQuery(query)}
-                className="px-3.5 py-2.5 bg-slate-50/70 border-t border-slate-100 flex items-center justify-between cursor-pointer hover:bg-blue-50/60 transition"
+                className="px-3.5 py-2.5 bg-slate-50/70 border-t border-slate-100 flex items-center justify-between gap-2 cursor-pointer hover:bg-blue-50/60 transition"
               >
-                <div className="flex items-center gap-2 text-xs text-slate-700">
-                  <Search className="w-3.5 h-3.5 text-blue-600" />
-                  <span>Search for <strong className="text-slate-900">&quot;{query}&quot;</strong></span>
+                <div className="flex items-center gap-2 text-xs text-slate-700 min-w-0 flex-1">
+                  <Search className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                  <span className="truncate">
+                    Search for <strong className="text-slate-900">&quot;{query}&quot;</strong>
+                  </span>
                 </div>
-                <span className="text-[10px] font-semibold text-blue-600 uppercase tracking-wide">
+                <span className="text-[10px] font-semibold text-blue-600 uppercase tracking-wide shrink-0">
                   Press Enter ↵
                 </span>
               </div>

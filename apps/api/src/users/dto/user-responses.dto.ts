@@ -39,6 +39,12 @@ export class UserProfileResponseDto {
   @ApiProperty({ example: 'https://cdn.example.com/covers/alex-cover.jpg', nullable: true })
   cover: string | null;
 
+  @ApiPropertyOptional({ example: 'San Francisco, CA', nullable: true })
+  location?: string | null;
+
+  @ApiPropertyOptional({ example: 'https://alexmorgan.design', nullable: true })
+  website?: string | null;
+
   @ApiProperty({ example: true })
   verified: boolean;
 
@@ -59,6 +65,43 @@ export class UserProfileResponseDto {
 
   @ApiProperty({ type: () => UserRelationshipDto })
   relationship: UserRelationshipDto;
+
+  @ApiPropertyOptional({ example: '2026-11-06T10:00:00.000Z', nullable: true })
+  onboardingCompletedAt?: Date | string | null;
+
+  @ApiPropertyOptional({ example: false })
+  onboardingSkipped?: boolean;
+
+  @ApiPropertyOptional({ enum: ['COMPLETED', 'SKIPPED', 'NOT_COMPLETED'], example: 'COMPLETED' })
+  onboardingStatus?: 'COMPLETED' | 'SKIPPED' | 'NOT_COMPLETED';
+
+  @ApiPropertyOptional({ enum: ['PERSONAL', 'CREATOR', 'BUSINESS'], example: 'PERSONAL' })
+  accountType?: 'PERSONAL' | 'CREATOR' | 'BUSINESS';
+
+  @ApiPropertyOptional({ example: 4 })
+  onboardingStep?: number;
+
+  @ApiPropertyOptional({ example: { zoom: 1.15, x: 0.5, y: 0.5 }, nullable: true })
+  avatarCrop?: { zoom: number; x: number; y: number } | null;
+
+  @ApiPropertyOptional({ example: { x: 0.5, y: 0.5 }, nullable: true })
+  coverFocal?: { x: number; y: number } | null;
+
+  @ApiPropertyOptional({ type: () => Array })
+  links?: Array<{ id?: string; url: string; title?: string | null; position: number }>;
+
+  @ApiPropertyOptional({ nullable: true })
+  businessDetails?: Record<string, unknown> | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  directionsUrl?: string | null;
+
+  @ApiPropertyOptional()
+  completeness?: {
+    percentage: number;
+    missing: string[];
+    breakdown: Record<string, boolean>;
+  };
 }
 
 export class UserGridPostItemDto {

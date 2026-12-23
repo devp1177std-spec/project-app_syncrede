@@ -12,6 +12,12 @@ import { StorageModule } from './storage/storage.module';
 import { HealthModule } from './health/health.module';
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
+import { StoriesModule } from './stories/stories.module';
+import { PostsModule } from './posts/posts.module';
+import { FeedModule } from './feed/feed.module';
+import { RealtimeModule } from './realtime/realtime.module';
+import { LiveModule } from './live/live.module';
+import { ReportsModule } from './reports/reports.module';
 
 import { GlobalExceptionFilter } from './common/filters/global-exception.filter';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor';
@@ -71,6 +77,12 @@ import { RedisThrottlerStorageService } from './common/guards/redis-throttler-st
     HealthModule,
     AuthModule,
     UsersModule,
+    StoriesModule,
+    PostsModule,
+    FeedModule,
+    RealtimeModule,
+    LiveModule,
+    ReportsModule,
   ],
   providers: [
     {

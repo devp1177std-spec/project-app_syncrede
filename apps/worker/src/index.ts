@@ -1,29 +1,66 @@
 import dotenv from 'dotenv';
-import { redisConnection, setupWorkers } from './queues/queue.service';
+import { verifyDependencies } from './dependency-check';
+import { assertMediaBinariesAvailable } from './media/ffmpeg';
+import {
+  redisConnection,
+  setupWorkers,
+  videoProcessingQueue,
+  notificationsQueue,
+  storiesQueue,
+  maintenanceQueue,
+} from './queues/queue.service';
 
 dotenv.config();
 
 async function main() {
   console.log('[Worker Service] Initializing worker background service...');
 
+  const isReady = await verifyDependencies('Worker');
+  if (!isReady) {
+    process.exit(1);
+  }
+
   try {
-    await redisConnection.connect();
-    console.log('[Worker Service] Connected to Redis successfully.');
-  } catch (error) {
-    console.warn('[Worker Service] Redis not connected yet. Waiting for Redis to become available...', error);
+    const bins = assertMediaBinariesAvailable();
+    console.log(`[Worker Service] Media binaries ready (ffmpeg: ${bins.ffmpeg}, ffprobe: ${bins.ffprobe}).`);
+  } catch (error: any) {
+    console.error(`[Worker Service] ${error?.message || 'FFmpeg/FFprobe binaries unavailable'}`);
+    process.exit(1);
+  }
+
+  if (redisConnection.status === 'wait') {
+    try {
+      await redisConnection.connect();
+    } catch (error) {
+      console.error('[Worker Service] Failed to connect to Redis:', error);
+      process.exit(1);
+    }
   }
 
   const workers = setupWorkers();
   console.log('[Worker Service] Background workers active and listening for jobs.');
 
   // Graceful shutdown
+  let isShuttingDown = false;
   async function shutdown(signal: string) {
+    if (isShuttingDown) return;
+    isShuttingDown = true;
+
     console.log(`[Worker Service] Received ${signal}. Shutting down gracefully...`);
     await Promise.allSettled([
       workers.videoWorker.close(),
       workers.notificationsWorker.close(),
+      workers.storiesWorker.close(),
+      workers.maintenanceWorker.close(),
+      videoProcessingQueue.close(),
+      notificationsQueue.close(),
+      storiesQueue.close(),
+      maintenanceQueue.close(),
     ]);
-    await redisConnection.quit();
+
+    if (redisConnection.status !== 'end') {
+      await redisConnection.quit();
+    }
     console.log('[Worker Service] Shutdown complete.');
     process.exit(0);
   }

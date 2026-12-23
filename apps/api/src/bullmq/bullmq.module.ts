@@ -1,7 +1,12 @@
-﻿import { Module } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { BullModule } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
-import { VIDEO_PROCESSING_QUEUE, NOTIFICATIONS_QUEUE } from './bullmq.constants';
+import {
+  VIDEO_PROCESSING_QUEUE,
+  NOTIFICATIONS_QUEUE,
+  STORIES_QUEUE,
+  MAINTENANCE_QUEUE,
+} from './bullmq.constants';
 
 @Module({
   imports: [
@@ -23,6 +28,8 @@ import { VIDEO_PROCESSING_QUEUE, NOTIFICATIONS_QUEUE } from './bullmq.constants'
     BullModule.registerQueue(
       { name: VIDEO_PROCESSING_QUEUE },
       { name: NOTIFICATIONS_QUEUE },
+      { name: STORIES_QUEUE },
+      { name: MAINTENANCE_QUEUE },
     ),
   ],
   exports: [BullModule],

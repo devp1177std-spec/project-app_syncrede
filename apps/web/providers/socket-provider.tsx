@@ -1,7 +1,10 @@
-﻿'use client';
+'use client';
 
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { io, Socket } from 'socket.io-client';
+import { usePathname } from 'next/navigation';
+import type { Socket } from 'socket.io-client';
+import { useAuth } from '@/providers/auth-provider';
+import { auth } from '@/lib/firebase/client';
 
 interface SocketContextValue {
   socket: Socket | null;
@@ -13,38 +16,107 @@ const SocketContext = createContext<SocketContextValue>({
   isConnected: false,
 });
 
+function resolveSocketUrl(): string {
+  const configured = (process.env.NEXT_PUBLIC_SOCKET_URL || 'http://localhost:4000').trim();
+  if (typeof window === 'undefined') {
+    return configured;
+  }
+
+  try {
+    const parsed = new URL(configured);
+    const isConfiguredLoopback =
+      parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1' || parsed.hostname === '::1';
+    const currentHost = window.location.hostname;
+    const isBrowserLoopback =
+      currentHost === 'localhost' || currentHost === '127.0.0.1' || currentHost === '::1';
+
+    if (isConfiguredLoopback && !isBrowserLoopback) {
+      parsed.hostname = currentHost;
+      parsed.protocol = window.location.protocol;
+      return parsed.toString().replace(/\/$/, '');
+    }
+  } catch {
+    // Fall back to configured value
+  }
+
+  return configured;
+}
+
 export function SocketProvider({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const { user } = useAuth();
   const [socket, setSocket] = useState<Socket | null>(null);
   const [isConnected, setIsConnected] = useState(false);
 
   useEffect(() => {
-    const socketUrl = process.env.NEXT_PUBLIC_SOCKET_URL || 'http://localhost:4000';
-    const socketInstance = io(socketUrl, {
-      withCredentials: true,
-      autoConnect: true,
-      reconnectionAttempts: 5,
-      reconnectionDelay: 1000,
-      transports: ['websocket', 'polling'],
-    });
+    const needsSocket =
+      pathname === '/' ||
+      pathname.startsWith('/chat') ||
+      pathname.startsWith('/social') ||
+      pathname.startsWith('/create') ||
+      pathname.startsWith('/live');
 
-    socketInstance.on('connect', () => {
-      setIsConnected(true);
-    });
+    // Server rejects anonymous sockets; connect only when authenticated
+    if (!needsSocket || !user) {
+      return;
+    }
 
-    socketInstance.on('disconnect', () => {
-      setIsConnected(false);
-    });
+    let cancelled = false;
+    let socketInstance: Socket | null = null;
 
-    socketInstance.on('connect_error', () => {
-      setIsConnected(false);
-    });
+    const connect = async () => {
+      let token: string | undefined;
+      if (auth.currentUser) {
+        try {
+          token = await auth.currentUser.getIdToken(false);
+        } catch {
+          token = undefined;
+        }
+      }
+      if (!token && typeof window !== 'undefined') {
+        token = localStorage.getItem('social_auth_token') || undefined;
+      }
+      if (!token || cancelled) return;
 
-    setSocket(socketInstance);
+      const { io } = await import('socket.io-client');
+      if (cancelled) return;
+
+      const socketUrl = resolveSocketUrl();
+      socketInstance = io(socketUrl, {
+        withCredentials: true,
+        autoConnect: true,
+        auth: { token },
+        reconnectionAttempts: 3,
+        reconnectionDelay: 1500,
+        transports: ['websocket', 'polling'],
+      });
+
+      socketInstance.on('connect', () => {
+        if (!cancelled) setIsConnected(true);
+      });
+
+      socketInstance.on('disconnect', () => {
+        if (!cancelled) setIsConnected(false);
+      });
+
+      socketInstance.on('connect_error', () => {
+        if (!cancelled) setIsConnected(false);
+      });
+
+      setSocket(socketInstance);
+    };
+
+    connect().catch(() => {});
 
     return () => {
-      socketInstance.disconnect();
+      cancelled = true;
+      if (socketInstance) {
+        socketInstance.disconnect();
+      }
+      setSocket(null);
+      setIsConnected(false);
     };
-  }, []);
+  }, [pathname, user?.id]);
 
   return (
     <SocketContext.Provider value={{ socket, isConnected }}>

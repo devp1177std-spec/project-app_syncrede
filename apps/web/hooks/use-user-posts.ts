@@ -2,8 +2,8 @@
 
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { apiClient } from '@/lib/api-client';
-import { UserGridPostsResponse, UserGridPostItem } from '@social/types';
-import { getMockUserPosts } from '@/lib/profile-mock-data';
+import { UserGridPostsResponse } from '@social/types';
+import { getMockUserPosts, hasMockProfile } from '@/lib/profile-mock-data';
 
 interface UseUserPostsOptions {
   username?: string;
@@ -12,13 +12,17 @@ interface UseUserPostsOptions {
 }
 
 export function useUserPosts({
-  username = 'oliviamartinez',
+  username,
   sort = 'latest',
   limit = 18,
 }: UseUserPostsOptions) {
   return useInfiniteQuery<UserGridPostsResponse>({
     queryKey: ['user-posts', username, sort],
     queryFn: async ({ pageParam }) => {
+      if (!username) {
+        return { items: [], hasMore: false };
+      }
+
       try {
         const res = await apiClient.users.getUserPosts(username, {
           sort,
@@ -30,23 +34,40 @@ export function useUserPosts({
           return res.data;
         }
       } catch (err) {
-        console.warn('API getUserPosts call failed, using mock architectural posts:', err);
+        if (hasMockProfile(username)) {
+          console.warn('API getUserPosts call failed, using mock posts:', err);
+          const cursorOffset = pageParam ? parseInt(atob(pageParam as string), 10) : 0;
+          const sorted = getMockUserPosts(username, sort);
+          const pagedItems = sorted.slice(cursorOffset, cursorOffset + 9);
+          const hasMore = cursorOffset + 9 < sorted.length;
+          const nextCursor = hasMore ? btoa(String(cursorOffset + 9)) : undefined;
+
+          return {
+            items: pagedItems,
+            nextCursor,
+            hasMore,
+          };
+        }
+        throw err;
       }
 
-      // High-fidelity fallback pagination matching Figma screenshot
-      const cursorOffset = pageParam ? parseInt(atob(pageParam as string), 10) : 0;
-      const sorted = getMockUserPosts(username, sort);
+      if (hasMockProfile(username)) {
+        const cursorOffset = pageParam ? parseInt(atob(pageParam as string), 10) : 0;
+        const sorted = getMockUserPosts(username, sort);
+        const pagedItems = sorted.slice(cursorOffset, cursorOffset + 9);
+        const hasMore = cursorOffset + 9 < sorted.length;
+        const nextCursor = hasMore ? btoa(String(cursorOffset + 9)) : undefined;
 
-      const pagedItems = sorted.slice(cursorOffset, cursorOffset + 9);
-      const hasMore = cursorOffset + 9 < sorted.length;
-      const nextCursor = hasMore ? btoa(String(cursorOffset + 9)) : undefined;
+        return {
+          items: pagedItems,
+          nextCursor,
+          hasMore,
+        };
+      }
 
-      return {
-        items: pagedItems,
-        nextCursor,
-        hasMore,
-      };
+      return { items: [], hasMore: false };
     },
+    enabled: Boolean(username),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage?.nextCursor || undefined,
     staleTime: 1000 * 60 * 5, // 5 minutes

@@ -16,7 +16,7 @@ A scalable, production-grade social media platform architecture built feature-by
 | **File Storage & CDN** | Cloudflare R2, Cloudflare CDN | S3-compatible media storage & fast edge delivery |
 | **Video Processing** | FFmpeg (via BullMQ) | Asynchronous transcoding and thumbnail generation |
 | **Search Engine** | OpenSearch | Full-text search for users, posts, and hashtags |
-| **Authentication** | Better Auth | Session & user authentication |
+| **Authentication** | Firebase Authentication | User authentication & identity management |
 | **Notifications** | Web Push, FCM | Real-time and push notifications |
 
 ---
@@ -67,12 +67,25 @@ docker compose up -d
 npm install
 ```
 
-### 5. Generate Database Client
+### 5. Generate Database Client & Apply Migrations
 ```bash
 npm run db:generate
+
+# Fresh database:
+npm run db:migrate:deploy
+
+# Existing dev DB previously created with `db:push` (mark baseline applied first):
+npx prisma migrate resolve --applied 0000_baseline --schema packages/database/prisma/schema.prisma
+npm run db:migrate:deploy
 ```
 
-### 6. Run the Application
+### 6. FFmpeg & Storage Configuration (Worker Video Processing & Cleanup)
+- **Media binaries**: `apps/worker` checks `FFMPEG_PATH` and `FFPROBE_PATH` first, then falls back to `ffmpeg-static` / `ffprobe-static` (dev fallback) or system `ffmpeg` / `ffprobe` on `PATH`. The worker exits fast on startup if neither is available.
+- **Storage path & limits**: `LOCAL_STORAGE_DIR` resolves identically in API and worker via `resolveLocalStorageDir()` (`<repo>/uploads` by default). Direct uploads stay capped at `50MB`; larger videos up to `MAX_VIDEO_UPLOAD_MB` use S3/MinIO presigned URLs (`POST /api/storage/presigned-url`).
+- **Duration & concurrency**: `MAX_REEL_DURATION_SEC` (default `30`), `MAX_VIDEO_DURATION_SEC` (default `180`), `FFMPEG_TIMEOUT_MS` (default `300000`), `VIDEO_WORKER_CONCURRENCY` (default `2`), `STUCK_PROCESSING_MINUTES` (default `15`).
+- **Orphan sweeper (local storage only in M3)**: Daily `storage:cleanup_orphans` runs in **dry-run log-only mode** by default. Real file deletion only happens when `ENABLE_ORPHAN_CLEANUP_DELETE=true`, and never touches files younger than 24 hours, DB-referenced media, or `UPLOADING`/`PROCESSING` post assets. `SOFT_DELETE_MEDIA_GRACE_DAYS` (default `7`) controls delayed media purge after soft-delete.
+
+### 7. Run the Application
 Run all services simultaneously using Turbo:
 ```bash
 npm run dev
@@ -94,12 +107,12 @@ npm run dev --workspace=@social/worker
 
 ## Feature-by-Feature Roadmap
 - [x] **Feature 0: Monorepo Foundation & Core Infrastructure**
-- [ ] **Feature 1: Authentication & User Accounts (Better Auth + NestJS Guards)**
-- [ ] **Feature 2: User Profiles & Follows System**
-- [ ] **Feature 3: Posts & Cloudflare R2 Media Uploads**
-- [ ] **Feature 4: Comments & Likes System**
-- [ ] **Feature 5: Activity Feed (Chronological & Algorithmic with Redis)**
-- [ ] **Feature 6: Realtime Chat (Socket.IO + Redis)**
-- [ ] **Feature 7: Video Processing Pipeline (BullMQ + FFmpeg)**
-- [ ] **Feature 8: Realtime & Push Notifications (Socket.IO, Web Push, FCM)**
-- [ ] **Feature 9: Full-Text Search (OpenSearch)**
+- [x] **Feature 1: Authentication & User Accounts (Firebase Authentication + NestJS Guards)**
+- [x] **Feature 2: User Profiles & Follows System**
+- [x] **Feature 3: Posts, Polls, & Dual Storage (S3/MinIO + Local Disk)**
+- [x] **Feature 4: Comments, Likes, Saves & Reports Moderation**
+- [x] **Feature 5: Mixed Home Feed (`GET /api/feed` + Redis Public Cache)**
+- [x] **Feature 6: Live Streaming & Realtime Gateway (Socket.IO Redis Adapter + LiveKit WebRTC)**
+- [x] **Feature 7: Video Processing Pipeline (BullMQ + FFmpeg + Orphan Sweeper)**
+- [ ] **Feature 8: Push Notifications Dispatch (FCM / Web Push — currently log-only)**
+- [ ] **Feature 9: Full-Text Search (OpenSearch) & Chat Backend**

@@ -6,17 +6,15 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import {
   ArrowLeft,
   Search,
-  UserCheck,
-  Heart,
-  MessageCircle,
-  Share2,
 } from 'lucide-react';
 import { SearchBar } from '@/components/search-bar';
-import { VerifiedBadge } from '@/components/ui/verified-badge';
 import { MOCK_SEARCH_USERS, formatFollowersCount } from '@/lib/search-service';
+import { useNavigation } from '@/providers/navigation-provider';
+import { VerifiedBadge } from '@/components/ui/verified-badge';
 
 function SearchResultsContent() {
   const router = useRouter();
+  const { startNavigation } = useNavigation();
   const searchParams = useSearchParams();
   const query = searchParams.get('q') || '';
 
@@ -38,7 +36,10 @@ function SearchResultsContent() {
         <div className="w-full h-12 md:h-14 px-3 xs:px-4 md:px-6 flex items-center gap-3 border-b border-slate-100 bg-white sticky top-0 z-30">
           <button
             type="button"
-            onClick={() => router.push('/')}
+            onClick={() => {
+              startNavigation('/');
+              router.push('/');
+            }}
             className="p-1.5 -ml-1 text-slate-700 hover:bg-slate-100 rounded-full transition md:hidden"
             aria-label="Back to home"
           >
@@ -54,7 +55,11 @@ function SearchResultsContent() {
         <div className="px-3 xs:px-4 md:px-6 pt-3 md:pt-5 pb-2">
           <SearchBar
             placeholder="Search creators and topics..."
-            onSearchSubmit={(q) => router.push(`/search?q=${encodeURIComponent(q)}`)}
+            onSearchSubmit={(q) => {
+              const target = `/search?q=${encodeURIComponent(q)}`;
+              startNavigation(target);
+              router.push(target);
+            }}
           />
         </div>
 

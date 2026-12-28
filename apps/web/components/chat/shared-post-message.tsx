@@ -124,7 +124,7 @@ export function SharedPostMessage({ sharedPost, isMe }: SharedPostMessageProps) 
           <div className="min-w-0">
             <div className="flex items-center gap-1 min-w-0">
               <span className="text-[11px] font-bold text-slate-900 truncate">{authorName}</span>
-              {sharedPost.author?.isVerified && <VerifiedBadge size="xs" />}
+              {sharedPost.author?.isVerified && <VerifiedBadge className="w-3 h-3" />}
             </div>
             {authorHandle && (
               <p className="text-[10px] text-slate-400 truncate leading-none">@{authorHandle}</p>

@@ -295,7 +295,7 @@ export function ShareToChatSheet({
             <span className="text-xs font-bold text-slate-900 truncate">
               {content.author.displayName}
             </span>
-            {content.author.isVerified && <VerifiedBadge size="xs" />}
+            {content.author.isVerified && <VerifiedBadge className="w-3 h-3" />}
             <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-white border border-slate-200 text-[10px] font-semibold text-slate-600 shrink-0">
               <TypeIcon className="w-2.5 h-2.5" />
               {typeLabel}

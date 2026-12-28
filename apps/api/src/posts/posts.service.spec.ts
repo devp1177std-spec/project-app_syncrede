@@ -630,6 +630,7 @@ describe('PostsService', () => {
       });
       mockPrisma.postSave.findUnique.mockResolvedValueOnce(null);
       mockPrisma.postSave.create.mockRejectedValueOnce({ code: 'P2002' });
+      mockPrisma.postSave.deleteMany.mockResolvedValueOnce({ count: 1 });
 
       await expect(service.savePost('post_1', 'viewer_1')).resolves.toEqual({ saved: true });
       await expect(service.unsavePost('post_1', 'viewer_1')).resolves.toEqual({ saved: false });

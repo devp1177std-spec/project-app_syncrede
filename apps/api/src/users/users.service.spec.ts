@@ -30,6 +30,7 @@ describe('UsersService', () => {
       }),
       sadd: jest.fn().mockResolvedValue(1),
       srem: jest.fn().mockResolvedValue(1),
+      incr: jest.fn().mockResolvedValue(1),
     };
 
     mockQueue = {

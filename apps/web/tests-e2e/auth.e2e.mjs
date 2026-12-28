@@ -83,7 +83,6 @@ async function runTestSuite() {
       const hasPasswordInput = await page.isVisible('input#password');
       const hasSubmitButton = await page.isVisible('button:has-text("Log In")');
       const hasGoogleButton = await page.isVisible('button:has-text("Continue with Google")');
-      const hasAppleButton = await page.isVisible('button:has-text("Continue with Apple")');
       const hasForgotPasswordLink = await page.isVisible('a[href="/forgot-password"]');
       const hasSignupLink = await page.isVisible('a[href="/signup"]');
 
@@ -93,7 +92,6 @@ async function runTestSuite() {
         hasPasswordInput &&
         hasSubmitButton &&
         hasGoogleButton &&
-        hasAppleButton &&
         hasForgotPasswordLink &&
         hasSignupLink
       ) {

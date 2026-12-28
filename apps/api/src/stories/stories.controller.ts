@@ -154,7 +154,7 @@ export class StoriesController {
     @Param('id') storyId: string,
     @CurrentUser() user: any
   ): Promise<{ success: boolean; deletedStoryId: string }> {
-    return this.storiesService.deleteStory(storyId, user.id);
+    return this.storiesService.deleteStory(storyId, user.id, user.role);
   }
 
   @Get(':id/views')

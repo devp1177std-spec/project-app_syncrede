@@ -236,6 +236,7 @@ describe('Responsive Design System — Unit & Component Tests', () => {
 
       expect(screen.getByRole('link', { name: /home/i })).toHaveAttribute('href', '/');
       expect(screen.getByRole('link', { name: /reels/i })).toHaveAttribute('href', '/reels');
+      expect(screen.getByRole('link', { name: /search/i })).toHaveAttribute('href', '/search');
       expect(screen.getByRole('link', { name: 'Create new post' })).toHaveAttribute(
         'href',
         '/create',
@@ -246,6 +247,7 @@ describe('Responsive Design System — Unit & Component Tests', () => {
       expect(links.map((el) => el.getAttribute('href'))).toEqual([
         '/',
         '/reels',
+        '/search',
         '/create',
         '/social',
         '/profile',

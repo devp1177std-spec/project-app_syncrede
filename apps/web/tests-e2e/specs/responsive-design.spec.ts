@@ -17,6 +17,7 @@ const PUBLIC_ROUTES = [
 
 const PROTECTED_ROUTES = [
   { name: 'home', path: '/', hasAppNav: true },
+  { name: 'reels', path: '/reels', hasAppNav: true },
   { name: 'social', path: '/social', hasAppNav: true },
   { name: 'search', path: '/search?q=olivia', hasAppNav: true },
   { name: 'profile', path: '/profile', hasAppNav: true },
@@ -409,5 +410,42 @@ test.describe('Responsive Design E2E — Breakpoint Matrix & Interactive Layouts
 
       await assertZeroHorizontalOverflow(page);
     }
+  });
+
+  test('Reels page: 9:16 stage sizing, zero overflow, and comments drawer vs docked panel across viewports', async ({
+    context,
+    page,
+  }) => {
+    await setupAuthenticatedMocks(context, page, 'COMPLETED');
+
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto('/reels', { waitUntil: 'networkidle' });
+    await expect(page.getByRole('heading', { name: 'Reels' })).toBeVisible();
+    const mobileFeedBox = await page.getByLabel('Reels vertical feed').boundingBox();
+    expect(mobileFeedBox).not.toBeNull();
+    expect(mobileFeedBox!.width).toBeGreaterThanOrEqual(320);
+    expect(mobileFeedBox!.height).toBeGreaterThan(400);
+    await assertZeroHorizontalOverflow(page);
+
+    await page.getByRole('button', { name: /Comments \(/i }).first().click();
+    await expect(page.getByRole('dialog', { name: 'Reel comments' })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await expect(page.getByRole('button', { name: 'Next reel' })).toBeVisible();
+    const tabletFeedBox = await page.getByLabel('Reels vertical feed').boundingBox();
+    expect(tabletFeedBox).not.toBeNull();
+    expect(tabletFeedBox!.width).toBeGreaterThan(300);
+    expect(tabletFeedBox!.height).toBeGreaterThan(600);
+    await assertZeroHorizontalOverflow(page);
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.getByRole('button', { name: /Comments \(/i }).first().click();
+    await expect(page.getByRole('complementary', { name: 'Reel comments' })).toBeVisible();
+    await assertZeroHorizontalOverflow(page);
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(page.getByRole('complementary', { name: 'Reel comments' })).toBeVisible();
+    await assertZeroHorizontalOverflow(page);
   });
 });

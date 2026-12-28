@@ -1,6 +1,6 @@
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { AccessToken, RoomServiceClient } from 'livekit-server-sdk';
+import { AccessToken, RoomServiceClient, WebhookReceiver } from 'livekit-server-sdk';
 import type { LiveProvider, LiveTokenResult } from './live-provider.interface';
 
 @Injectable()
@@ -85,8 +85,10 @@ export class LiveKitProvider implements LiveProvider {
     userId: string,
     displayName: string,
   ): Promise<LiveTokenResult> {
+    // Use a unique viewer identity so the host or multi-tab viewers never collide on DUPLICATE_IDENTITY
+    const viewerIdentity = `viewer_${userId}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     const token = new AccessToken(this.apiKey, this.apiSecret, {
-      identity: userId,
+      identity: viewerIdentity,
       name: displayName,
       ttl: '2h',
     });
@@ -103,5 +105,114 @@ export class LiveKitProvider implements LiveProvider {
       livekitUrl: this.wsUrl,
       token: await token.toJwt(),
     };
+  }
+
+  async createCallRoom(roomName: string): Promise<void> {
+    try {
+      await this.roomService.createRoom({
+        name: roomName,
+        emptyTimeout: 60,
+        maxParticipants: 2,
+      });
+    } catch (err: any) {
+      if (this.mode === 'livekit') {
+        throw new ServiceUnavailableException(
+          `LiveKit server unavailable at ${this.apiUrl}: ${err?.message || 'connection error'}`,
+        );
+      }
+      this.logger.warn(
+        `LiveKit createCallRoom warning for ${roomName} (continuing in auto mode): ${err?.message}`,
+      );
+    }
+  }
+
+  async createCallParticipantToken(
+    roomName: string,
+    userId: string,
+    displayName: string,
+    ttlSec = 900,
+  ): Promise<LiveTokenResult> {
+    // Unique identity per join allows seamless reconnect/tab handover without DUPLICATE_IDENTITY errors
+    const participantIdentity = `call_${userId}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    const token = new AccessToken(this.apiKey, this.apiSecret, {
+      identity: participantIdentity,
+      name: displayName,
+      ttl: ttlSec,
+    });
+    token.addGrant({
+      roomJoin: true,
+      room: roomName,
+      canPublish: true,
+      canSubscribe: true,
+      canPublishData: true,
+      roomAdmin: false,
+      roomCreate: false,
+      roomList: false,
+    });
+
+    return {
+      provider: this.providerName,
+      livekitUrl: this.wsUrl,
+      token: await token.toJwt(),
+    };
+  }
+
+  async createGroupCallRoom(roomName: string, maxParticipants = 20): Promise<void> {
+    try {
+      await this.roomService.createRoom({
+        name: roomName,
+        emptyTimeout: 120,
+        maxParticipants: Math.max(2, Math.min(maxParticipants, 100)),
+      });
+    } catch (err: any) {
+      if (this.mode === 'livekit') {
+        throw new ServiceUnavailableException(
+          `LiveKit server unavailable at ${this.apiUrl}: ${err?.message || 'connection error'}`,
+        );
+      }
+      this.logger.warn(
+        `LiveKit createGroupCallRoom warning for ${roomName} (continuing in auto mode): ${err?.message}`,
+      );
+    }
+  }
+
+  async createGroupCallParticipantToken(
+    roomName: string,
+    user: { id: string; displayName: string; username?: string | null; avatar?: string | null },
+    ttlSec = 900,
+  ): Promise<LiveTokenResult> {
+    const participantIdentity = `gcall_${user.id}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    const metadata = JSON.stringify({
+      userId: user.id,
+      username: user.username || user.id,
+      avatar: user.avatar || null,
+    });
+    const token = new AccessToken(this.apiKey, this.apiSecret, {
+      identity: participantIdentity,
+      name: user.displayName,
+      metadata,
+      ttl: ttlSec,
+    });
+    token.addGrant({
+      roomJoin: true,
+      room: roomName,
+      canPublish: true,
+      canSubscribe: true,
+      canPublishData: true,
+      roomAdmin: false,
+      roomCreate: false,
+      roomList: false,
+    });
+
+    return {
+      provider: this.providerName,
+      livekitUrl: this.wsUrl,
+      token: await token.toJwt(),
+    };
+  }
+
+  async verifyWebhookEvent(rawBody: string, authHeader?: string): Promise<any> {
+    const receiver = new WebhookReceiver(this.apiKey, this.apiSecret);
+    return receiver.receive(rawBody, authHeader);
   }
 }

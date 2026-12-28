@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { Button } from '@/components/ui/button';
+import type { ProfileMessageButtonState } from '@/providers/message-request-provider';
 
 interface ProfileActionsProps {
   isOwnProfile: boolean;
@@ -9,9 +10,11 @@ interface ProfileActionsProps {
   isFollowPending?: boolean;
   postCount: number;
   activeTab: 'posts' | 'following';
+  messageRequestState?: ProfileMessageButtonState;
   onTabChange: (tab: 'posts' | 'following') => void;
   onFollowToggle: () => void;
   onMessage: () => void;
+  onSendMessageRequest?: () => void;
   onEditProfile?: () => void;
   onShare?: () => void;
 }
@@ -22,9 +25,11 @@ export function ProfileActions({
   isFollowPending = false,
   postCount,
   activeTab,
+  messageRequestState = 'none',
   onTabChange,
   onFollowToggle,
   onMessage,
+  onSendMessageRequest,
   onEditProfile,
   onShare,
 }: ProfileActionsProps) {
@@ -70,15 +75,35 @@ export function ProfileActions({
             {isFollowing ? 'Following' : 'Follow'}
           </Button>
 
-          {/* Message Button */}
-          <Button
-            type="button"
-            onClick={onMessage}
-            variant="outline"
-            className="flex-1 h-10 rounded-full text-xs font-semibold tracking-wide bg-slate-100/90 hover:bg-slate-200 text-slate-800 border-slate-200/60 transition-all active:scale-98 shadow-xs"
-          >
-            Message
-          </Button>
+          {/* Message / Message Request / Requested Button */}
+          {messageRequestState === 'accepted' ? (
+            <Button
+              type="button"
+              onClick={onMessage}
+              variant="outline"
+              className="flex-1 h-10 rounded-full text-xs font-semibold tracking-wide bg-slate-100/90 hover:bg-slate-200 text-slate-800 border-slate-200/60 transition-all active:scale-98 shadow-xs"
+            >
+              Message
+            </Button>
+          ) : messageRequestState === 'requested' ? (
+            <Button
+              type="button"
+              disabled
+              variant="outline"
+              className="flex-1 h-10 rounded-full text-xs font-semibold tracking-wide bg-slate-100 text-slate-400 border-slate-200/60 cursor-not-allowed shadow-none"
+            >
+              Requested
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              onClick={onSendMessageRequest || onMessage}
+              variant="outline"
+              className="flex-1 h-10 rounded-full text-xs font-semibold tracking-wide bg-slate-100/90 hover:bg-slate-200 text-slate-800 border-slate-200/60 transition-all active:scale-98 shadow-xs"
+            >
+              Message Request
+            </Button>
+          )}
         </div>
       )}
 

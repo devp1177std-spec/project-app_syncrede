@@ -11,6 +11,7 @@
     "check:services": "node scripts/check-services.js",
     "predev": "node scripts/check-services.js",
     "dev": "turbo run dev --parallel",
+    "dev:clean": "node scripts/dev-clean.js",
     "build": "turbo run build",
     "test": "turbo run test",
     "lint": "turbo run lint",

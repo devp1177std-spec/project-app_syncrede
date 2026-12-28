@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
-import { Link2, Phone, Mail, Compass, Clock, MapPin } from 'lucide-react';
+import { Link2, Phone, Mail, Compass, Clock, MapPin, RotateCw } from 'lucide-react';
 import { useProfile } from '@/hooks/use-profile';
 import { useUserPosts } from '@/hooks/use-user-posts';
 import { useFollowMutation } from '@/hooks/use-follow-mutation';
@@ -12,9 +12,11 @@ import { buildDirectionsUrl, computeOpenNowStatus } from '@/lib/onboarding';
 import { ProfileHeader } from './profile-header';
 import { ProfileStats } from './profile-stats';
 import { ProfileActions } from './profile-actions';
+import { ProfileContentTabs } from './profile-content-tabs';
 import { ProfileSortChips, SortOrder } from './profile-sort-chips';
 import { ProfilePostsGrid } from './profile-posts-grid';
-import { ProfileSkeleton } from './profile-skeleton';
+import type { ProfilePostCategory } from '@social/types';
+import { PostInsightsModal } from './post-insights-modal';
 import { ProfileMoreSheet } from './profile-more-sheet';
 import { ProfileModeToggle } from './profile-mode-toggle';
 import { EditProfileModal } from './edit-profile-modal';
@@ -23,11 +25,12 @@ import {
   PresenceSectionId,
 } from './profile-completeness-card';
 import { ProfilePresenceManagement } from './profile-presence-management';
-import { Button } from '@/components/ui/button';
 import { ToastBanner } from '@/components/ui/toast-banner';
+import { PageLoader } from '@/components/ui/loader';
 
 import { useAuth } from '@/providers/auth-provider';
 import { useNavigation } from '@/providers/navigation-provider';
+import { useMessageRequests } from '@/providers/message-request-provider';
 
 interface ProfileScreenProps {
   initialUsername?: string;
@@ -36,7 +39,7 @@ interface ProfileScreenProps {
 }
 
 export function ProfileScreen({
-  initialUsername = 'oliviamartinez',
+  initialUsername,
   initialOwnProfile = false,
   showModeToggle = false,
 }: ProfileScreenProps) {
@@ -44,11 +47,15 @@ export function ProfileScreen({
   const { startNavigation } = useNavigation();
   const queryClient = useQueryClient();
   const { user, logout, isLoading: isAuthLoading } = useAuth();
+  const { getRequestState, sendMessageRequest, refreshStatusWithUser } = useMessageRequests();
   const [isOwnProfile, setIsOwnProfile] = useState(initialOwnProfile);
+  const [requestToast, setRequestToast] = useState<string | null>(null);
+  const [activeCategory, setActiveCategory] = useState<ProfilePostCategory>('ALL');
   const [sort, setSort] = useState<SortOrder>('latest');
   const [activeTab, setActiveTab] = useState<'posts' | 'following'>('posts');
   const [isMoreOpen, setIsMoreOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [selectedPostId, setSelectedPostId] = useState<string | null>(null);
   const [activePresenceSection, setActivePresenceSection] =
     useState<PresenceSectionId | null>(null);
   const [completedPresenceIds, setCompletedPresenceIds] = useState<
@@ -61,57 +68,90 @@ export function ProfileScreen({
     isLoading: isProfileLoading,
     isFetching: isProfileFetching,
     isError: isProfileError,
+    error: profileError,
     refetch: refetchProfile,
   } = useProfile({
     username: isOwnProfile ? undefined : initialUsername,
     isOwnProfile,
+    enabled: isOwnProfile ? !isAuthLoading && Boolean(user) : Boolean(initialUsername),
   });
 
   const {
     data: postsData,
     isLoading: isPostsLoading,
     isError: isPostsError,
+    error: postsError,
     hasNextPage,
     isFetchingNextPage,
     fetchNextPage,
     refetch: refetchPosts,
   } = useUserPosts({
     username: profile?.username,
+    type: activeCategory,
     sort,
     limit: 18,
   });
 
-  const followMutation = useFollowMutation({ username: profile?.username || initialUsername });
+  const followMutation = useFollowMutation({ username: profile?.username || initialUsername || '' });
   const { share, copied } = useShareProfile();
+
+  React.useEffect(() => {
+    if (!isOwnProfile && profile?.id && user?.id && profile.id !== user.id) {
+      refreshStatusWithUser({
+        id: profile.id,
+        username: profile.username,
+        displayName: profile.displayName || profile.username,
+        avatar: profile.avatar || null,
+        isOnline: profile.isOnline,
+      });
+    }
+  }, [isOwnProfile, profile?.id, profile?.username, user?.id, refreshStatusWithUser]);
 
   // Flatten posts across pages
   const posts = postsData?.pages.flatMap((page) => page.items) || [];
 
-  // Show skeleton if auth or profile data is resolving
-  if ((isProfileLoading || (isAuthLoading && isOwnProfile)) && !profile) {
-    return <ProfileSkeleton />;
-  }
+  // Loading state: initial load, auth resolution, or retrying after a failed fetch
+  const isInitialLoading = (isAuthLoading && isOwnProfile) || isProfileLoading;
+  const isRetryingFromError = isProfileError && isProfileFetching;
 
-  if (isProfileError && !profile) {
+  if (isInitialLoading || isRetryingFromError || (isProfileFetching && !profile)) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center p-6 text-center">
-        <p className="text-sm font-semibold text-slate-800">
-          User profile not available
-        </p>
-        <Button
-          type="button"
-          onClick={() => refetchProfile()}
-          isLoading={isProfileFetching}
-          loadingText="Retrying..."
-          className="mt-3 px-4 py-2 rounded-full bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 transition"
-        >
-          Try Again
-        </Button>
+      <div
+        className="flex-1 w-full min-h-[60vh] flex items-center justify-center bg-white"
+        data-testid="profile-loading-state"
+      >
+        <PageLoader label="Loading profile..." className="min-h-0" />
       </div>
     );
   }
 
-  if (!profile) return null;
+  // Error state: backend request failed or returned incomplete/empty profile data
+  if (isProfileError || !profile) {
+    return (
+      <div
+        className="flex-1 w-full min-h-[60vh] flex flex-col items-center justify-center gap-3 p-6 text-center bg-white"
+        data-testid="profile-error-state"
+      >
+        <button
+          type="button"
+          onClick={() => void refetchProfile()}
+          aria-label="Retry loading profile"
+          title="Retry loading profile"
+          className="w-12 h-12 rounded-full bg-slate-100 hover:bg-blue-50 active:scale-95 text-slate-700 hover:text-blue-600 flex items-center justify-center transition-all shadow-xs focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
+        >
+          <RotateCw className="w-5 h-5" aria-hidden="true" />
+        </button>
+        <p className="text-sm font-semibold text-slate-800">
+          Failed to load profile
+        </p>
+        <p className="text-xs text-slate-500 max-w-xs">
+          {profileError instanceof Error && profileError.message
+            ? profileError.message
+            : 'Please check your connection and tap to reload.'}
+        </p>
+      </div>
+    );
+  }
 
   const isFollowing = profile.relationship.isFollowing;
 
@@ -126,10 +166,37 @@ export function ProfileScreen({
     });
   };
 
+  const targetMessageUser = {
+    id: profile.id,
+    username: profile.username,
+    displayName: profile.displayName || profile.username,
+    avatar: profile.avatar || null,
+    isOnline: profile.isOnline,
+  };
+
+  const messageRequestState = isOwnProfile ? 'none' : getRequestState(targetMessageUser);
+
   const handleMessage = () => {
     const target = `/chat/${profile.id}`;
     startNavigation(target);
     router.push(target);
+  };
+
+  const handleSendMessageRequest = async () => {
+    const sent = await sendMessageRequest(targetMessageUser);
+    if (sent) {
+      const msg = `Message request sent to @${profile.username}`;
+      setRequestToast(msg);
+      setTimeout(() => {
+        setRequestToast((current) => (current === msg ? null : current));
+      }, 2600);
+    } else {
+      const msg = `Unable to send message request`;
+      setRequestToast(msg);
+      setTimeout(() => {
+        setRequestToast((current) => (current === msg ? null : current));
+      }, 2600);
+    }
   };
 
   const handleProfileUpdated = () => {
@@ -150,6 +217,7 @@ export function ProfileScreen({
 
       {/* Copy Alert Toast */}
       {copied && <ToastBanner message="Profile link copied to clipboard!" />}
+      {requestToast && !copied && <ToastBanner message={requestToast} />}
 
       {/* 1. Header with Cover, Avatar, Name, Verified Badge, Location & Website */}
       <ProfileHeader
@@ -317,9 +385,11 @@ export function ProfileScreen({
         isFollowPending={followMutation.isPending}
         postCount={profile.postCount}
         activeTab={activeTab}
+        messageRequestState={messageRequestState}
         onTabChange={(tab) => setActiveTab(tab)}
         onFollowToggle={handleFollowToggle}
         onMessage={handleMessage}
+        onSendMessageRequest={handleSendMessageRequest}
         onEditProfile={() => setIsEditModalOpen(true)}
         onShare={handleShare}
       />
@@ -327,23 +397,38 @@ export function ProfileScreen({
       {/* 4. Tab Views: My Posts vs Following */}
       {activeTab === 'posts' ? (
         <>
-          {/* Sort Chips (Latest / Popular / Old) */}
+          {/* Content Category Navigation */}
+          <ProfileContentTabs
+            activeCategory={activeCategory}
+            onCategoryChange={(nextCategory) => setActiveCategory(nextCategory)}
+          />
+
+          {/* Sort Chips (Latest / Popular / Oldest) */}
           <ProfileSortChips
             sort={sort}
             onSortChange={(newSort) => setSort(newSort)}
-            onOpenFilters={() => alert('Filter options')}
           />
 
-          {/* 5. 3-Column Square Posts Grid with Badges & Infinite Scroll */}
+          {/* 5. Category-Aware Previews Grid with Infinite Scroll */}
           <ProfilePostsGrid
             items={posts}
+            category={activeCategory}
+            isOwnProfile={isOwnProfile}
             isLoading={isPostsLoading}
             isError={isPostsError}
+            errorMessage={postsError instanceof Error ? postsError.message : undefined}
             hasNextPage={hasNextPage}
             isFetchingNextPage={isFetchingNextPage}
             onFetchNextPage={() => fetchNextPage()}
             onRetry={() => refetchPosts()}
-            onPostClick={(post) => console.log('Tapped post:', post.id)}
+            onPostClick={(post) => {
+              const target = `/posts/${encodeURIComponent(post.id)}`;
+              startNavigation(target);
+              router.push(target);
+            }}
+            onInspectClick={
+              isOwnProfile ? (post) => setSelectedPostId(post.id) : undefined
+            }
             compactBottom={isOwnProfile}
           />
         </>
@@ -404,6 +489,13 @@ export function ProfileScreen({
         onClose={() => setIsEditModalOpen(false)}
         profile={profile}
         onProfileUpdated={handleProfileUpdated}
+      />
+
+      {/* Post Insights Detail Modal */}
+      <PostInsightsModal
+        postId={selectedPostId}
+        profileUsername={profile.username}
+        onClose={() => setSelectedPostId(null)}
       />
     </div>
   );

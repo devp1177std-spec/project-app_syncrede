@@ -156,19 +156,36 @@ export function useNavigation() {
   return useContext(NavigationContext);
 }
 
-export function NavigationOverlay({ className = '' }: { className?: string }) {
+interface NavigationOverlayProps {
+  label?: string;
+  tone?: 'light' | 'dark';
+  spinnerTone?: 'default' | 'primary' | 'indigo' | 'muted' | 'white';
+  className?: string;
+}
+
+export function NavigationOverlay({
+  label = 'Loading...',
+  tone = 'light',
+  spinnerTone,
+  className = '',
+}: NavigationOverlayProps) {
   const { isNavigating } = useNavigation();
 
   if (!isNavigating) return null;
 
   return (
     <div
-      role="status"
-      aria-live="polite"
-      aria-label="Loading next page"
-      className={`absolute inset-0 z-30 bg-white flex flex-col ${className}`}
+      data-testid="navigation-overlay"
+      className={`absolute inset-0 z-30 flex flex-col ${
+        tone === 'dark' ? 'bg-black' : 'bg-white'
+      } ${className}`}
     >
-      <PageLoader label="Loading..." />
+      <PageLoader
+        label={label}
+        tone={tone}
+        spinnerTone={spinnerTone}
+        className="flex-1 bg-transparent"
+      />
     </div>
   );
 }

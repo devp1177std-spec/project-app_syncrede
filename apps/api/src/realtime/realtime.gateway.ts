@@ -21,6 +21,16 @@ export interface LiveSocketHandler {
   handleLiveComment(liveId: string, userId: string, text: string): Promise<LiveCommentDto>;
 }
 
+export interface GroupCallSocketHandler {
+  canJoinCallRoom(callId: string, userId: string): Promise<boolean>;
+  handleMediaStateChange(
+    callId: string,
+    userId: string,
+    patch: { isMuted?: boolean; isCameraOn?: boolean },
+  ): Promise<{ callId: string; userId: string; isMuted?: boolean; isCameraOn?: boolean } | null>;
+  handleSocketDisconnect(callId: string, userId: string): Promise<void>;
+}
+
 @WebSocketGateway({
   cors: {
     origin: true,
@@ -30,6 +40,7 @@ export interface LiveSocketHandler {
 export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect {
   private readonly logger = new Logger(RealtimeGateway.name);
   private liveHandler: LiveSocketHandler | null = null;
+  private groupCallHandler: GroupCallSocketHandler | null = null;
 
   @WebSocketServer()
   server!: Server;
@@ -38,6 +49,10 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
 
   registerLiveHandler(handler: LiveSocketHandler): void {
     this.liveHandler = handler;
+  }
+
+  registerGroupCallHandler(handler: GroupCallSocketHandler): void {
+    this.groupCallHandler = handler;
   }
 
   private extractHandshakeToken(client: Socket): string | null {
@@ -71,7 +86,9 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
 
     client.data.user = verified.user;
     client.data.liveRooms = new Set<string>();
+    client.data.groupCallRooms = new Set<string>();
     await client.join(`user:${verified.user.id}`);
+    console.log(`[RealtimeGateway] Socket ${client.id} joined room "user:${verified.user.id}"`);
     this.logger.debug(`Socket ${client.id} connected for user ${verified.user.id}`);
   }
 
@@ -92,6 +109,18 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
         }
       }
       liveRooms.clear();
+    }
+
+    const groupCallRooms: Set<string> | undefined = client.data?.groupCallRooms;
+    if (userId && groupCallRooms && groupCallRooms.size > 0 && this.groupCallHandler) {
+      for (const callId of Array.from(groupCallRooms)) {
+        try {
+          await this.groupCallHandler.handleSocketDisconnect(callId, userId);
+        } catch {
+          // Best-effort cleanup on disconnect
+        }
+      }
+      groupCallRooms.clear();
     }
   }
 
@@ -206,11 +235,124 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     }
   }
 
+  @SubscribeMessage(SocketEvents.GROUP_CALL_JOIN_ROOM)
+  async onGroupCallJoinRoom(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() payload: { callId?: string },
+  ): Promise<{ callId: string; joined: boolean }> {
+    const userId = this.getAuthenticatedUserId(client);
+    const callId = payload?.callId?.trim();
+    if (!callId || !this.groupCallHandler) {
+      throw new WsException('Invalid group call ID');
+    }
+    const allowed = await this.groupCallHandler.canJoinCallRoom(callId, userId);
+    if (!allowed) {
+      throw new WsException('Not authorized to join this group call room');
+    }
+    await client.join(`group_call:${callId}`);
+    if (!client.data.groupCallRooms) {
+      client.data.groupCallRooms = new Set<string>();
+    }
+    client.data.groupCallRooms.add(callId);
+    return { callId, joined: true };
+  }
+
+  @SubscribeMessage(SocketEvents.GROUP_CALL_LEAVE_ROOM)
+  async onGroupCallLeaveRoom(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() payload: { callId?: string },
+  ): Promise<{ callId: string; left: boolean }> {
+    const callId = payload?.callId?.trim();
+    if (!callId) {
+      throw new WsException('Invalid group call ID');
+    }
+    await client.leave(`group_call:${callId}`);
+    client.data?.groupCallRooms?.delete(callId);
+    return { callId, left: true };
+  }
+
+  @SubscribeMessage(SocketEvents.GROUP_CALL_MEDIA_STATE)
+  async onGroupCallMediaState(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() payload: { callId?: string; isMuted?: boolean; isCameraOn?: boolean },
+  ): Promise<{ ok: boolean }> {
+    const userId = this.getAuthenticatedUserId(client);
+    const callId = payload?.callId?.trim();
+    if (!callId || !this.groupCallHandler) {
+      throw new WsException('Invalid group call ID');
+    }
+    const patch: { isMuted?: boolean; isCameraOn?: boolean } = {};
+    if (typeof payload?.isMuted === 'boolean') patch.isMuted = payload.isMuted;
+    if (typeof payload?.isCameraOn === 'boolean') patch.isCameraOn = payload.isCameraOn;
+    const updated = await this.groupCallHandler.handleMediaStateChange(callId, userId, patch);
+    if (updated) {
+      this.emitToRoom(`group_call:${callId}`, SocketEvents.GROUP_CALL_MEDIA_STATE, updated);
+    }
+    return { ok: Boolean(updated) };
+  }
+
+  private assertAdminSocket(client: Socket): void {
+    const user = client.data?.user;
+    if (!user?.id) {
+      throw new WsException('Authentication required');
+    }
+    if (user.role !== 'admin') {
+      throw new WsException('Administrator access required');
+    }
+  }
+
+  @SubscribeMessage(SocketEvents.ADMIN_ANALYTICS_SUBSCRIBE)
+  async onAdminAnalyticsSubscribe(@ConnectedSocket() client: Socket): Promise<{ subscribed: boolean }> {
+    this.assertAdminSocket(client);
+    await client.join('admin:analytics');
+    return { subscribed: true };
+  }
+
+  @SubscribeMessage(SocketEvents.ADMIN_ANALYTICS_UNSUBSCRIBE)
+  async onAdminAnalyticsUnsubscribe(@ConnectedSocket() client: Socket): Promise<{ subscribed: boolean }> {
+    await client.leave('admin:analytics');
+    return { subscribed: false };
+  }
+
+  @SubscribeMessage(SocketEvents.ADMIN_ANALYTICS_WATCH_USER)
+  async onAdminWatchUser(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() payload: { userId?: string },
+  ): Promise<{ watching: boolean; userId?: string }> {
+    this.assertAdminSocket(client);
+    const userId = payload?.userId?.trim();
+    if (!userId) throw new WsException('Invalid userId');
+    await client.join(`admin:analytics:user:${userId}`);
+    return { watching: true, userId };
+  }
+
+  @SubscribeMessage(SocketEvents.ADMIN_ANALYTICS_UNWATCH_USER)
+  async onAdminUnwatchUser(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() payload: { userId?: string },
+  ): Promise<{ watching: boolean }> {
+    const userId = payload?.userId?.trim();
+    if (userId) {
+      await client.leave(`admin:analytics:user:${userId}`);
+    }
+    return { watching: false };
+  }
+
   emitToRoom(room: string, event: string, payload: unknown): void {
     this.server?.to(room).emit(event, payload);
   }
 
   emitGlobal(event: string, payload: unknown): void {
     this.server?.emit(event, payload);
+  }
+
+  async isUserOnline(userId: string): Promise<boolean> {
+    try {
+      if (!this.server) return false;
+      const sockets = await this.server.in(`user:${userId}`).fetchSockets();
+      return sockets.length > 0;
+    } catch {
+      return false;
+    }
   }
 }

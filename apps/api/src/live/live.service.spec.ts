@@ -112,15 +112,35 @@ describe('LiveService', () => {
         image: null,
         isVerified: true,
       },
+      post: {
+        id: 'post-live-1',
+      },
     });
 
     const res = await service.startLive('host-1', { title: 'Live Q&A' });
     expect(res.session.id).toBe('live-1');
+    expect(res.session.postId).toBe('post-live-1');
     expect(res.session.provider).toBe('mock');
     expect(res.token).toContain('mock-pub:');
+    expect(prismaMock.liveSession.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          post: {
+            create: expect.objectContaining({
+              authorId: 'host-1',
+              type: 'LIVE',
+              visibility: 'PUBLIC',
+              caption: 'Live Q&A',
+              processingStatus: 'READY',
+            }),
+          },
+        }),
+      }),
+    );
+    expect(redisMock.incr).toHaveBeenCalledWith('feed:public:version');
     expect(gatewayMock.emitGlobal).toHaveBeenCalledWith(
       SocketEvents.LIVE_STARTED,
-      expect.objectContaining({ id: 'live-1' }),
+      expect.objectContaining({ id: 'live-1', postId: 'post-live-1' }),
     );
     expect(notificationsQueueMock.add).toHaveBeenCalledWith(
       NOTIFICATION_JOBS.LIVE_STARTED,
@@ -148,27 +168,39 @@ describe('LiveService', () => {
     await expect(service.endLive('live-1', 'other-user')).rejects.toThrow(ForbiddenException);
 
     redisMock.zcard.mockResolvedValueOnce(4);
+    const endedAt = new Date('2026-12-17T12:30:00.000Z');
+    const recordingUrl = 'http://localhost:4000/api/storage/files/users/host-1/posts/videos/replay.webm';
     prismaMock.liveSession.update.mockResolvedValueOnce({
       id: 'live-1',
       hostId: 'host-1',
       status: 'ENDED',
       roomName: 'live_host-1_123',
       provider: 'mock',
+      playbackUrl: null,
+      recordingUrl,
       viewerCount: 0,
       peakViewerCount: 4,
-      startedAt: new Date(),
-      endedAt: new Date(),
+      startedAt: new Date('2026-12-17T12:00:00.000Z'),
+      endedAt,
       host: { id: 'host-1', username: 'alice' },
+      post: { id: 'post-live-1' },
     });
 
-    const ended = await service.endLive('live-1', 'host-1');
+    const ended = await service.endLive('live-1', 'host-1', 'user', { recordingUrl });
     expect(ended.status).toBe('ENDED');
+    expect(ended.endedAt).toBe(endedAt.toISOString());
+    expect(ended.recordingUrl).toBe(recordingUrl);
     expect(ended.peakViewerCount).toBe(4);
     expect(redisMock.del).toHaveBeenCalledWith('live:live-1:viewers');
+    expect(redisMock.incr).toHaveBeenCalledWith('feed:public:version');
     expect(gatewayMock.emitToRoom).toHaveBeenCalledWith(
       'live:live-1',
       SocketEvents.LIVE_ENDED,
-      expect.objectContaining({ id: 'live-1' }),
+      expect.objectContaining({ id: 'live-1', recordingUrl }),
+    );
+    expect(gatewayMock.emitGlobal).toHaveBeenCalledWith(
+      SocketEvents.LIVE_ENDED,
+      expect.objectContaining({ id: 'live-1', endedAt: endedAt.toISOString(), recordingUrl }),
     );
   });
 
@@ -235,5 +267,28 @@ describe('LiveService', () => {
     await expect(
       service.handleLiveComment('live-1', 'viewer-1', 'Spam!'),
     ).rejects.toThrow(HttpException);
+  });
+
+  it('uses the full host ID instead of a fabricated user_<6chars> handle when host username is null', async () => {
+    const fullHostId = 'HostLzjeoz987654321';
+    prismaMock.liveSession.findMany.mockResolvedValueOnce([
+      {
+        id: 'live-no-handle',
+        hostId: fullHostId,
+        status: 'LIVE',
+        roomName: 'r-no-handle',
+        provider: 'mock',
+        viewerCount: 0,
+        peakViewerCount: 0,
+        startedAt: new Date(),
+        host: { id: fullHostId, username: null, name: 'No Handle Host', isPrivate: false },
+      },
+    ]);
+    redisMock.zcard.mockResolvedValueOnce(2);
+
+    const active = await service.getActiveLives('viewer-1');
+    expect(active[0].host.username).toBe(fullHostId);
+    expect(active[0].host.username).not.toMatch(/^user_[A-Za-z0-9]{6}$/);
+    expect(active[0].host.displayName).toBe('No Handle Host');
   });
 });

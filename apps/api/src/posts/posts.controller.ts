@@ -41,6 +41,7 @@ import {
   PostCommentResponseDto,
   PostCommentsPaginatedResponseDto,
   PostPollResponseDto,
+  RecordPostViewResponseDto,
   SaveActionResponseDto,
 } from './dto/post-response.dto';
 
@@ -85,6 +86,35 @@ export class PostsController {
     @CurrentUser() user: any,
   ): Promise<{ success: boolean; deletedPostId: string }> {
     return this.postsService.deletePost(postId, user.id, user.role);
+  }
+
+  @Post(':id/view')
+  @UseGuards(OptionalAuthGuard)
+  @Throttle({ default: { limit: 120, ttl: 60000 } })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Record a view on a post (skips self-views, deduplicated via Redis)' })
+  @ApiParam({ name: 'id', description: 'Post ID' })
+  @ApiResponse({ status: 200, type: RecordPostViewResponseDto })
+  async recordView(
+    @Param('id') postId: string,
+    @CurrentUser() user?: any,
+  ): Promise<{ postId: string; viewCount: number; counted: boolean }> {
+    return this.postsService.recordView(postId, user?.id);
+  }
+
+  @Post(':id/share')
+  @UseGuards(AuthGuard)
+  @Throttle({ default: { limit: 60, ttl: 60000 } })
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Record a share on a post and log recommendation event' })
+  @ApiParam({ name: 'id', description: 'Post ID' })
+  async sharePost(
+    @Param('id') postId: string,
+    @CurrentUser() user: any,
+    @Body() body?: { surface?: 'HOME' | 'REELS'; channel?: string },
+  ): Promise<{ postId: string; shareCount: number }> {
+    return this.postsService.sharePost(postId, user.id, body?.surface, body?.channel);
   }
 
   @Post(':id/like')
@@ -147,6 +177,34 @@ export class PostsController {
     return this.postsService.unsavePost(postId, user.id);
   }
 
+  @Post(':id/not-interested')
+  @UseGuards(AuthGuard)
+  @Throttle({ default: { limit: 60, ttl: 60000 } })
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Mark a post as Not Interested and hide it from feeds (idempotent)' })
+  @ApiParam({ name: 'id', description: 'Post ID' })
+  async markNotInterested(
+    @Param('id') postId: string,
+    @CurrentUser() user: any,
+  ): Promise<{ hidden: boolean; postId: string }> {
+    return this.postsService.markNotInterested(postId, user.id);
+  }
+
+  @Delete(':id/not-interested')
+  @UseGuards(AuthGuard)
+  @Throttle({ default: { limit: 60, ttl: 60000 } })
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Undo Not Interested for a post (idempotent)' })
+  @ApiParam({ name: 'id', description: 'Post ID' })
+  async unmarkNotInterested(
+    @Param('id') postId: string,
+    @CurrentUser() user: any,
+  ): Promise<{ hidden: boolean; postId: string }> {
+    return this.postsService.unmarkNotInterested(postId, user.id);
+  }
+
   @Get(':id/comments')
   @UseGuards(OptionalAuthGuard)
   @ApiOperation({ summary: 'List comments or replies for a post (cursor paginated)' })
@@ -154,6 +212,7 @@ export class PostsController {
   @ApiQuery({ name: 'cursor', required: false })
   @ApiQuery({ name: 'limit', required: false, example: 20 })
   @ApiQuery({ name: 'parentId', required: false })
+  @ApiQuery({ name: 'order', enum: ['asc', 'desc'], required: false })
   @ApiResponse({ status: 200, type: PostCommentsPaginatedResponseDto })
   async getComments(
     @Param('id') postId: string,
@@ -198,7 +257,7 @@ export class PostsController {
   @Throttle({ default: { limit: 30, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Cast an immutable vote on a post poll (409 on repeat vote)' })
+  @ApiOperation({ summary: 'Cast or change a vote on an open post poll' })
   @ApiParam({ name: 'id', description: 'Post ID' })
   @ApiResponse({ status: 200, type: PostPollResponseDto })
   async votePoll(

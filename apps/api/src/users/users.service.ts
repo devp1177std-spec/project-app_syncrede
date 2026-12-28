@@ -26,6 +26,8 @@ import {
   UserGridPostItem,
   FollowListResponse,
   FollowUserItem,
+  UserSearchResponse,
+  UserSearchItem,
   FollowActionResult,
   FollowRequestItem,
   VerificationRequestResponse,
@@ -36,21 +38,30 @@ import {
   AccountType,
   AvatarCrop,
   CoverFocal,
+  SocketEvents,
 } from '@social/types';
 import { REDIS_CLIENT } from '../redis/redis.constants';
 import { NOTIFICATIONS_QUEUE_TOKEN, NOTIFICATION_JOBS } from '../bullmq/bullmq.constants';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { EventsService } from '../events/events.service';
 import { Queue } from 'bullmq';
 import Redis from 'ioredis';
 import { GetUserPostsDto } from './dto/get-user-posts.dto';
 import { CursorPaginationQueryDto } from './dto/cursor-pagination.dto';
+import { SearchUsersQueryDto } from './dto/search-users.dto';
 import { CreateVerificationRequestDto, ReviewVerificationDto } from './dto/verification.dto';
+import { mapLiveSessionToDto, mapPollToDto } from '../posts/post.mapper';
 
 export function getOnboardingStatus(user: {
   onboardingCompletedAt?: Date | string | null;
   onboardingSkipped?: boolean;
+  username?: string | null;
 }): 'COMPLETED' | 'SKIPPED' | 'NOT_COMPLETED' {
+  if ('username' in user && (!user.username || !user.username.trim())) {
+    return 'NOT_COMPLETED';
+  }
   if (user.onboardingCompletedAt) {
     return 'COMPLETED';
   }
@@ -70,6 +81,8 @@ export class UsersService {
     @Optional() @Inject(NOTIFICATIONS_QUEUE_TOKEN) private readonly notificationsQueue?: Queue,
     @Optional() private readonly prismaService?: PrismaService,
     @Optional() private readonly storageService?: StorageService,
+    @Optional() private readonly realtimeGateway?: RealtimeGateway,
+    @Optional() private readonly eventsService?: EventsService,
   ) {}
 
   public get prisma(): PrismaClient {
@@ -245,6 +258,10 @@ export class UsersService {
           user.location,
         ),
       }),
+      ...(isOwner && {
+        email: user.email,
+        role: user.role,
+      }),
       ...(isOwner && anyUser.onboardingStep !== undefined && {
         onboardingStep: anyUser.onboardingStep,
       }),
@@ -262,6 +279,138 @@ export class UsersService {
   // ==========================================
   // POSTS GRID WITH REDIS-CACHED POPULAR RANKING
   // ==========================================
+
+  private resolveCategoryPostType(
+    category?: GetUserPostsDto['type'],
+  ): PostType | undefined {
+    switch (category) {
+      case 'VIDEO':
+        return PostType.VIDEO;
+      case 'REEL':
+        return PostType.REEL;
+      case 'POLL':
+        return PostType.POLL;
+      case 'TEXT_POST':
+        return PostType.TEXT;
+      case 'LIVE':
+        return PostType.LIVE;
+      case 'ALL':
+      default:
+        return undefined;
+    }
+  }
+
+  private mapUserGridPostItem(post: any, fallbackAuthor?: any): UserGridPostItem {
+    const mediaList: any[] = Array.isArray(post.media) ? post.media : [];
+    const firstMedia = mediaList[0];
+    const author = post.author || fallbackAuthor;
+    const durationMs =
+      typeof post.durationMs === 'number'
+        ? post.durationMs
+        : typeof firstMedia?.durationMs === 'number'
+          ? firstMedia.durationMs
+          : null;
+
+    const thumbUrl = firstMedia
+      ? firstMedia.thumbnailUrl || firstMedia.url || null
+      : post.liveSession?.thumbnailUrl || null;
+
+    const mappedAuthor = author
+      ? {
+          id: author.id,
+          username: author.username || author.id,
+          displayName: author.displayUsername || author.name || author.username || 'User',
+          avatarUrl: author.image ?? null,
+          isVerified: Boolean(author.isVerified),
+        }
+      : undefined;
+
+    return {
+      id: post.id,
+      thumbUrl,
+      type: post.type as any,
+      mediaCount: mediaList.length,
+      likeCount: post.likeCount ?? 0,
+      commentCount: post.commentCount ?? 0,
+      shareCount: post.shareCount ?? 0,
+      viewCount: post.viewCount ?? 0,
+      createdAt:
+        post.createdAt instanceof Date
+          ? post.createdAt.toISOString()
+          : String(post.createdAt),
+      ...(mappedAuthor && { author: mappedAuthor }),
+      caption: post.caption ?? null,
+      media: mediaList.map((m: any) => ({
+        id: m.id,
+        url: m.url,
+        thumbnailUrl: m.thumbnailUrl ?? null,
+        type: m.type,
+        width: m.width ?? null,
+        height: m.height ?? null,
+        durationMs: m.durationMs ?? null,
+        order: m.order ?? 0,
+      })),
+      durationMs,
+      background: (post.background as any) ?? null,
+      processingStatus: (post.processingStatus || 'READY') as any,
+      poll: mapPollToDto(post.poll),
+      liveSession: mapLiveSessionToDto(post.liveSession),
+    };
+  }
+
+  private encodePopularCursor(post: {
+    id: string;
+    score?: number | null;
+    likeCount?: number | null;
+    commentCount?: number | null;
+    shareCount?: number | null;
+    createdAt: Date;
+  }): string {
+    return Buffer.from(
+      JSON.stringify({
+        id: post.id,
+        score: typeof post.score === 'number' ? post.score : 0,
+        likeCount: post.likeCount ?? 0,
+        commentCount: post.commentCount ?? 0,
+        shareCount: post.shareCount ?? 0,
+        createdAt: post.createdAt.toISOString(),
+      }),
+    ).toString('base64');
+  }
+
+  private decodePopularCursor(cursor?: string): {
+    id: string;
+    score: number;
+    likeCount: number;
+    commentCount: number;
+    shareCount: number;
+    createdAt: Date;
+  } | null {
+    if (!cursor) return null;
+    try {
+      const parsed = JSON.parse(Buffer.from(cursor, 'base64').toString('utf-8'));
+      if (
+        parsed &&
+        typeof parsed.id === 'string' &&
+        typeof parsed.createdAt === 'string'
+      ) {
+        const createdAt = new Date(parsed.createdAt);
+        if (Number.isNaN(createdAt.getTime())) return null;
+        return {
+          id: parsed.id,
+          score: typeof parsed.score === 'number' ? parsed.score : 0,
+          likeCount: typeof parsed.likeCount === 'number' ? parsed.likeCount : 0,
+          commentCount:
+            typeof parsed.commentCount === 'number' ? parsed.commentCount : 0,
+          shareCount: typeof parsed.shareCount === 'number' ? parsed.shareCount : 0,
+          createdAt,
+        };
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
 
   async getUserPosts(
     username: string,
@@ -281,48 +430,166 @@ export class UsersService {
       throw new NotFoundException(`User @${username} not found`);
     }
 
-    // Private account check: non-followers cannot view posts
-    if (user.isPrivate && viewerId !== user.id) {
-      let isFollowing = false;
-      if (viewerId) {
-        const follow = await this.prisma.follow.findUnique({
+    const isOwner = Boolean(viewerId && viewerId === user.id);
+    let isFollowing = false;
+
+    if (!isOwner && viewerId) {
+      const [block, follow] = await Promise.all([
+        this.prisma.block.findFirst({
+          where: {
+            OR: [
+              { blockerId: viewerId, blockedId: user.id },
+              { blockerId: user.id, blockedId: viewerId },
+            ],
+          },
+          select: { id: true },
+        }),
+        this.prisma.follow.findUnique({
           where: { followerId_followingId: { followerId: viewerId, followingId: user.id } },
-        });
-        isFollowing = !!follow;
+        }),
+      ]);
+
+      if (block) {
+        throw new ForbiddenException('You cannot view this user’s posts.');
       }
-      if (!isFollowing) {
-        throw new ForbiddenException('This account is private. Follow to view posts.');
-      }
+
+      isFollowing = !!follow;
     }
 
-    const limit = Math.min(query.limit || 18, 50);
+    // Private account check: non-followers cannot view posts
+    if (user.isPrivate && !isOwner && !isFollowing) {
+      throw new ForbiddenException('This account is private. Follow to view posts.');
+    }
+
+    const limit = Math.min(Math.max(query.limit || 18, 1), 50);
     const sort = query.sort || 'latest';
-    const isOwner = Boolean(viewerId && viewerId === user.id);
+    const postTypeFilter = this.resolveCategoryPostType(query.type);
     const statusFilter = isOwner
       ? { in: ['READY', 'PROCESSING'] as any }
       : ('READY' as any);
 
-    if (sort === 'popular') {
-      return this.getPopularUserPosts(user.id, limit, query.cursor, isOwner);
-    }
-
-    // Standard cursor pagination for 'latest' and 'old'
-    let cursorObj: { id: string; createdAt: string } | null = null;
-    if (query.cursor) {
-      try {
-        cursorObj = JSON.parse(Buffer.from(query.cursor, 'base64').toString('utf-8'));
-      } catch {
-        cursorObj = null;
-      }
-    }
-
-    const isLatest = sort === 'latest';
     const whereClause: any = {
       authorId: user.id,
       deletedAt: null,
       processingStatus: statusFilter,
     };
 
+    if (postTypeFilter) {
+      whereClause.type = postTypeFilter;
+    }
+
+    if (!isOwner && !isFollowing) {
+      whereClause.visibility = 'PUBLIC';
+    }
+
+    const includeClause: any = {
+      author: {
+        select: {
+          id: true,
+          username: true,
+          displayUsername: true,
+          name: true,
+          image: true,
+          isVerified: true,
+        },
+      },
+      media: {
+        orderBy: { order: 'asc' },
+      },
+      poll: {
+        include: {
+          options: { orderBy: { order: 'asc' } },
+          ...(viewerId
+            ? {
+                votes: {
+                  where: { userId: viewerId },
+                  take: 1,
+                },
+              }
+            : {}),
+        },
+      },
+      liveSession: true,
+    };
+
+    if (sort === 'popular') {
+      const popularCursor = this.decodePopularCursor(query.cursor);
+      if (popularCursor) {
+        whereClause.OR = [
+          { score: { lt: popularCursor.score } },
+          { score: popularCursor.score, likeCount: { lt: popularCursor.likeCount } },
+          {
+            score: popularCursor.score,
+            likeCount: popularCursor.likeCount,
+            commentCount: { lt: popularCursor.commentCount },
+          },
+          {
+            score: popularCursor.score,
+            likeCount: popularCursor.likeCount,
+            commentCount: popularCursor.commentCount,
+            shareCount: { lt: popularCursor.shareCount },
+          },
+          {
+            score: popularCursor.score,
+            likeCount: popularCursor.likeCount,
+            commentCount: popularCursor.commentCount,
+            shareCount: popularCursor.shareCount,
+            createdAt: { lt: popularCursor.createdAt },
+          },
+          {
+            score: popularCursor.score,
+            likeCount: popularCursor.likeCount,
+            commentCount: popularCursor.commentCount,
+            shareCount: popularCursor.shareCount,
+            createdAt: popularCursor.createdAt,
+            id: { lt: popularCursor.id },
+          },
+        ];
+      }
+
+      const posts = await this.prisma.post.findMany({
+        where: whereClause,
+        take: limit + 1,
+        orderBy: [
+          { score: 'desc' },
+          { likeCount: 'desc' },
+          { commentCount: 'desc' },
+          { shareCount: 'desc' },
+          { createdAt: 'desc' },
+          { id: 'desc' },
+        ],
+        include: includeClause,
+      });
+
+      const hasMore = posts.length > limit;
+      const itemsToReturn = hasMore ? posts.slice(0, limit) : posts;
+      const items = itemsToReturn.map((post) => this.mapUserGridPostItem(post, user));
+      const lastItem = itemsToReturn[itemsToReturn.length - 1];
+
+      return {
+        items,
+        nextCursor: hasMore && lastItem ? this.encodePopularCursor(lastItem) : undefined,
+        hasMore,
+      };
+    }
+
+    // Standard deterministic keyset pagination for 'latest' and 'oldest' / 'old'
+    let cursorObj: { id: string; createdAt: string } | null = null;
+    if (query.cursor) {
+      try {
+        const parsed = JSON.parse(Buffer.from(query.cursor, 'base64').toString('utf-8'));
+        if (parsed && typeof parsed.id === 'string' && typeof parsed.createdAt === 'string') {
+          const parsedDate = new Date(parsed.createdAt);
+          if (!Number.isNaN(parsedDate.getTime())) {
+            cursorObj = { id: parsed.id, createdAt: parsed.createdAt };
+          }
+        }
+      } catch {
+        cursorObj = null;
+      }
+    }
+
+    const isLatest = sort === 'latest';
     if (cursorObj) {
       const cursorDate = new Date(cursorObj.createdAt);
       if (isLatest) {
@@ -344,28 +611,12 @@ export class UsersService {
       orderBy: isLatest
         ? [{ createdAt: 'desc' }, { id: 'desc' }]
         : [{ createdAt: 'asc' }, { id: 'asc' }],
-      include: {
-        media: {
-          orderBy: { order: 'asc' },
-        },
-      },
+      include: includeClause,
     });
 
     const hasMore = posts.length > limit;
     const itemsToReturn = hasMore ? posts.slice(0, limit) : posts;
-
-    const items: UserGridPostItem[] = itemsToReturn.map((post) => {
-      const firstMedia = post.media[0];
-      return {
-        id: post.id,
-        thumbUrl: firstMedia ? firstMedia.thumbnailUrl || firstMedia.url : null,
-        type: post.type as any,
-        mediaCount: post.media.length,
-        likeCount: post.likeCount,
-        commentCount: post.commentCount,
-        createdAt: post.createdAt.toISOString(),
-      };
-    });
+    const items = itemsToReturn.map((post) => this.mapUserGridPostItem(post, user));
 
     let nextCursor: string | undefined = undefined;
     if (hasMore && itemsToReturn.length > 0) {
@@ -378,142 +629,177 @@ export class UsersService {
     return { items, nextCursor, hasMore };
   }
 
-  /**
-   * Popular posts ranking with Redis Sorted Set (ZSET) cache
-   * Engagement formula: (likes * 2 + comments * 3 + shares * 4) / ((age_in_hours + 2) ^ 1.5)
-   */
-  private async getPopularUserPosts(
-    userId: string,
-    limit: number,
-    cursor?: string,
-    isOwner = false,
-  ): Promise<UserGridPostsResponse> {
-    const redisKey = `user:${userId}:popular_posts`;
-    const exists = await this.redisClient.exists(redisKey);
-    const statusFilter = isOwner
-      ? { in: ['READY', 'PROCESSING'] as any }
-      : ('READY' as any);
-
-    if (!exists) {
-      // Cache miss: compute popular ranking for user's READY posts over last 30 days
-      const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-      const allPosts = await this.prisma.post.findMany({
-        where: {
-          authorId: userId,
-          deletedAt: null,
-          processingStatus: 'READY',
-          createdAt: { gte: thirtyDaysAgo },
-        },
-        select: {
-          id: true,
-          likeCount: true,
-          commentCount: true,
-          shareCount: true,
-          createdAt: true,
-        },
-      });
-
-      if (allPosts.length > 0) {
-        const pipeline = this.redisClient.pipeline();
-        const nowMs = Date.now();
-
-        for (const post of allPosts) {
-          const ageHours = Math.max(0, (nowMs - post.createdAt.getTime()) / (1000 * 60 * 60));
-          const score =
-            (post.likeCount * 2 + post.commentCount * 3 + post.shareCount * 4) /
-            Math.pow(ageHours + 2, 1.5);
-
-          pipeline.zadd(redisKey, score, post.id);
-        }
-
-        pipeline.expire(redisKey, 900); // 15 minutes TTL
-        await pipeline.exec();
-      }
-    }
-
-    // Calculate offset from cursor
-    let offset = 0;
-    if (cursor) {
-      try {
-        const parsed = JSON.parse(Buffer.from(cursor, 'base64').toString('utf-8'));
-        offset = Number(parsed.offset) || 0;
-      } catch {
-        offset = 0;
-      }
-    }
-
-    // Retrieve post IDs ranked by descending engagement score
-    const postIds = await this.redisClient.zrevrange(redisKey, offset, offset + limit);
-
-    if (!postIds || postIds.length === 0) {
-      // If no cached or window posts, fallback to latest posts directly
-      const fallbackPosts = await this.prisma.post.findMany({
-        where: {
-          authorId: userId,
-          deletedAt: null,
-          processingStatus: statusFilter,
-        },
-        take: limit + 1,
-        orderBy: [{ likeCount: 'desc' }, { createdAt: 'desc' }],
-        include: { media: { orderBy: { order: 'asc' } } },
-      });
-
-      const hasMore = fallbackPosts.length > limit;
-      const itemsToReturn = hasMore ? fallbackPosts.slice(0, limit) : fallbackPosts;
-      return {
-        items: itemsToReturn.map((post) => ({
-          id: post.id,
-          thumbUrl: post.media[0] ? post.media[0].thumbnailUrl || post.media[0].url : null,
-          type: post.type as any,
-          mediaCount: post.media.length,
-          likeCount: post.likeCount,
-          commentCount: post.commentCount,
-          createdAt: post.createdAt.toISOString(),
-        })),
-        nextCursor: undefined,
-        hasMore,
-      };
-    }
-
-    const hasMore = postIds.length > limit;
-    const idsToFetch = hasMore ? postIds.slice(0, limit) : postIds;
-
-    const posts = await this.prisma.post.findMany({
-      where: {
-        id: { in: idsToFetch },
-        deletedAt: null,
-        processingStatus: statusFilter,
-      },
-      include: { media: { orderBy: { order: 'asc' } } },
-    });
-
-    // Preserve score order
-    const postsMap = new Map(posts.map((p) => [p.id, p]));
-    const orderedPosts = idsToFetch
-      .map((id) => postsMap.get(id))
-      .filter((p): p is (typeof posts)[0] => !!p);
-
-    const items: UserGridPostItem[] = orderedPosts.map((post) => ({
-      id: post.id,
-      thumbUrl: post.media[0] ? post.media[0].thumbnailUrl || post.media[0].url : null,
-      type: post.type as any,
-      mediaCount: post.media.length,
-      likeCount: post.likeCount,
-      commentCount: post.commentCount,
-      createdAt: post.createdAt.toISOString(),
-    }));
-
-    let nextCursor: string | undefined = undefined;
-    if (hasMore) {
-      nextCursor = Buffer.from(JSON.stringify({ offset: offset + limit })).toString('base64');
-    }
-
-    return { items, nextCursor, hasMore };
-  }
-
   // ==========================================
   // FOLLOWING & FOLLOWERS TABS (NO N+1)
   // ==========================================
+
+  private async resolveViewerRelationships(
+    viewerId: string | undefined,
+    targetUserIds: string[],
+  ): Promise<{
+    followingSet: Set<string>;
+    followedBySet: Set<string>;
+    requestedSet: Set<string>;
+  }> {
+    if (!viewerId || targetUserIds.length === 0) {
+      return {
+        followingSet: new Set<string>(),
+        followedBySet: new Set<string>(),
+        requestedSet: new Set<string>(),
+      };
+    }
+
+    const [followingList, followedByList, requestList] = await Promise.all([
+      this.prisma.follow.findMany({
+        where: { followerId: viewerId, followingId: { in: targetUserIds } },
+        select: { followingId: true },
+      }),
+      this.prisma.follow.findMany({
+        where: { followerId: { in: targetUserIds }, followingId: viewerId },
+        select: { followerId: true },
+      }),
+      this.prisma.followRequest.findMany({
+        where: {
+          senderId: viewerId,
+          receiverId: { in: targetUserIds },
+          status: FollowRequestStatus.PENDING,
+        },
+        select: { receiverId: true },
+      }),
+    ]);
+
+    return {
+      followingSet: new Set(followingList.map((f) => f.followingId)),
+      followedBySet: new Set(followedByList.map((f) => f.followerId)),
+      requestedSet: new Set(requestList.map((r) => r.receiverId)),
+    };
+  }
+
+  private encodeUserSearchCursor(followerCount: number, id: string): string {
+    return Buffer.from(JSON.stringify({ followerCount, id }), 'utf8').toString('base64');
+  }
+
+  private decodeUserSearchCursor(
+    cursor?: string,
+  ): { followerCount: number; id: string } | null {
+    if (!cursor) return null;
+    try {
+      const parsed = JSON.parse(Buffer.from(cursor, 'base64').toString('utf8'));
+      if (
+        parsed &&
+        typeof parsed.followerCount === 'number' &&
+        typeof parsed.id === 'string' &&
+        parsed.id.length > 0
+      ) {
+        return { followerCount: parsed.followerCount, id: parsed.id };
+      }
+    } catch {
+      // Ignore malformed cursor and start from the first page
+    }
+    return null;
+  }
+
+  async searchUsers(
+    query: SearchUsersQueryDto,
+    viewerId?: string,
+  ): Promise<UserSearchResponse> {
+    const limit = Math.min(query.limit || 20, 50);
+    const trimmedQuery = query.q?.trim();
+    const decodedCursor = this.decodeUserSearchCursor(query.cursor);
+
+    let excludedIds: string[] = [];
+    if (viewerId) {
+      excludedIds.push(viewerId);
+      const blocks = await this.prisma.block.findMany({
+        where: {
+          OR: [{ blockerId: viewerId }, { blockedId: viewerId }],
+        },
+        select: { blockerId: true, blockedId: true },
+      });
+      for (const b of blocks) {
+        if (b.blockerId !== viewerId) excludedIds.push(b.blockerId);
+        if (b.blockedId !== viewerId) excludedIds.push(b.blockedId);
+      }
+      excludedIds = Array.from(new Set(excludedIds));
+    }
+
+    const andConditions: any[] = [];
+    if (excludedIds.length > 0) {
+      andConditions.push({ id: { notIn: excludedIds } });
+    }
+    if (trimmedQuery) {
+      andConditions.push({
+        OR: [
+          { username: { contains: trimmedQuery, mode: 'insensitive' } },
+          { displayUsername: { contains: trimmedQuery, mode: 'insensitive' } },
+          { name: { contains: trimmedQuery, mode: 'insensitive' } },
+        ],
+      });
+    }
+    if (decodedCursor) {
+      andConditions.push({
+        OR: [
+          { followerCount: { lt: decodedCursor.followerCount } },
+          {
+            followerCount: decodedCursor.followerCount,
+            id: { gt: decodedCursor.id },
+          },
+        ],
+      });
+    }
+
+    const where: any = andConditions.length > 0 ? { AND: andConditions } : {};
+
+    const users = await this.prisma.user.findMany({
+      where,
+      take: limit + 1,
+      orderBy: [{ followerCount: 'desc' }, { id: 'asc' }],
+      select: {
+        id: true,
+        username: true,
+        name: true,
+        image: true,
+        bio: true,
+        isVerified: true,
+        isPrivate: true,
+        followerCount: true,
+      },
+    });
+
+    const hasMore = users.length > limit;
+    const itemsToReturn = hasMore ? users.slice(0, limit) : users;
+    const targetUserIds = itemsToReturn.map((u) => u.id);
+
+    const {
+      followingSet: viewerFollowingSet,
+      followedBySet: viewerFollowedBySet,
+      requestedSet: viewerRequestedSet,
+    } = await this.resolveViewerRelationships(viewerId, targetUserIds);
+
+    const items: UserSearchItem[] = itemsToReturn.map((u) => ({
+      id: u.id,
+      username: u.username || u.id,
+      displayName: u.name,
+      avatar: u.image,
+      bio: u.bio,
+      verified: u.isVerified,
+      isPrivate: u.isPrivate,
+      followerCount: u.followerCount,
+      relationship: {
+        isFollowing: viewerFollowingSet.has(u.id),
+        isFollowedBy: viewerFollowedBySet.has(u.id),
+        requested: viewerRequestedSet.has(u.id),
+      },
+    }));
+
+    const lastItem = itemsToReturn[itemsToReturn.length - 1];
+    const nextCursor =
+      hasMore && lastItem
+        ? this.encodeUserSearchCursor(lastItem.followerCount, lastItem.id)
+        : undefined;
+
+    return { items, nextCursor, hasMore };
+  }
 
   async getFollowing(
     username: string,
@@ -561,40 +847,17 @@ export class UsersService {
     const targetUserIds = itemsToReturn.map((f) => f.following.id);
 
     // Resolve viewer relationships in a single batch (no client N+1)
-    let viewerFollowingSet = new Set<string>();
-    let viewerFollowedBySet = new Set<string>();
-    let viewerRequestedSet = new Set<string>();
-
-    if (viewerId && targetUserIds.length > 0) {
-      const [followingList, followedByList, requestList] = await Promise.all([
-        this.prisma.follow.findMany({
-          where: { followerId: viewerId, followingId: { in: targetUserIds } },
-          select: { followingId: true },
-        }),
-        this.prisma.follow.findMany({
-          where: { followerId: { in: targetUserIds }, followingId: viewerId },
-          select: { followerId: true },
-        }),
-        this.prisma.followRequest.findMany({
-          where: {
-            senderId: viewerId,
-            receiverId: { in: targetUserIds },
-            status: FollowRequestStatus.PENDING,
-          },
-          select: { receiverId: true },
-        }),
-      ]);
-
-      viewerFollowingSet = new Set(followingList.map((f) => f.followingId));
-      viewerFollowedBySet = new Set(followedByList.map((f) => f.followerId));
-      viewerRequestedSet = new Set(requestList.map((r) => r.receiverId));
-    }
+    const {
+      followingSet: viewerFollowingSet,
+      followedBySet: viewerFollowedBySet,
+      requestedSet: viewerRequestedSet,
+    } = await this.resolveViewerRelationships(viewerId, targetUserIds);
 
     const items: FollowUserItem[] = itemsToReturn.map((f) => {
       const u = f.following;
       return {
         id: u.id,
-        username: u.username || '',
+        username: u.username || u.id,
         displayName: u.name,
         avatar: u.image,
         bio: u.bio,
@@ -659,40 +922,17 @@ export class UsersService {
     const itemsToReturn = hasMore ? follows.slice(0, limit) : follows;
     const followerIds = itemsToReturn.map((f) => f.follower.id);
 
-    let viewerFollowingSet = new Set<string>();
-    let viewerFollowedBySet = new Set<string>();
-    let viewerRequestedSet = new Set<string>();
-
-    if (viewerId && followerIds.length > 0) {
-      const [followingList, followedByList, requestList] = await Promise.all([
-        this.prisma.follow.findMany({
-          where: { followerId: viewerId, followingId: { in: followerIds } },
-          select: { followingId: true },
-        }),
-        this.prisma.follow.findMany({
-          where: { followerId: { in: followerIds }, followingId: viewerId },
-          select: { followerId: true },
-        }),
-        this.prisma.followRequest.findMany({
-          where: {
-            senderId: viewerId,
-            receiverId: { in: followerIds },
-            status: FollowRequestStatus.PENDING,
-          },
-          select: { receiverId: true },
-        }),
-      ]);
-
-      viewerFollowingSet = new Set(followingList.map((f) => f.followingId));
-      viewerFollowedBySet = new Set(followedByList.map((f) => f.followerId));
-      viewerRequestedSet = new Set(requestList.map((r) => r.receiverId));
-    }
+    const {
+      followingSet: viewerFollowingSet,
+      followedBySet: viewerFollowedBySet,
+      requestedSet: viewerRequestedSet,
+    } = await this.resolveViewerRelationships(viewerId, followerIds);
 
     const items: FollowUserItem[] = itemsToReturn.map((f) => {
       const u = f.follower;
       return {
         id: u.id,
-        username: u.username || '',
+        username: u.username || u.id,
         displayName: u.name,
         avatar: u.image,
         bio: u.bio,
@@ -763,6 +1003,7 @@ export class UsersService {
       return {
         status: 'FOLLOWING',
         relationship: { isFollowing: true, requested: false },
+        followerCount: targetUser.followerCount,
       };
     }
 
@@ -797,39 +1038,87 @@ export class UsersService {
       return {
         status: 'REQUESTED',
         relationship: { isFollowing: false, requested: true },
+        followerCount: targetUser.followerCount,
       };
     }
 
-    // Public account flow: Transactional follow creation + denormalized counter increments
-    await this.prisma.$transaction([
-      this.prisma.follow.create({
-        data: {
-          followerId: actorId,
-          followingId: targetUser.id,
-        },
-      }),
-      this.prisma.user.update({
-        where: { id: targetUser.id },
-        data: { followerCount: { increment: 1 } },
-      }),
-      this.prisma.user.update({
-        where: { id: actorId },
-        data: { followingCount: { increment: 1 } },
-      }),
-    ]);
+    // Public account flow: Atomic follow creation + denormalized counter increments
+    let created = false;
+    let updatedFollowerCount = targetUser.followerCount;
+    let updatedFollowingCount: number | undefined;
 
-    // Dispatch BullMQ notification job
-    if (this.notificationsQueue) {
-      await this.notificationsQueue.add(NOTIFICATION_JOBS.NEW_FOLLOWER, {
-        targetUserId: targetUser.id,
-        followerId: actorId,
-        timestamp: new Date().toISOString(),
+    try {
+      const txResult = await this.prisma.$transaction(async (tx) => {
+        await tx.follow.create({
+          data: {
+            followerId: actorId,
+            followingId: targetUser.id,
+          },
+        });
+        const [updatedTarget, updatedActor] = await Promise.all([
+          tx.user.update({
+            where: { id: targetUser.id },
+            data: { followerCount: { increment: 1 } },
+            select: { followerCount: true },
+          }),
+          tx.user.update({
+            where: { id: actorId },
+            data: { followingCount: { increment: 1 } },
+            select: { followingCount: true },
+          }),
+        ]);
+        return {
+          followerCount: updatedTarget?.followerCount ?? (targetUser.followerCount ?? 0) + 1,
+          followingCount: updatedActor?.followingCount,
+        };
+      });
+      created = true;
+      updatedFollowerCount = txResult.followerCount;
+      updatedFollowingCount = txResult.followingCount;
+    } catch (err: any) {
+      // Handle concurrent duplicate follow (PostgreSQL unique violation) idempotently
+      if (err?.code === 'P2002') {
+        const latestTarget = await this.prisma.user.findUnique({
+          where: { id: targetUser.id },
+          select: { followerCount: true },
+        });
+        updatedFollowerCount = latestTarget?.followerCount ?? targetUser.followerCount;
+      } else {
+        throw err;
+      }
+    }
+
+    if (created) {
+      // Dispatch BullMQ notification job
+      if (this.notificationsQueue) {
+        await this.notificationsQueue.add(NOTIFICATION_JOBS.NEW_FOLLOWER, {
+          targetUserId: targetUser.id,
+          followerId: actorId,
+          timestamp: new Date().toISOString(),
+        });
+      }
+
+      // Broadcast real-time follower count update
+      this.realtimeGateway?.emitGlobal(SocketEvents.USER_FOLLOWER_COUNT_UPDATED, {
+        userId: targetUser.id,
+        username: targetUser.username || targetUsername,
+        followerCount: updatedFollowerCount,
+      });
+
+      void this.redisClient.incr(`feed:foryou:${actorId}:version`).catch(() => {});
+      void this.eventsService?.recordServerEvent({
+        eventId: `follow:${actorId}:${targetUser.id}:${Date.now()}`,
+        userId: actorId,
+        type: 'FOLLOW_FROM_POST',
+        targetEntityId: targetUser.id,
       });
     }
 
     return {
       status: 'FOLLOWING',
       relationship: { isFollowing: true, requested: false },
+      followerCount: updatedFollowerCount,
+      ...(updatedFollowingCount !== undefined && { followingCount: updatedFollowingCount }),
     };
   }
 
@@ -847,43 +1136,85 @@ export class UsersService {
       throw new NotFoundException(`User @${targetUsername} not found`);
     }
 
-    const existingFollow = await this.prisma.follow.findUnique({
-      where: {
-        followerId_followingId: {
+    let didUnfollow = false;
+    let updatedFollowerCount = targetUser.followerCount;
+    let updatedFollowingCount: number | undefined;
+
+    await this.prisma.$transaction(async (tx) => {
+      const deleted = await tx.follow.deleteMany({
+        where: {
           followerId: actorId,
           followingId: targetUser.id,
         },
-      },
+      });
+
+      if (deleted.count > 0) {
+        didUnfollow = true;
+        const [updatedTarget, updatedActor] = await Promise.all([
+          tx.user.update({
+            where: { id: targetUser.id },
+            data: { followerCount: { decrement: 1 } },
+            select: { followerCount: true },
+          }),
+          tx.user.update({
+            where: { id: actorId },
+            data: { followingCount: { decrement: 1 } },
+            select: { followingCount: true },
+          }),
+        ]);
+
+        let nextFollowerCount =
+          updatedTarget?.followerCount ?? Math.max(0, (targetUser.followerCount ?? 0) - 1);
+        if (nextFollowerCount < 0) {
+          nextFollowerCount = 0;
+          await tx.user.update({
+            where: { id: targetUser.id },
+            data: { followerCount: 0 },
+          });
+        }
+        updatedFollowerCount = nextFollowerCount;
+
+        if (typeof updatedActor?.followingCount === 'number' && updatedActor.followingCount < 0) {
+          await tx.user.update({
+            where: { id: actorId },
+            data: { followingCount: 0 },
+          });
+          updatedFollowingCount = 0;
+        } else {
+          updatedFollowingCount = updatedActor?.followingCount;
+        }
+      }
+
+      // Also remove any pending follow request
+      await tx.followRequest.deleteMany({
+        where: {
+          senderId: actorId,
+          receiverId: targetUser.id,
+        },
+      });
     });
 
-    if (existingFollow) {
-      // Transactional delete + atomic counter decrements
-      await this.prisma.$transaction([
-        this.prisma.follow.delete({
-          where: { id: existingFollow.id },
-        }),
-        this.prisma.user.update({
-          where: { id: targetUser.id },
-          data: { followerCount: { decrement: 1 } },
-        }),
-        this.prisma.user.update({
-          where: { id: actorId },
-          data: { followingCount: { decrement: 1 } },
-        }),
-      ]);
+    if (didUnfollow) {
+      this.realtimeGateway?.emitGlobal(SocketEvents.USER_FOLLOWER_COUNT_UPDATED, {
+        userId: targetUser.id,
+        username: targetUser.username || targetUsername,
+        followerCount: updatedFollowerCount,
+      });
+
+      void this.redisClient.incr(`feed:foryou:${actorId}:version`).catch(() => {});
+      void this.eventsService?.recordServerEvent({
+        eventId: `unfollow:${actorId}:${targetUser.id}:${Date.now()}`,
+        userId: actorId,
+        type: 'UNFOLLOW',
+        targetEntityId: targetUser.id,
+      });
     }
-
-    // Also remove any pending follow request
-    await this.prisma.followRequest.deleteMany({
-      where: {
-        senderId: actorId,
-        receiverId: targetUser.id,
-      },
-    });
 
     return {
       status: 'NONE',
       relationship: { isFollowing: false, requested: false },
+      followerCount: updatedFollowerCount,
+      ...(updatedFollowingCount !== undefined && { followingCount: updatedFollowingCount }),
     };
   }
 
@@ -911,7 +1242,7 @@ export class UsersService {
       id: req.id,
       sender: {
         id: req.sender.id,
-        username: req.sender.username || '',
+        username: req.sender.username || req.sender.id,
         displayName: req.sender.name,
         avatar: req.sender.image,
         verified: req.sender.isVerified,
@@ -936,47 +1267,84 @@ export class UsersService {
       };
     }
 
-    // Transaction: Accept request, create follow, increment counters
-    await this.prisma.$transaction([
-      this.prisma.followRequest.update({
+    // Transaction: Accept request, create follow (if missing), increment counters once
+    const txResult = await this.prisma.$transaction(async (tx) => {
+      await tx.followRequest.update({
         where: { id: requestId },
         data: { status: FollowRequestStatus.ACCEPTED },
-      }),
-      this.prisma.follow.upsert({
+      });
+
+      const existing = await tx.follow.findUnique({
         where: {
           followerId_followingId: {
             followerId: request.senderId,
             followingId: recipientId,
           },
         },
-        create: {
+      });
+
+      if (existing) {
+        const target = await tx.user.findUnique({
+          where: { id: recipientId },
+          select: { username: true, followerCount: true },
+        });
+        return {
+          created: false,
+          username: target?.username ?? recipientId,
+          followerCount: target?.followerCount,
+        };
+      }
+
+      await tx.follow.create({
+        data: {
           followerId: request.senderId,
           followingId: recipientId,
         },
-        update: {},
-      }),
-      this.prisma.user.update({
-        where: { id: recipientId },
-        data: { followerCount: { increment: 1 } },
-      }),
-      this.prisma.user.update({
-        where: { id: request.senderId },
-        data: { followingCount: { increment: 1 } },
-      }),
-    ]);
-
-    // Dispatch BullMQ notification job
-    if (this.notificationsQueue) {
-      await this.notificationsQueue.add(NOTIFICATION_JOBS.FOLLOW_ACCEPTED, {
-        recipientId: request.senderId,
-        actorId: recipientId,
-        timestamp: new Date().toISOString(),
       });
+
+      const [updatedTarget] = await Promise.all([
+        tx.user.update({
+          where: { id: recipientId },
+          data: { followerCount: { increment: 1 } },
+          select: { username: true, followerCount: true },
+        }),
+        tx.user.update({
+          where: { id: request.senderId },
+          data: { followingCount: { increment: 1 } },
+          select: { followingCount: true },
+        }),
+      ]);
+
+      return {
+        created: true,
+        username: updatedTarget?.username ?? recipientId,
+        followerCount: updatedTarget?.followerCount,
+      };
+    });
+
+    if (txResult.created) {
+      // Dispatch BullMQ notification job
+      if (this.notificationsQueue) {
+        await this.notificationsQueue.add(NOTIFICATION_JOBS.FOLLOW_ACCEPTED, {
+          recipientId: request.senderId,
+          actorId: recipientId,
+          timestamp: new Date().toISOString(),
+        });
+      }
+
+      if (typeof txResult.followerCount === 'number') {
+        this.realtimeGateway?.emitGlobal(SocketEvents.USER_FOLLOWER_COUNT_UPDATED, {
+          userId: recipientId,
+          username: txResult.username,
+          followerCount: txResult.followerCount,
+        });
+      }
     }
 
     return {
       status: 'FOLLOWING',
       relationship: { isFollowing: true, requested: false },
+      ...(typeof txResult.followerCount === 'number' && { followerCount: txResult.followerCount }),
     };
   }
 
@@ -1081,6 +1449,9 @@ export class UsersService {
 
     // Cache blocked ID in Redis set
     await this.redisClient.sadd(`user:${actorId}:blocks`, targetUser.id);
+    if (typeof this.redisClient.incr === 'function') {
+      await this.redisClient.incr(`feed:foryou:${actorId}:version`).catch(() => {});
+    }
 
     return { isBlocked: true };
   }
@@ -1104,6 +1475,9 @@ export class UsersService {
     });
 
     await this.redisClient.srem(`user:${actorId}:blocks`, targetUser.id);
+    if (typeof this.redisClient.incr === 'function') {
+      await this.redisClient.incr(`feed:foryou:${actorId}:version`).catch(() => {});
+    }
 
     return { isBlocked: false };
   }
@@ -1133,6 +1507,9 @@ export class UsersService {
     });
 
     await this.redisClient.sadd(`user:${actorId}:mutes`, targetUser.id);
+    if (typeof this.redisClient.incr === 'function') {
+      await this.redisClient.incr(`feed:foryou:${actorId}:version`).catch(() => {});
+    }
 
     return { isMuted: true };
   }
@@ -1156,6 +1533,9 @@ export class UsersService {
     });
 
     await this.redisClient.srem(`user:${actorId}:mutes`, targetUser.id);
+    if (typeof this.redisClient.incr === 'function') {
+      await this.redisClient.incr(`feed:foryou:${actorId}:version`).catch(() => {});
+    }
 
     return { isMuted: false };
   }
@@ -1460,14 +1840,29 @@ export class UsersService {
     }
 
     if (data.skip) {
+      const effectiveUsername = normalizedUsername ?? currentUser?.username;
+      if (!this.hasValidUsername(effectiveUsername)) {
+        throw new BadRequestException({
+          code: 'USERNAME_REQUIRED',
+          message: 'A valid, non-reserved username is required before continuing',
+        });
+      }
       updateData.onboardingSkipped = true;
       updateData.onboardingCompletedAt = null;
     } else if (data.completeOnboarding === true) {
+      this.assertOnboardingCompletionRequirements(
+        data.name ?? currentUser?.name,
+        normalizedUsername ?? currentUser?.username,
+      );
       updateData.onboardingCompletedAt = new Date();
       updateData.onboardingSkipped = false;
       updateData.onboardingStep = 4;
     } else if (data.completeOnboarding === undefined && data.onboardingStep === undefined) {
       // Legacy callers omitting both flags retain completion semantics
+      this.assertOnboardingCompletionRequirements(
+        data.name ?? currentUser?.name,
+        normalizedUsername ?? currentUser?.username,
+      );
       updateData.onboardingCompletedAt = new Date();
       updateData.onboardingSkipped = false;
     }
@@ -1674,7 +2069,7 @@ export class UsersService {
     }
 
     return {
-      step: anyUser.onboardingStep ?? 1,
+      step: this.hasValidUsername(user.username) ? (anyUser.onboardingStep ?? 1) : 1,
       status: getOnboardingStatus(user),
       values: {
         name: user.name,
@@ -1695,6 +2090,38 @@ export class UsersService {
     };
   }
 
+  private hasValidUsername(username?: string | null): boolean {
+    if (!username) return false;
+    const clean = normalizeUsername(username);
+    return (
+      clean.length >= 3 &&
+      clean.length <= 30 &&
+      USERNAME_REGEX.test(clean) &&
+      !isReservedUsername(clean)
+    );
+  }
+
+  private assertOnboardingCompletionRequirements(
+    name?: string | null,
+    username?: string | null,
+  ): void {
+    const errors: string[] = [];
+    if (!name || name.trim().length < 2) {
+      errors.push('Display name is required (at least 2 characters)');
+    }
+    if (!this.hasValidUsername(username)) {
+      errors.push('A valid, non-reserved username is required before completing setup');
+    }
+
+    if (errors.length > 0) {
+      throw new BadRequestException({
+        code: 'ONBOARDING_INCOMPLETE',
+        message: errors[0],
+        details: errors,
+      });
+    }
+  }
+
   async completeOnboarding(userId: string): Promise<UserProfileResponse> {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
@@ -1708,27 +2135,7 @@ export class UsersService {
       throw new NotFoundException('User not found');
     }
 
-    const errors: string[] = [];
-    if (!user.name || user.name.trim().length < 2) {
-      errors.push('Display name is required (at least 2 characters)');
-    }
-    const cleanUsername = user.username ? normalizeUsername(user.username) : '';
-    if (
-      !cleanUsername ||
-      cleanUsername.length < 3 ||
-      !USERNAME_REGEX.test(cleanUsername) ||
-      isReservedUsername(cleanUsername)
-    ) {
-      errors.push('A valid, non-reserved username is required before completing setup');
-    }
-
-    if (errors.length > 0) {
-      throw new BadRequestException({
-        code: 'ONBOARDING_INCOMPLETE',
-        message: errors[0],
-        details: errors,
-      });
-    }
+    this.assertOnboardingCompletionRequirements(user.name, user.username);
 
     await this.prisma.user.update({
       where: { id: userId },
@@ -1743,6 +2150,22 @@ export class UsersService {
   }
 
   async skipOnboarding(userId: string): Promise<{ status: 'SKIPPED' }> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, username: true },
+    });
+
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    if (!this.hasValidUsername(user.username)) {
+      throw new BadRequestException({
+        code: 'USERNAME_REQUIRED',
+        message: 'A valid, non-reserved username is required before skipping onboarding',
+      });
+    }
+
     await this.prisma.user.update({
       where: { id: userId },
       data: {

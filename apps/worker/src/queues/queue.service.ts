@@ -6,6 +6,12 @@ import {
   handleFailStuckProcessingJob,
   handlePostPurgeMediaJob,
 } from './maintenance-handlers';
+import { processRecEventBatchJob } from './rec-events.job';
+import { recomputeTrendingScores } from './trending.job';
+import { closeStaleSessions } from './session-sweeper.job';
+import { rebuildDirtyUsers } from './recommendation.job';
+import { aggregateDailyMetrics } from './analytics.job';
+import { runRetentionCleanup, takeDailyInterestSnapshots } from './trace-cleanup.job';
 import { createWorkerStorageClient, deleteWorkerMediaKey } from '../media/storage-client';
 
 export {
@@ -60,6 +66,93 @@ export const storiesQueue = new Queue('stories', {
 export const maintenanceQueue = new Queue('maintenance', {
   connection: redisConnection,
 });
+
+export const recEventsQueue = new Queue('rec-events', {
+  connection: redisConnection,
+});
+
+export const recAnalyticsQueue = new Queue('rec-analytics', {
+  connection: redisConnection,
+});
+
+export const recMaintenanceQueue = new Queue('rec-maintenance', {
+  connection: redisConnection,
+});
+
+/**
+ * Registers repeatable BullMQ jobs for recommendation analytics, trending scores,
+ * stale session cleanup, daily snapshots, dirty-user rebuilds, and retention cleanup.
+ * Idempotent: safe to call on every worker boot.
+ */
+export async function scheduleRecommendationJobs(): Promise<void> {
+  try {
+    await Promise.all([
+      recAnalyticsQueue.add(
+        'rec:close_stale_sessions',
+        {},
+        {
+          repeat: { every: 2 * 60 * 1000 }, // every 2 min
+          jobId: 'repeat:rec:close_stale_sessions',
+          removeOnComplete: 10,
+          removeOnFail: 20,
+        },
+      ),
+      recAnalyticsQueue.add(
+        'rec:aggregate_daily',
+        {},
+        {
+          repeat: { every: 15 * 60 * 1000 }, // every 15 min
+          jobId: 'repeat:rec:aggregate_daily',
+          removeOnComplete: 10,
+          removeOnFail: 20,
+        },
+      ),
+      recAnalyticsQueue.add(
+        'rec:take_snapshots',
+        {},
+        {
+          repeat: { pattern: '15 0 * * *' }, // 00:15 UTC daily
+          jobId: 'repeat:rec:take_snapshots',
+          removeOnComplete: 5,
+          removeOnFail: 10,
+        },
+      ),
+      recMaintenanceQueue.add(
+        'rec:recompute_trending',
+        {},
+        {
+          repeat: { every: 5 * 60 * 1000 }, // every 5 min
+          jobId: 'repeat:rec:recompute_trending',
+          removeOnComplete: 10,
+          removeOnFail: 20,
+        },
+      ),
+      recMaintenanceQueue.add(
+        'rec:rebuild_profiles_batch',
+        {},
+        {
+          repeat: { every: 10 * 60 * 1000 }, // every 10 min
+          jobId: 'repeat:rec:rebuild_profiles_batch',
+          removeOnComplete: 10,
+          removeOnFail: 20,
+        },
+      ),
+      recMaintenanceQueue.add(
+        'rec:retention_cleanup',
+        {},
+        {
+          repeat: { pattern: '0 3 * * *' }, // 03:00 UTC daily
+          jobId: 'repeat:rec:retention_cleanup',
+          removeOnComplete: 5,
+          removeOnFail: 10,
+        },
+      ),
+    ]);
+    console.log('[Worker] Scheduled recommendation repeatable jobs.');
+  } catch (err: any) {
+    console.warn(`[Worker] Failed to schedule recommendation repeatable jobs: ${err?.message}`);
+  }
+}
 
 export function setupWorkers() {
   const s3Client = createWorkerStorageClient();
@@ -154,6 +247,10 @@ export function setupWorkers() {
     'stories',
     async (job: Job) => {
       console.log(`[Worker] Stories job ${job.id} (${job.name}):`, job.data);
+      if (job.name === 'story:export_video') {
+        const { processStoryVideoExportJob } = await import('../media/story-video-export.js');
+        return processStoryVideoExportJob(job.data, s3Client);
+      }
       if (job.name === 'story:cleanup_expired') {
         try {
           const { prisma } = await import('@social/database');
@@ -205,6 +302,55 @@ export function setupWorkers() {
     { connection: redisConnection },
   );
 
+  const recEventsConcurrency = Math.max(1, Number(process.env.REC_EVENTS_CONCURRENCY || 8));
+  const recEventsWorker = new Worker(
+    'rec-events',
+    async (job: Job) => {
+      const { prisma } = await import('@social/database');
+      if (job.name === 'rec:process_event_batch') {
+        return processRecEventBatchJob(prisma, redisConnection, job.data);
+      }
+      return { status: 'ignored' };
+    },
+    { connection: redisConnection, concurrency: recEventsConcurrency },
+  );
+
+  const recAnalyticsWorker = new Worker(
+    'rec-analytics',
+    async (job: Job) => {
+      const { prisma } = await import('@social/database');
+      if (job.name === 'rec:close_stale_sessions') {
+        return closeStaleSessions(prisma, redisConnection);
+      }
+      if (job.name === 'rec:aggregate_daily') {
+        return aggregateDailyMetrics(prisma, new Date());
+      }
+      if (job.name === 'rec:take_snapshots') {
+        return takeDailyInterestSnapshots(prisma, new Date());
+      }
+      return { status: 'ignored' };
+    },
+    { connection: redisConnection, concurrency: 2 },
+  );
+
+  const recMaintenanceWorker = new Worker(
+    'rec-maintenance',
+    async (job: Job) => {
+      const { prisma } = await import('@social/database');
+      if (job.name === 'rec:recompute_trending') {
+        return recomputeTrendingScores(prisma, redisConnection);
+      }
+      if (job.name === 'rec:rebuild_profiles_batch') {
+        return rebuildDirtyUsers(prisma, redisConnection);
+      }
+      if (job.name === 'rec:retention_cleanup') {
+        return runRetentionCleanup(prisma);
+      }
+      return { status: 'ignored' };
+    },
+    { connection: redisConnection, concurrency: 1 },
+  );
+
   videoWorker.on('completed', (job) => {
     console.log(`[Worker] Video job ${job.id} completed successfully`);
   });
@@ -225,5 +371,25 @@ export function setupWorkers() {
     console.log(`[Worker] Maintenance job ${job.id} completed successfully`);
   });
 
-  return { videoWorker, notificationsWorker, storiesWorker, maintenanceWorker };
+  recEventsWorker.on('failed', (job, err) => {
+    console.warn(`[Worker] rec-events job ${job?.id} failed: ${err?.message}`);
+  });
+
+  recAnalyticsWorker.on('failed', (job, err) => {
+    console.warn(`[Worker] rec-analytics job ${job?.id} failed: ${err?.message}`);
+  });
+
+  recMaintenanceWorker.on('failed', (job, err) => {
+    console.warn(`[Worker] rec-maintenance job ${job?.id} failed: ${err?.message}`);
+  });
+
+  return {
+    videoWorker,
+    notificationsWorker,
+    storiesWorker,
+    maintenanceWorker,
+    recEventsWorker,
+    recAnalyticsWorker,
+    recMaintenanceWorker,
+  };
 }

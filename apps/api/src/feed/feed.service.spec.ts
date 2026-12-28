@@ -1,8 +1,9 @@
 import { UnauthorizedException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { FeedService } from './feed.service';
+import { FeedService, HOME_FOR_YOU_BATCH_SIZE } from './feed.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { REDIS_CLIENT } from '../redis/redis.constants';
+import { RecommendationService } from './recommendation.service';
 
 function makeRawPost(overrides: Record<string, any> = {}) {
   const createdAt = overrides.createdAt ?? new Date('2026-12-10T10:00:00.000Z');
@@ -130,6 +131,7 @@ describe('FeedService', () => {
         where: {
           deletedAt: null,
           AND: [
+            { type: { not: 'REEL' } },
             {
               processingStatus: 'READY',
               visibility: 'PUBLIC',
@@ -147,7 +149,7 @@ describe('FeedService', () => {
     );
   });
 
-  it('excludes blocked/muted users (Redis + DB), respects private accounts, and shows owner PROCESSING posts', async () => {
+  it('excludes blocked/muted users (Redis + DB), excludes self-authored posts (all statuses), and respects private accounts', async () => {
     prismaMock.follow.findMany.mockResolvedValueOnce([
       { followingId: 'friend-1' },
       { followingId: 'blocked-friend' },
@@ -163,12 +165,6 @@ describe('FeedService', () => {
     });
 
     prismaMock.post.findMany.mockResolvedValueOnce([
-      makeRawPost({
-        id: 'p-own-proc',
-        authorId: 'viewer-1',
-        type: 'REEL',
-        processingStatus: 'PROCESSING',
-      }),
       makeRawPost({
         id: 'p-friend-private',
         authorId: 'friend-1',
@@ -203,15 +199,12 @@ describe('FeedService', () => {
               'muted-1',
               'blocked-friend',
               'redis-muted',
+              'viewer-1',
             ]),
           },
         },
         {
           OR: [
-            {
-              authorId: 'viewer-1',
-              processingStatus: { in: ['READY', 'PROCESSING', 'FAILED'] },
-            },
             {
               visibility: 'PUBLIC',
               author: { isPrivate: false },
@@ -226,11 +219,11 @@ describe('FeedService', () => {
       ]),
     );
 
-    expect(res.items[0].processingStatus).toBe('PROCESSING');
-    expect(res.items[1].author.isFollowing).toBe(true);
-    expect(res.items[1].likedByMe).toBe(true);
-    expect(res.items[1].savedByMe).toBe(true);
-    expect(res.items[1].poll?.userVotedOptionId).toBe('opt-1');
+    expect(res.items.every((item) => item.author.id !== 'viewer-1')).toBe(true);
+    expect(res.items[0].author.isFollowing).toBe(true);
+    expect(res.items[0].likedByMe).toBe(true);
+    expect(res.items[0].savedByMe).toBe(true);
+    expect(res.items[0].poll?.userVotedOptionId).toBe('opt-1');
   });
 
   it('handles following tab empty when following nobody (or all followed are blocked/muted)', async () => {
@@ -283,7 +276,127 @@ describe('FeedService', () => {
     prismaMock.post.findMany.mockResolvedValueOnce([]);
     await service.getFeed({ tab: 'for-you', type: 'POLL', limit: 10 }, 'viewer-1');
     expect(prismaMock.post.findMany.mock.calls[2][0].where.AND).toEqual(
-      expect.arrayContaining([{ OR: [{ type: 'POLL' }, { poll: { isNot: null } }] }]),
+      expect.arrayContaining([
+        {
+          AND: [
+            { type: { not: 'REEL' } },
+            { OR: [{ type: 'POLL' }, { poll: { isNot: null } }] },
+          ],
+        },
+      ]),
+    );
+  });
+
+  it('enforces 3-post batch limit for authenticated Home For You while preserving Reels, Home Reels filter, Following, and anon limits', async () => {
+    const recMock = {
+      getDynamicBatch: jest.fn().mockResolvedValue({
+        postIds: ['p1', 'p2', 'p3'],
+        batchId: 'b1',
+        exhaustionLevel: 'NONE',
+        exhaustion: {
+          type: 'NONE',
+          level: 'NONE',
+          surface: 'HOME',
+          feedType: 'ALL',
+          batchId: 'b1',
+          message: '',
+          detail: null,
+          exhaustedTopics: [],
+          lowTopics: [],
+          exhaustedHashtags: [],
+          remainingRelatedCount: 5,
+          remainingPoolCount: 5,
+          remainingEligibleCount: 5,
+          canContinueWithRemaining: false,
+        },
+        hasMore: true,
+        configId: 'home',
+        configVersion: 1,
+      }),
+      getRankedPostIds: jest.fn().mockResolvedValue({
+        ids: ['p1', 'p2', 'p3', 'p4', 'p5'],
+        cacheHit: false,
+      }),
+    };
+
+    const mod: TestingModule = await Test.createTestingModule({
+      providers: [
+        FeedService,
+        { provide: PrismaService, useValue: { client: prismaMock } },
+        { provide: REDIS_CLIENT, useValue: redisMock },
+        { provide: RecommendationService, useValue: recMock },
+      ],
+    }).compile();
+    const recFeedService = mod.get<FeedService>(FeedService);
+
+    prismaMock.post.findMany.mockResolvedValue([
+      makeRawPost({ id: 'p1' }),
+      makeRawPost({ id: 'p2' }),
+      makeRawPost({ id: 'p3' }),
+    ]);
+
+    // Home For You (limit: 15 passed) -> clamped to 3
+    await recFeedService.getNextFeedBatch(
+      { tab: 'for-you', type: 'ALL', surface: 'HOME', limit: 15, excludePostIds: [], triggerReason: 'INITIAL', batchIndex: 0, includeRemaining: false },
+      'viewer-1',
+    );
+    expect(recMock.getDynamicBatch).toHaveBeenLastCalledWith(
+      expect.objectContaining({ surface: 'HOME', limit: HOME_FOR_YOU_BATCH_SIZE }),
+    );
+
+    // Home For You (limit: 30 passed) -> clamped to 3
+    await recFeedService.getNextFeedBatch(
+      { tab: 'for-you', type: 'MEDIA', surface: 'HOME', limit: 30, excludePostIds: [], triggerReason: 'PAGINATION', batchIndex: 1, includeRemaining: false },
+      'viewer-1',
+    );
+    expect(recMock.getDynamicBatch).toHaveBeenLastCalledWith(
+      expect.objectContaining({ surface: 'HOME', type: 'MEDIA', limit: 3 }),
+    );
+
+    // Home Reels filter chip (surface: HOME, type: REEL) -> unchanged (keeps 15)
+    await recFeedService.getNextFeedBatch(
+      { tab: 'for-you', type: 'REEL', surface: 'HOME', limit: 15, excludePostIds: [], triggerReason: 'INITIAL', batchIndex: 0, includeRemaining: false },
+      'viewer-1',
+    );
+    expect(recMock.getDynamicBatch).toHaveBeenLastCalledWith(
+      expect.objectContaining({ surface: 'HOME', type: 'REEL', limit: 15 }),
+    );
+
+    // Dedicated Reels feed (surface: REELS) -> unchanged (keeps 8)
+    await recFeedService.getNextFeedBatch(
+      { tab: 'for-you', type: 'REEL', surface: 'REELS', limit: 8, excludePostIds: [], triggerReason: 'INITIAL', batchIndex: 0, includeRemaining: false },
+      'viewer-1',
+    );
+    expect(recMock.getDynamicBatch).toHaveBeenLastCalledWith(
+      expect.objectContaining({ surface: 'REELS', type: 'REEL', limit: 8 }),
+    );
+
+    // Following tab -> unchanged (keeps 15)
+    prismaMock.follow.findMany.mockResolvedValue([{ followingId: 'friend-1' }]);
+    await recFeedService.getNextFeedBatch(
+      { tab: 'following', type: 'ALL', surface: 'HOME', limit: 15, excludePostIds: [], triggerReason: 'INITIAL', batchIndex: 0, includeRemaining: false },
+      'viewer-1',
+    );
+    expect(prismaMock.post.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({ take: 16 }),
+    );
+    prismaMock.follow.findMany.mockResolvedValue([]);
+
+    // GET /api/feed authenticated Home For You -> clamped to 3
+    const rankedGetRes = await recFeedService.getFeed(
+      { tab: 'for-you', type: 'ALL', limit: 15 },
+      'viewer-1',
+    );
+    expect(recMock.getRankedPostIds).toHaveBeenLastCalledWith(
+      expect.objectContaining({ pageSize: 3 }),
+    );
+    expect(rankedGetRes.items).toHaveLength(3);
+    expect(rankedGetRes.hasMore).toBe(true);
+
+    // Anonymous GET /api/feed -> unchanged (keeps 15)
+    await recFeedService.getFeed({ tab: 'for-you', type: 'ALL', limit: 15 });
+    expect(prismaMock.post.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({ take: 16 }),
     );
   });
 });

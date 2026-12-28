@@ -65,7 +65,7 @@ export class FeedPostResponseDto {
   @ApiProperty() id: string;
   @ApiProperty() authorId: string;
   @ApiProperty({ type: () => PostAuthorResponseDto }) author: PostAuthorResponseDto;
-  @ApiProperty({ enum: ['IMAGE', 'VIDEO', 'ALBUM', 'TEXT', 'POLL', 'REEL'] }) type: string;
+  @ApiProperty({ enum: ['IMAGE', 'VIDEO', 'ALBUM', 'TEXT', 'POLL', 'REEL', 'LIVE'] }) type: string;
   @ApiProperty({ enum: ['PUBLIC', 'FOLLOWERS'] }) visibility: string;
   @ApiPropertyOptional({ nullable: true }) caption?: string | null;
   @ApiPropertyOptional({ nullable: true }) location?: string | null;
@@ -100,4 +100,10 @@ export class LikeActionResponseDto {
 
 export class SaveActionResponseDto {
   @ApiProperty() saved: boolean;
+}
+
+export class RecordPostViewResponseDto {
+  @ApiProperty() postId: string;
+  @ApiProperty() viewCount: number;
+  @ApiProperty() counted: boolean;
 }

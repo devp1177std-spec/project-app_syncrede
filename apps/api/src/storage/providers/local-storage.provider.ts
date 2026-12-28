@@ -44,7 +44,7 @@ export class LocalStorageProvider implements IStorageProvider {
 
   getPublicUrl(fileKey: string): string {
     const cleanKey = normalizeStorageKey(fileKey) || fileKey;
-    return `${this.apiBaseUrl}/api/storage/files/${cleanKey}`;
+    return `/api/storage/files/${cleanKey}`;
   }
 
   async upload(

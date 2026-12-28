@@ -3,7 +3,19 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import type { Socket } from 'socket.io-client';
+import { useQueryClient } from '@tanstack/react-query';
+import {
+  FollowerCountUpdatedPayload,
+  PostDeletedPayload,
+  PostEngagementUpdatedPayload,
+  SocketEvents,
+  UserGridPostsResponse,
+} from '@social/types';
+import type { InfiniteData } from '@tanstack/react-query';
 import { useAuth } from '@/providers/auth-provider';
+import { applyFollowerCountUpdate } from '@/hooks/use-follow-mutation';
+import { applyPostEngagementUpdate } from '@/lib/post-engagement-sync';
+import { invalidateDiscoverGroups, patchDiscoverGroupCache } from '@/lib/group-sync';
 import { auth } from '@/lib/firebase/client';
 
 interface SocketContextValue {
@@ -45,19 +57,14 @@ function resolveSocketUrl(): string {
 export function SocketProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { user } = useAuth();
+  const queryClient = useQueryClient();
   const [socket, setSocket] = useState<Socket | null>(null);
   const [isConnected, setIsConnected] = useState(false);
 
   useEffect(() => {
-    const needsSocket =
-      pathname === '/' ||
-      pathname.startsWith('/chat') ||
-      pathname.startsWith('/social') ||
-      pathname.startsWith('/create') ||
-      pathname.startsWith('/live');
-
-    // Server rejects anonymous sockets; connect only when authenticated
-    if (!needsSocket || !user) {
+    // Connect whenever authenticated so global notifications (like message requests)
+    // are delivered on every route, including /search and /profile/*
+    if (!user) {
       return;
     }
 
@@ -86,21 +93,134 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
         withCredentials: true,
         autoConnect: true,
         auth: { token },
-        reconnectionAttempts: 3,
+        reconnectionAttempts: Infinity,
         reconnectionDelay: 1500,
         transports: ['websocket', 'polling'],
       });
 
       socketInstance.on('connect', () => {
+        console.log(`[SocketProvider] Connected (${socketInstance?.id}) for user ${user.id}`);
         if (!cancelled) setIsConnected(true);
       });
 
-      socketInstance.on('disconnect', () => {
+      socketInstance.on('disconnect', (reason) => {
+        console.log(`[SocketProvider] Disconnected (${reason}) for user ${user.id}`);
         if (!cancelled) setIsConnected(false);
       });
 
-      socketInstance.on('connect_error', () => {
+      socketInstance.on('connect_error', (err) => {
+        console.log(`[SocketProvider] Connect error for user ${user.id}:`, err?.message);
         if (!cancelled) setIsConnected(false);
+      });
+
+      socketInstance.on(
+        SocketEvents.USER_FOLLOWER_COUNT_UPDATED,
+        (payload: FollowerCountUpdatedPayload) => {
+          if (!payload || typeof payload.followerCount !== 'number') return;
+          applyFollowerCountUpdate(queryClient, payload);
+        },
+      );
+
+      socketInstance.on(
+        SocketEvents.POST_ENGAGEMENT_UPDATED,
+        (payload: PostEngagementUpdatedPayload) => {
+          if (!payload || !payload.postId) return;
+          applyPostEngagementUpdate(queryClient, payload);
+          if (typeof payload.commentCount === 'number') {
+            void queryClient.invalidateQueries({
+              queryKey: ['post-comments', payload.postId],
+              refetchType: 'active',
+            });
+          }
+        },
+      );
+
+      socketInstance.on(
+        SocketEvents.POST_DELETED,
+        (payload: PostDeletedPayload) => {
+          if (!payload?.postId) return;
+          queryClient.setQueriesData<InfiniteData<UserGridPostsResponse, string | undefined>>(
+            { queryKey: ['user-posts'] },
+            (old) => {
+              if (!old) return old;
+              let changed = false;
+              const nextPages = old.pages.map((page) => {
+                const nextItems = page.items.filter((item) => item.id !== payload.postId);
+                if (nextItems.length !== page.items.length) {
+                  changed = true;
+                  return { ...page, items: nextItems };
+                }
+                return page;
+              });
+              return changed ? { ...old, pages: nextPages } : old;
+            },
+          );
+          queryClient.removeQueries({ queryKey: ['post-detail', payload.postId] });
+          void queryClient.invalidateQueries({ queryKey: ['profile'] });
+        },
+      );
+
+      socketInstance.on(
+        SocketEvents.GROUP_MEMBER_JOINED,
+        (payload: { groupId?: string; userId?: string; memberCount?: number }) => {
+          if (!payload?.groupId) return;
+          patchDiscoverGroupCache(queryClient, payload.groupId, (g) => ({
+            ...g,
+            ...(typeof payload.memberCount === 'number'
+              ? { memberCount: payload.memberCount }
+              : {}),
+            ...(payload.userId === user.id
+              ? { isMember: true, membershipStatus: 'JOINED' as const }
+              : {}),
+          }));
+          invalidateDiscoverGroups(queryClient);
+        },
+      );
+
+      socketInstance.on(
+        SocketEvents.GROUP_MEMBER_LEFT,
+        (payload: { groupId?: string; userId?: string; memberCount?: number }) => {
+          if (!payload?.groupId) return;
+          patchDiscoverGroupCache(queryClient, payload.groupId, (g) => ({
+            ...g,
+            ...(typeof payload.memberCount === 'number'
+              ? { memberCount: payload.memberCount }
+              : {}),
+            ...(payload.userId === user.id
+              ? { isMember: false, membershipStatus: 'NOT_JOINED' as const }
+              : {}),
+          }));
+          invalidateDiscoverGroups(queryClient);
+        },
+      );
+
+      socketInstance.on(
+        SocketEvents.GROUP_MEMBER_REMOVED,
+        (payload: { groupId?: string; userId?: string; memberCount?: number }) => {
+          if (!payload?.groupId) return;
+          patchDiscoverGroupCache(queryClient, payload.groupId, (g) => ({
+            ...g,
+            ...(typeof payload.memberCount === 'number'
+              ? { memberCount: payload.memberCount }
+              : {}),
+            ...(payload.userId === user.id
+              ? { isMember: false, membershipStatus: 'NOT_JOINED' as const }
+              : {}),
+          }));
+          invalidateDiscoverGroups(queryClient);
+        },
+      );
+
+      socketInstance.on(SocketEvents.GROUP_UPDATED, () => {
+        invalidateDiscoverGroups(queryClient);
+      });
+
+      socketInstance.on(SocketEvents.GROUP_DELETED, () => {
+        invalidateDiscoverGroups(queryClient);
+      });
+
+      socketInstance.on(SocketEvents.GROUP_JOIN_REQUEST_RESOLVED, () => {
+        invalidateDiscoverGroups(queryClient);
       });
 
       setSocket(socketInstance);
@@ -116,7 +236,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       setSocket(null);
       setIsConnected(false);
     };
-  }, [pathname, user?.id]);
+  }, [user?.id, queryClient]);
 
   return (
     <SocketContext.Provider value={{ socket, isConnected }}>

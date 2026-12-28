@@ -24,13 +24,26 @@ import {
   FeedPostDto,
   PostCommentDto,
   PostCommentsResponseDto,
+  PostCreatedPayload,
+  PostDeletedPayload,
+  PostEngagementUpdatedPayload,
   PostPollDto,
   PostType,
   PostVisibility,
   MediaProcessingStatus,
+  SocketEvents,
 } from '@social/types';
+import {
+  extractHashtags,
+  MAX_POST_HASHTAGS,
+  MAX_POST_TOPICS,
+  normalizeHashtag,
+  UNCATEGORIZED_TOPIC_SLUG,
+} from '@social/validation';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { EventsService } from '../events/events.service';
 import { REDIS_CLIENT } from '../redis/redis.constants';
 import {
   MAINTENANCE_JOBS,
@@ -64,6 +77,7 @@ function isPrismaUniqueConstraintError(err: unknown): boolean {
 const MAX_CONCURRENT_PROCESSING_PER_USER = 3;
 const STUCK_SWEEPER_INTERVAL_MS = 5 * 60 * 1000;
 const ORPHAN_SWEEPER_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const POST_VIEW_DEDUP_TTL_SEC = 300;
 
 @Injectable()
 export class PostsService implements OnModuleInit {
@@ -77,6 +91,8 @@ export class PostsService implements OnModuleInit {
     @Optional() @Inject(VIDEO_PROCESSING_QUEUE_TOKEN) private readonly videoProcessingQueue?: Queue,
     @Optional() @Inject(MAINTENANCE_QUEUE_TOKEN) private readonly maintenanceQueue?: Queue,
     @Optional() @Inject(NOTIFICATIONS_QUEUE_TOKEN) private readonly notificationsQueue?: Queue,
+    @Optional() private readonly realtimeGateway?: RealtimeGateway,
+    @Optional() private readonly eventsService?: EventsService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -128,10 +144,52 @@ export class PostsService implements OnModuleInit {
   private async invalidatePopularCache(authorId: string): Promise<void> {
     try {
       await this.redisClient.del(`user:${authorId}:popular_posts`);
+      await this.redisClient.incr?.(`feed:foryou:${authorId}:version`);
     } catch {
       // Non-fatal cache invalidation error
     }
     await invalidatePublicFeedCache(this.redisClient);
+  }
+
+  private emitPostCreated(payload: Omit<PostCreatedPayload, 'createdAt'>): void {
+    if (!this.realtimeGateway) return;
+    try {
+      const eventPayload: PostCreatedPayload = {
+        ...payload,
+        createdAt: new Date().toISOString(),
+      };
+      this.realtimeGateway.emitGlobal(SocketEvents.POST_CREATED, eventPayload);
+    } catch {
+      // Non-fatal realtime emission error
+    }
+  }
+
+  private emitPostDeleted(payload: Omit<PostDeletedPayload, 'deletedAt'>): void {
+    if (!this.realtimeGateway) return;
+    try {
+      const eventPayload: PostDeletedPayload = {
+        ...payload,
+        deletedAt: new Date().toISOString(),
+      };
+      this.realtimeGateway.emitGlobal(SocketEvents.POST_DELETED, eventPayload);
+    } catch {
+      // Non-fatal realtime emission error
+    }
+  }
+
+  private emitEngagementUpdate(
+    payload: Omit<PostEngagementUpdatedPayload, 'updatedAt'>,
+  ): void {
+    if (!this.realtimeGateway) return;
+    try {
+      const eventPayload: PostEngagementUpdatedPayload = {
+        ...payload,
+        updatedAt: new Date().toISOString(),
+      };
+      this.realtimeGateway.emitGlobal(SocketEvents.POST_ENGAGEMENT_UPDATED, eventPayload);
+    } catch {
+      // Non-fatal realtime emission error
+    }
   }
 
   private async isBlockedEitherWay(viewerId: string, authorId: string): Promise<boolean> {
@@ -234,7 +292,9 @@ export class PostsService implements OnModuleInit {
     }
 
     const type: PostType = dto.type ?? 'IMAGE';
-    const isAsyncVideo = type === 'VIDEO' || type === 'REEL';
+    const mediaInputs = dto.media ?? [];
+    const isAsyncVideo =
+      (type === 'VIDEO' || type === 'REEL') && mediaInputs.length > 0;
 
     if (isAsyncVideo) {
       const inFlightCount = await this.prisma.post.count({
@@ -251,8 +311,6 @@ export class PostsService implements OnModuleInit {
         );
       }
     }
-
-    const mediaInputs = dto.media ?? [];
 
     const verifiedMedia: Array<typeof mediaInputs[number] & { verifiedPath: string | null }> = [];
     for (const item of mediaInputs) {
@@ -283,6 +341,53 @@ export class PostsService implements OnModuleInit {
       ),
     );
 
+    // Validate topics (if provided): deduplicated, 1..3 active non-system topics
+    let resolvedTopics: Array<{ id: string }> = [];
+    if (dto.topicIds !== undefined) {
+      const requestedTopics = Array.from(
+        new Set(dto.topicIds.map((t) => t.trim()).filter(Boolean)),
+      );
+      if (requestedTopics.length === 0 || requestedTopics.length > MAX_POST_TOPICS) {
+        throw new BadRequestException(`Please select between 1 and ${MAX_POST_TOPICS} topics`);
+      }
+      if (requestedTopics.some((t) => t.toLowerCase() === UNCATEGORIZED_TOPIC_SLUG)) {
+        throw new BadRequestException('Uncategorized cannot be selected for new posts');
+      }
+      const matchedTopics = await this.prisma.topic.findMany({
+        where: {
+          isActive: true,
+          isSystem: false,
+          OR: [
+            { id: { in: requestedTopics } },
+            { slug: { in: requestedTopics.map((t) => t.toLowerCase()) } },
+          ],
+        },
+        select: { id: true, slug: true },
+      });
+      const matchedKeys = new Set<string>();
+      for (const topic of matchedTopics) {
+        matchedKeys.add(topic.id);
+        matchedKeys.add(topic.slug.toLowerCase());
+      }
+      const missing = requestedTopics.filter(
+        (req) => !matchedKeys.has(req) && !matchedKeys.has(req.toLowerCase()),
+      );
+      if (missing.length > 0) {
+        throw new BadRequestException(`Invalid or inactive topic(s): ${missing.join(', ')}`);
+      }
+      resolvedTopics = matchedTopics.map((t) => ({ id: t.id }));
+    }
+
+    // Parse hashtags from caption and merge with optional explicit hashtags
+    const mergedHashtags = Array.from(
+      new Set(
+        [
+          ...extractHashtags(dto.caption, MAX_POST_HASHTAGS),
+          ...(dto.hashtags ?? []).map((h) => normalizeHashtag(h)),
+        ].filter(Boolean),
+      ),
+    ).slice(0, MAX_POST_HASHTAGS);
+
     const pollExpiresAt =
       dto.poll?.expiresInHours && dto.poll.expiresInHours > 0
         ? new Date(Date.now() + dto.poll.expiresInHours * 3600 * 1000)
@@ -302,6 +407,15 @@ export class PostsService implements OnModuleInit {
           background: (dto.background as any) ?? Prisma.JsonNull,
           durationMs: dto.durationMs ?? null,
           processingStatus: initialStatus,
+          ...(resolvedTopics.length > 0
+            ? {
+                postTopics: {
+                  create: resolvedTopics.map((t) => ({
+                    topicId: t.id,
+                  })),
+                },
+              }
+            : {}),
           ...(verifiedMedia.length > 0
             ? {
                 media: {
@@ -356,8 +470,34 @@ export class PostsService implements OnModuleInit {
           poll: {
             include: { options: { orderBy: { order: 'asc' } } },
           },
+          postTopics: {
+            include: {
+              topic: {
+                select: { id: true, slug: true, name: true, isSystem: true, sortOrder: true },
+              },
+            },
+          },
         },
       });
+
+      let createdHashtags: Array<{ hashtag: { tag: string } }> = [];
+      if (mergedHashtags.length > 0 && tx.hashtag && tx.postHashtag) {
+        const hashtagRows = await Promise.all(
+          mergedHashtags.map((tag) =>
+            tx.hashtag.upsert({
+              where: { tag },
+              update: { postCount: { increment: 1 } },
+              create: { tag, postCount: 1 },
+              select: { id: true, tag: true },
+            }),
+          ),
+        );
+        await tx.postHashtag.createMany({
+          data: hashtagRows.map((h) => ({ postId: post.id, hashtagId: h.id })),
+          skipDuplicates: true,
+        });
+        createdHashtags = hashtagRows.map((h) => ({ hashtag: { tag: h.tag } }));
+      }
 
       // Only READY posts count toward User.postCount; VIDEO/REEL increment when READY
       if (!isAsyncVideo) {
@@ -367,11 +507,19 @@ export class PostsService implements OnModuleInit {
         });
       }
 
-      return post;
+      return { ...post, postHashtags: createdHashtags };
     });
 
     if (!isAsyncVideo) {
       await this.invalidatePopularCache(userId);
+      // Privacy guard: only broadcast public posts from non-private accounts globally
+      if (created.visibility === 'PUBLIC' && !(created as any).author?.isPrivate) {
+        this.emitPostCreated({
+          postId: created.id,
+          authorId: userId,
+          postType: type,
+        });
+      }
     } else if (this.videoProcessingQueue && created.media[0]) {
       const requestedLimitSec = dto.durationMs ? Math.ceil(dto.durationMs / 1000) : undefined;
       try {
@@ -424,6 +572,19 @@ export class PostsService implements OnModuleInit {
   }
 
   async getPostById(postId: string, viewerId?: string): Promise<FeedPostDto> {
+    let blockedUserIds: string[] = [];
+    if (viewerId) {
+      const blocks = await this.prisma.block.findMany({
+        where: {
+          OR: [{ blockerId: viewerId }, { blockedId: viewerId }],
+        },
+        select: { blockerId: true, blockedId: true },
+      });
+      blockedUserIds = blocks.map((b) =>
+        b.blockerId === viewerId ? b.blockedId : b.blockerId,
+      );
+    }
+
     const post = await this.prisma.post.findUnique({
       where: { id: postId },
       include: {
@@ -440,6 +601,7 @@ export class PostsService implements OnModuleInit {
           },
         },
         media: { orderBy: { order: 'asc' } },
+        liveSession: true,
         poll: {
           include: {
             options: { orderBy: { order: 'asc' } },
@@ -448,6 +610,27 @@ export class PostsService implements OnModuleInit {
         },
         likes: viewerId ? { where: { userId: viewerId }, select: { id: true } } : false,
         saves: viewerId ? { where: { userId: viewerId }, select: { id: true } } : false,
+        comments: {
+          where: {
+            deletedAt: null,
+            parentId: null,
+            ...(blockedUserIds.length > 0 ? { userId: { notIn: blockedUserIds } } : {}),
+          },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          take: 3,
+          include: {
+            user: {
+              select: {
+                id: true,
+                username: true,
+                displayUsername: true,
+                name: true,
+                image: true,
+                isVerified: true,
+              },
+            },
+          },
+        },
       },
     });
 
@@ -531,6 +714,10 @@ export class PostsService implements OnModuleInit {
     });
 
     await this.invalidatePopularCache(existing.authorId);
+    this.emitPostDeleted({
+      postId,
+      authorId: existing.authorId,
+    });
 
     const fileKeys = Array.from(
       new Set(
@@ -583,9 +770,68 @@ export class PostsService implements OnModuleInit {
         visibility: true,
         likeCount: true,
         commentCount: true,
+        viewCount: true,
         author: { select: { isPrivate: true } },
       },
     });
+  }
+
+  async recordView(
+    postId: string,
+    viewerId?: string,
+  ): Promise<{ postId: string; viewCount: number; counted: boolean }> {
+    const post = await this.loadPostForInteraction(postId);
+    await this.assertCanAccessPost(post, viewerId, { allowOwnerProcessing: false });
+
+    // Do not count self-views from the post author
+    if (viewerId && viewerId === post!.authorId) {
+      return {
+        postId,
+        viewCount: post!.viewCount ?? 0,
+        counted: false,
+      };
+    }
+
+    // Deduplicate repeated views from the same authenticated viewer within TTL window
+    if (viewerId && this.redisClient && typeof (this.redisClient as any).set === 'function') {
+      const dedupKey = `post:view:${postId}:${viewerId}`;
+      try {
+        const result = await (this.redisClient as any).set(
+          dedupKey,
+          '1',
+          'EX',
+          POST_VIEW_DEDUP_TTL_SEC,
+          'NX',
+        );
+        if (result !== 'OK') {
+          return {
+            postId,
+            viewCount: post!.viewCount ?? 0,
+            counted: false,
+          };
+        }
+      } catch {
+        // Non-fatal Redis error: proceed to record view
+      }
+    }
+
+    const updated = await this.prisma.post.update({
+      where: { id: postId },
+      data: { viewCount: { increment: 1 } },
+      select: { viewCount: true },
+    });
+
+    this.emitEngagementUpdate({
+      postId,
+      authorId: post!.authorId,
+      viewCount: updated.viewCount,
+    });
+
+    return {
+      postId,
+      viewCount: updated.viewCount,
+      counted: true,
+    };
   }
 
   async likePost(postId: string, userId: string): Promise<{ liked: boolean; likeCount: number }> {
@@ -620,6 +866,14 @@ export class PostsService implements OnModuleInit {
 
       await this.invalidatePopularCache(post!.authorId);
 
+      if (createdNewLike) {
+        this.emitEngagementUpdate({
+          postId,
+          authorId: post!.authorId,
+          likeCount,
+        });
+      }
+
       if (createdNewLike && post!.authorId !== userId && this.notificationsQueue) {
         this.notificationsQueue
           .add(
@@ -635,6 +889,12 @@ export class PostsService implements OnModuleInit {
           .catch(() => {});
       }
 
+      void this.eventsService?.recordServerEvent({
+        eventId: `like:${userId}:${postId}`,
+        userId,
+        postId,
+        type: 'LIKE',
+      });
       return { liked: true, likeCount };
     } catch (err) {
       if (isPrismaUniqueConstraintError(err)) {
@@ -652,7 +912,7 @@ export class PostsService implements OnModuleInit {
     const post = await this.loadPostForInteraction(postId);
     await this.assertCanAccessPost(post, userId, { allowOwnerProcessing: false });
 
-    const likeCount = await this.prisma.$transaction(async (tx) => {
+    const { likeCount, removedLike } = await this.prisma.$transaction(async (tx) => {
       const deleted = await tx.postLike.deleteMany({
         where: { postId, userId },
       });
@@ -668,10 +928,25 @@ export class PostsService implements OnModuleInit {
         where: { id: postId },
         select: { likeCount: true },
       });
-      return current?.likeCount ?? 0;
+      return { likeCount: current?.likeCount ?? 0, removedLike: deleted.count > 0 };
     });
 
     await this.invalidatePopularCache(post!.authorId);
+
+    if (removedLike) {
+      this.emitEngagementUpdate({
+        postId,
+        authorId: post!.authorId,
+        likeCount,
+      });
+      void this.eventsService?.recordServerEvent({
+        eventId: `unlike:${userId}:${postId}:${Date.now()}`,
+        userId,
+        postId,
+        type: 'UNLIKE',
+      });
+    }
+
     return { liked: false, likeCount };
   }
 
@@ -695,6 +970,12 @@ export class PostsService implements OnModuleInit {
       }
     }
 
+    void this.eventsService?.recordServerEvent({
+      eventId: `save:${userId}:${postId}`,
+      userId,
+      postId,
+      type: 'SAVE',
+    });
     return { saved: true };
   }
 
@@ -702,13 +983,106 @@ export class PostsService implements OnModuleInit {
     const post = await this.loadPostForInteraction(postId);
     await this.assertCanAccessPost(post, userId, { allowOwnerProcessing: false });
 
-    await this.prisma.$transaction(async (tx) => {
-      await tx.postSave.deleteMany({
+    const removed = await this.prisma.$transaction(async (tx) => {
+      const del = await tx.postSave.deleteMany({
         where: { postId, userId },
       });
+      return del.count > 0;
     });
 
+    if (removed) {
+      void this.eventsService?.recordServerEvent({
+        eventId: `unsave:${userId}:${postId}:${Date.now()}`,
+        userId,
+        postId,
+        type: 'UNSAVE',
+      });
+    }
+
     return { saved: false };
+  }
+
+  async sharePost(
+    postId: string,
+    userId: string,
+    surface?: 'HOME' | 'REELS',
+    channel?: string,
+  ): Promise<{ postId: string; shareCount: number }> {
+    const post = await this.loadPostForInteraction(postId);
+    await this.assertCanAccessPost(post, userId, { allowOwnerProcessing: false });
+
+    const updated = await this.prisma.post.update({
+      where: { id: postId },
+      data: { shareCount: { increment: 1 } },
+      select: { shareCount: true, type: true },
+    });
+
+    void this.eventsService?.recordServerEvent({
+      eventId: `share:${userId}:${postId}:${Date.now()}`,
+      userId,
+      postId,
+      type: 'SHARE',
+      feedSurface: surface ?? (updated.type === 'REEL' ? 'REELS' : 'HOME'),
+      metadata: channel ? { channel } : undefined,
+    });
+
+    return { postId, shareCount: updated.shareCount };
+  }
+
+  // ==========================================
+  // NOT INTERESTED / HIDE POST (Phase 2)
+  // ==========================================
+
+  async markNotInterested(
+    postId: string,
+    userId: string,
+  ): Promise<{ hidden: boolean; postId: string }> {
+    const post = await this.prisma.post.findUnique({
+      where: { id: postId },
+      select: { id: true, deletedAt: true },
+    });
+    if (!post || post.deletedAt !== null) {
+      throw new NotFoundException('Post not found');
+    }
+
+    await this.prisma.postHide.upsert({
+      where: { userId_postId: { userId, postId } },
+      update: { reason: 'NOT_INTERESTED' },
+      create: { userId, postId, reason: 'NOT_INTERESTED' },
+    });
+
+    try {
+      await this.redisClient.sadd(`user:${userId}:hidden_posts`, postId);
+    } catch {
+      // Non-fatal Redis cache update
+    }
+
+    void this.eventsService?.recordServerEvent({
+      eventId: `notint:${userId}:${postId}:${Date.now()}`,
+      userId,
+      postId,
+      type: 'NOT_INTERESTED',
+    });
+    void this.eventsService?.invalidateUserRecommendationCache(userId);
+
+    return { hidden: true, postId };
+  }
+
+  async unmarkNotInterested(
+    postId: string,
+    userId: string,
+  ): Promise<{ hidden: boolean; postId: string }> {
+    await this.prisma.postHide.deleteMany({
+      where: { userId, postId },
+    });
+
+    try {
+      await this.redisClient.srem(`user:${userId}:hidden_posts`, postId);
+    } catch {
+      // Non-fatal Redis cache update
+    }
+
+    return { hidden: false, postId };
   }
 
   // ==========================================
@@ -754,18 +1128,29 @@ export class PostsService implements OnModuleInit {
       ...(blockedUserIds.length > 0 ? { userId: { notIn: blockedUserIds } } : {}),
     };
 
+    const isDesc = query.order === 'desc';
+
     if (cursorObj) {
       const cursorDate = new Date(cursorObj.createdAt);
-      whereClause.OR = [
-        { createdAt: { gt: cursorDate } },
-        { createdAt: cursorDate, id: { gt: cursorObj.id } },
-      ];
+      if (isDesc) {
+        whereClause.OR = [
+          { createdAt: { lt: cursorDate } },
+          { createdAt: cursorDate, id: { lt: cursorObj.id } },
+        ];
+      } else {
+        whereClause.OR = [
+          { createdAt: { gt: cursorDate } },
+          { createdAt: cursorDate, id: { gt: cursorObj.id } },
+        ];
+      }
     }
 
     const comments = await this.prisma.postComment.findMany({
       where: whereClause,
       take: limit + 1,
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      orderBy: isDesc
+        ? [{ createdAt: 'desc' }, { id: 'desc' }]
+        : [{ createdAt: 'asc' }, { id: 'asc' }],
       include: {
         user: {
           select: {
@@ -821,7 +1206,7 @@ export class PostsService implements OnModuleInit {
       }
     }
 
-    const created = await this.prisma.$transaction(async (tx) => {
+    const { comment: created, commentCount } = await this.prisma.$transaction(async (tx) => {
       const comment = await tx.postComment.create({
         data: {
           postId,
@@ -844,15 +1229,24 @@ export class PostsService implements OnModuleInit {
         },
       });
 
-      await tx.post.update({
+      const updatedPost = await tx.post.update({
         where: { id: postId },
         data: { commentCount: { increment: 1 } },
+        select: { commentCount: true },
       });
 
-      return comment;
+      return { comment, commentCount: updatedPost?.commentCount };
     });
 
     await this.invalidatePopularCache(post!.authorId);
+
+    if (typeof commentCount === 'number') {
+      this.emitEngagementUpdate({
+        postId,
+        authorId: post!.authorId,
+        commentCount,
+      });
+    }
 
     if (post!.authorId !== userId && this.notificationsQueue) {
       this.notificationsQueue
@@ -869,6 +1263,13 @@ export class PostsService implements OnModuleInit {
         )
         .catch(() => {});
     }
+
+    void this.eventsService?.recordServerEvent({
+      eventId: `comment:${created.id}`,
+      userId,
+      postId,
+      type: 'COMMENT',
+    });
 
     return this.mapCommentToDto(created);
   }
@@ -900,7 +1301,7 @@ export class PostsService implements OnModuleInit {
       throw new ForbiddenException('You can only delete your own comments');
     }
 
-    await this.prisma.$transaction(async (tx) => {
+    const commentCount = await this.prisma.$transaction(async (tx) => {
       const updated = await tx.postComment.updateMany({
         where: { id: commentId, postId, deletedAt: null },
         data: { deletedAt: new Date() },
@@ -914,14 +1315,36 @@ export class PostsService implements OnModuleInit {
         where: { id: postId, commentCount: { gt: 0 } },
         data: { commentCount: { decrement: 1 } },
       });
+
+      const current = await tx.post.findUnique({
+        where: { id: postId },
+        select: { commentCount: true },
+      });
+      return current?.commentCount;
     });
 
     await this.invalidatePopularCache(post!.authorId);
+
+    if (typeof commentCount === 'number') {
+      this.emitEngagementUpdate({
+        postId,
+        authorId: post!.authorId,
+        commentCount,
+      });
+    }
+
+    void this.eventsService?.recordServerEvent({
+      eventId: `comment_del:${commentId}`,
+      userId,
+      postId,
+      type: 'COMMENT_DELETE',
+    });
+
     return { success: true, deletedCommentId: commentId };
   }
 
   // ==========================================
-  // IMMUTABLE POLL VOTING (409 ON REPEAT VOTE)
+  // POLL VOTING (SUPPORTS CHANGING VOTE WHILE OPEN)
   // ==========================================
 
   async votePoll(postId: string, userId: string, optionId: string): Promise<PostPollDto> {
@@ -962,11 +1385,39 @@ export class PostsService implements OnModuleInit {
       where: {
         pollId_userId: { pollId: poll.id, userId },
       },
-      select: { id: true },
+      select: { id: true, optionId: true },
     });
 
     if (existingVote) {
-      throw new ConflictException('You have already voted on this poll');
+      if (existingVote.optionId === optionId) {
+        return this.mapPollToDto(poll, optionId)!;
+      }
+
+      const updatedPoll = await this.prisma.$transaction(async (tx) => {
+        await tx.postPollVote.update({
+          where: { id: existingVote.id },
+          data: { optionId },
+        });
+
+        await tx.postPollOption.update({
+          where: { id: existingVote.optionId },
+          data: { voteCount: { decrement: 1 } },
+        });
+
+        await tx.postPollOption.update({
+          where: { id: optionId },
+          data: { voteCount: { increment: 1 } },
+        });
+
+        return tx.postPoll.findUniqueOrThrow({
+          where: { id: poll.id },
+          include: {
+            options: { orderBy: { order: 'asc' } },
+          },
+        });
+      });
+
+      return this.mapPollToDto(updatedPoll, optionId)!;
     }
 
     try {

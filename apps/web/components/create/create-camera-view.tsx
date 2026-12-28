@@ -1,7 +1,9 @@
 'use client';
 
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useContext } from 'react';
 import { useRouter } from 'next/navigation';
+import { publishContentSync } from '@/lib/content-sync';
+import { QueryClientContext } from '@tanstack/react-query';
 import {
   AlertCircle,
   BarChart2,
@@ -17,14 +19,24 @@ import { useCamera } from '@/hooks/use-camera';
 import { apiClient } from '@/lib/api-client';
 import { publishToLiveKitRoom } from '@/lib/livekit-browser';
 import { useSocket } from '@/providers/socket-provider';
-import { SocketEvents, type LiveCommentDto } from '@social/types';
+import { SocketEvents, type LiveCommentDto, type TopicDto } from '@social/types';
+import { extractHashtags, MAX_POST_TOPICS } from '@social/validation';
 import { Spinner } from '@/components/ui/spinner';
 import { ToastBanner } from '@/components/ui/toast-banner';
+import { PublishPostSheet, type PublishPhase } from './publish-post-sheet';
 import { AudioSelectorSheet, AudioTrack } from './audio-selector-sheet';
 import { TextOverlayEditor, TextOverlayData } from './text-overlay-editor';
 import { MessageStickerModal, MessageStickerData } from './message-sticker-modal';
 import { PollStickerModal, PollStickerData } from './poll-sticker-modal';
-import { StoryImageEditor } from './story-image-editor';
+import { StoryMediaEditor } from './story-media-editor';
+import { StoryEditedMediaPreview } from './story-edited-media-preview';
+import {
+  DEFAULT_MEDIA_EDIT,
+  StoryMediaEdit,
+  cloneMediaEdit,
+  exportEditedPhotoBlob,
+  isDefaultMediaEdit,
+} from '@/lib/story-media-edit';
 import {
   saveStoryDraft,
   getStoryDraft,
@@ -153,9 +165,52 @@ export function CreateCameraView({
   initialTab?: CreateTabMode;
 }) {
   const router = useRouter();
+  const queryClient = useContext(QueryClientContext);
+
+  const invalidateContentQueries = useCallback(
+    (kind: 'post' | 'reel' | 'story' | 'live', postId?: string) => {
+      if (queryClient) {
+        if (kind === 'story') {
+          void queryClient.invalidateQueries({ queryKey: ['stories'] });
+          void queryClient.invalidateQueries({ queryKey: ['profile'] });
+        } else {
+          void queryClient.invalidateQueries({ queryKey: ['user-posts'] });
+          void queryClient.invalidateQueries({ queryKey: ['profile'] });
+          void queryClient.invalidateQueries({ queryKey: ['feed'] });
+          if (kind === 'reel') {
+            void queryClient.invalidateQueries({ queryKey: ['reels'] });
+          }
+          if (kind === 'live') {
+            void queryClient.invalidateQueries({ queryKey: ['live'] });
+          }
+          if (postId) {
+            void queryClient.invalidateQueries({ queryKey: ['post-detail', postId] });
+          }
+        }
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('social:content-published', { detail: { kind, postId } }),
+        );
+        if (kind !== 'story') {
+          publishContentSync({
+            kind: 'post_created',
+            postId,
+            postType: kind === 'reel' ? 'REEL' : kind === 'live' ? 'LIVE' : undefined,
+          });
+        }
+      }
+    },
+    [queryClient],
+  );
 
   const [createTab, setCreateTab] = useState<CreateTabMode>(initialTab);
-  const [activeMode, setActiveMode] = useState<'camera' | 'text'>('camera');
+  useEffect(() => {
+    setCreateTab(initialTab);
+  }, [initialTab]);
+  const [isSwitchingTab, setIsSwitchingTab] = useState(false);
+  const tabSwitchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [activeMode, setActiveMode] = useState<'camera' | 'text' | 'poll'>('camera');
   const [selectedGradientIndex, setSelectedGradientIndex] = useState(0);
   const [textStoryContent, setTextStoryContent] = useState('');
 
@@ -174,7 +229,41 @@ export function CreateCameraView({
   const [liveComments, setLiveComments] = useState<Array<{ id: string; user: string; text: string }>>([]);
   const livekitRoomRef = useRef<{ disconnect: () => Promise<void>; localParticipant?: { setMicrophoneEnabled: (enabled: boolean) => Promise<unknown> } } | null>(null);
 
+  useEffect(() => {
+    return () => {
+      livekitRoomRef.current?.disconnect().catch(() => {});
+      livekitRoomRef.current = null;
+    };
+  }, []);
+
   const activeMaxDurationMs = createTab === 'reels' ? reelsDurationSec * 1000 : 15000;
+  const extractVideoThumbnailRef = useRef<((videoSrc: string) => Promise<string | null>) | null>(null);
+
+  const [capturedMedia, setCapturedMedia] = useState<{
+    blob: Blob;
+    dataUrl: string;
+    mediaType: 'image' | 'video';
+  } | null>(null);
+
+  const [galleryThumbnail, setGalleryThumbnail] = useState<string | null>(null);
+
+  const handleRecordingAutoStop = useCallback((result: {
+    blob: Blob;
+    dataUrl: string;
+    mediaType: 'image' | 'video';
+  }) => {
+    setCapturedMedia({
+      blob: result.blob,
+      dataUrl: result.dataUrl,
+      mediaType: result.mediaType,
+    });
+    setMediaEdit(cloneMediaEdit(DEFAULT_MEDIA_EDIT));
+    if (result.mediaType === 'video') {
+      extractVideoThumbnailRef.current?.(result.dataUrl).then((thumb) => {
+        if (thumb) setGalleryThumbnail(thumb);
+      });
+    }
+  }, []);
 
   const {
     status,
@@ -197,15 +286,10 @@ export function CreateCameraView({
     autoStart: true,
     initialFacingMode: 'user',
     maxVideoDurationMs: activeMaxDurationMs,
+    onAutoStop: handleRecordingAutoStop,
   });
 
-  const [capturedMedia, setCapturedMedia] = useState<{
-    blob: Blob;
-    dataUrl: string;
-    mediaType: 'image' | 'video';
-  } | null>(null);
-
-  const [galleryThumbnail, setGalleryThumbnail] = useState<string | null>(null);
+  extractVideoThumbnailRef.current = extractVideoThumbnail;
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -237,6 +321,9 @@ export function CreateCameraView({
   });
 
   const [isImageEditorOpen, setIsImageEditorOpen] = useState(false);
+  const [mediaEdit, setMediaEdit] = useState<StoryMediaEdit>(() =>
+    cloneMediaEdit(DEFAULT_MEDIA_EDIT),
+  );
 
   // Drafts & confirm exit
   const [existingDraft, setExistingDraft] = useState<StoryDraft | null>(null);
@@ -250,6 +337,53 @@ export function CreateCameraView({
   const [uploadProgress, setUploadProgress] = useState(0);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [toastType, setToastType] = useState<'success' | 'error'>('success');
+
+  // Post / Reel publish details screen (description, topics 1-3, parsed hashtags)
+  const [showPublishSheet, setShowPublishSheet] = useState(false);
+  const [publishDescription, setPublishDescription] = useState('');
+  const [topics, setTopics] = useState<TopicDto[]>([]);
+  const [topicsLoading, setTopicsLoading] = useState(false);
+  const [selectedTopicIds, setSelectedTopicIds] = useState<string[]>([]);
+  const [publishPhase, setPublishPhase] = useState<PublishPhase>('editing');
+  const [publishError, setPublishError] = useState<string | null>(null);
+  const [publishedTargetRoute, setPublishedTargetRoute] = useState<'/' | '/reels'>('/');
+
+  useEffect(() => {
+    if (!showPublishSheet || topics.length > 0 || topicsLoading) return;
+    setTopicsLoading(true);
+    apiClient.topics
+      .list()
+      .then((res) => {
+        if (res.success && Array.isArray(res.data)) {
+          setTopics(res.data);
+        }
+      })
+      .catch(() => {})
+      .finally(() => setTopicsLoading(false));
+  }, [showPublishSheet, topics.length, topicsLoading]);
+
+  const handleToggleTopic = useCallback((topicId: string) => {
+    setSelectedTopicIds((prev) => {
+      if (prev.includes(topicId)) {
+        return prev.filter((id) => id !== topicId);
+      }
+      if (prev.length >= MAX_POST_TOPICS) return prev;
+      return [...prev, topicId];
+    });
+  }, []);
+
+  const handleOpenPublishSheet = useCallback(() => {
+    const defaultCaption =
+      activeMode === 'text' && textStoryContent.trim()
+        ? textStoryContent.trim()
+        : activeMode === 'camera'
+          ? textOverlay?.text?.trim() || ''
+          : '';
+    setPublishDescription((prev) => (prev.trim() ? prev : defaultCaption));
+    setPublishPhase('editing');
+    setPublishError(null);
+    setShowPublishSheet(true);
+  }, [activeMode, textStoryContent, textOverlay]);
 
   const showToast = useCallback((msg: string, type: 'success' | 'error' = 'success') => {
     setToastMessage(msg);
@@ -354,10 +488,59 @@ export function CreateCameraView({
     return () => clearTimeout(t);
   }, [countdownRemaining, startRecording, activeMaxDurationMs]);
 
+  useEffect(() => {
+    return () => {
+      if (tabSwitchTimerRef.current) {
+        clearTimeout(tabSwitchTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleToggleTextOnlyMode = () => {
+    setActiveMode((prev) => {
+      const next = prev === 'text' ? 'camera' : 'text';
+      if (next === 'text') {
+        setTextOverlay(null);
+        setIsTextEditorOpen(false);
+        setIsPollModalOpen(false);
+      }
+      return next;
+    });
+  };
+
+  const handleTogglePollOnlyMode = () => {
+    setActiveMode((prev) => {
+      const next = prev === 'poll' ? 'camera' : 'poll';
+      if (next === 'poll') {
+        setTextOverlay(null);
+        setIsTextEditorOpen(false);
+        setIsPollModalOpen(false);
+        setPollSticker((current) => ({
+          ...current,
+          question: current.question === 'Poll button' ? '' : current.question,
+          isActive: true,
+        }));
+      } else {
+        setPollSticker((current) => ({ ...current, isActive: false }));
+      }
+      return next;
+    });
+  };
+
   const handleTabSwitch = (nextTab: CreateTabMode) => {
     if (isRecording || isLiveStreaming || countdownRemaining !== null) return;
+    if (nextTab !== createTab) {
+      if (tabSwitchTimerRef.current) {
+        clearTimeout(tabSwitchTimerRef.current);
+      }
+      setIsSwitchingTab(true);
+      tabSwitchTimerRef.current = setTimeout(() => {
+        setIsSwitchingTab(false);
+        tabSwitchTimerRef.current = null;
+      }, 250);
+    }
     setCreateTab(nextTab);
-    if (nextTab === 'live' && activeMode === 'text') {
+    if (nextTab === 'live' && activeMode !== 'camera') {
       setActiveMode('camera');
     }
   };
@@ -427,19 +610,64 @@ export function CreateCameraView({
     setExistingDraft(null);
   };
 
+  const endActiveLiveStream = async () => {
+    if (livekitRoomRef.current) {
+      await livekitRoomRef.current.disconnect().catch(() => {});
+      livekitRoomRef.current = null;
+    }
+
+    let recordingUrl: string | undefined;
+    if (isRecording) {
+      try {
+        const recorded = await stopRecording();
+        if (recorded?.blob) {
+          const mimeType = recorded.blob.type || 'video/webm';
+          const ext = mimeType.includes('mp4') ? 'mp4' : 'webm';
+          const uploadRes = await apiClient.storage.uploadFile(
+            recorded.blob,
+            `live-replay-${Date.now()}.${ext}`,
+            mimeType,
+            undefined,
+            'post',
+          );
+          if (uploadRes.success && uploadRes.publicUrl) {
+            recordingUrl = uploadRes.publicUrl;
+          }
+        }
+      } catch {
+        // Non-fatal: still end the live session even if replay upload fails
+      }
+    }
+
+    if (activeLiveId) {
+      const endPromise = recordingUrl
+        ? apiClient.live.end(activeLiveId, { recordingUrl })
+        : apiClient.live.end(activeLiveId);
+      await endPromise.catch(() => {});
+      invalidateContentQueries('live');
+    }
+    setIsLiveStreaming(false);
+    setActiveLiveId(null);
+    setLiveComments([]);
+    showToast('Live stream ended');
+  };
+
   const handleBack = () => {
     if (isLiveStreaming) {
-      setIsLiveStreaming(false);
-      showToast('Live stream ended');
+      void endActiveLiveStream();
       return;
     }
 
     if (capturedMedia) {
       setCapturedMedia(null);
+      setMediaEdit(cloneMediaEdit(DEFAULT_MEDIA_EDIT));
       return;
     }
 
-    if (activeMode === 'text') {
+    if (activeMode !== 'camera') {
+      if (activeMode === 'poll') {
+        setPollSticker((current) => ({ ...current, isActive: false }));
+      }
       setActiveMode('camera');
       return;
     }
@@ -497,21 +725,12 @@ export function CreateCameraView({
   // Shutter interactions
   const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const didLongPressRef = useRef(false);
+  const isPressingShutterRef = useRef(false);
 
   const handleCapture = async () => {
     if (createTab === 'live') {
       if (isLiveStreaming) {
-        if (livekitRoomRef.current) {
-          await livekitRoomRef.current.disconnect().catch(() => {});
-          livekitRoomRef.current = null;
-        }
-        if (activeLiveId) {
-          await apiClient.live.end(activeLiveId);
-        }
-        setIsLiveStreaming(false);
-        setActiveLiveId(null);
-        setLiveComments([]);
-        showToast('Live stream ended');
+        await endActiveLiveStream();
       } else {
         const res = await apiClient.live.start({});
         if (!res.success || !res.data) {
@@ -522,6 +741,11 @@ export function CreateCameraView({
         setIsLiveStreaming(true);
         setLiveViewerCount(res.data.session.viewerCount ?? 0);
         setLiveComments([]);
+        invalidateContentQueries('live', res.data.session.postId ?? undefined);
+
+        if (status === 'active' && typeof MediaRecorder !== 'undefined') {
+          startRecording(60 * 60 * 1000).catch(() => {});
+        }
 
         if (
           res.data.session.provider === 'livekit' &&
@@ -575,28 +799,45 @@ export function CreateCameraView({
     }
 
     // Story or Post still capture
-    const cropMode = createTab === 'post' ? 'square' : 'full';
-    const result = await captureFrame(cropMode);
+    const result = await captureFrame('full');
     if (result) {
       setCapturedMedia({
         blob: result.blob,
         dataUrl: result.dataUrl,
         mediaType: 'image',
       });
+      setMediaEdit(cloneMediaEdit(DEFAULT_MEDIA_EDIT));
       setGalleryThumbnail(result.dataUrl);
     }
   };
 
   const handleShutterPointerDown = () => {
     if (createTab === 'live' || createTab === 'reels') return;
+    isPressingShutterRef.current = true;
     didLongPressRef.current = false;
     holdTimerRef.current = setTimeout(async () => {
-      didLongPressRef.current = true;
-      await startRecording(activeMaxDurationMs);
+      if (!isPressingShutterRef.current) return;
+      const started = await startRecording(activeMaxDurationMs);
+      if (started) {
+        didLongPressRef.current = true;
+        if (!isPressingShutterRef.current) {
+          const result = await stopRecording();
+          if (result) {
+            setCapturedMedia({
+              blob: result.blob,
+              dataUrl: result.dataUrl,
+              mediaType: 'video',
+            });
+            const thumb = await extractVideoThumbnail(result.dataUrl);
+            if (thumb) setGalleryThumbnail(thumb);
+          }
+        }
+      }
     }, 280);
   };
 
   const handleShutterPointerUp = async () => {
+    isPressingShutterRef.current = false;
     if (holdTimerRef.current) {
       clearTimeout(holdTimerRef.current);
       holdTimerRef.current = null;
@@ -674,6 +915,7 @@ export function CreateCameraView({
         dataUrl,
         mediaType: isVideo ? 'video' : 'image',
       });
+      setMediaEdit(cloneMediaEdit(DEFAULT_MEDIA_EDIT));
 
       if (isVideo) {
         const thumb = await extractVideoThumbnail(dataUrl);
@@ -764,31 +1006,60 @@ export function CreateCameraView({
         : undefined;
 
       const backgroundPayload =
-        activeMode === 'text'
+        activeMode === 'text' ||
+        ((createTab === 'story' || createTab === 'reels') && activeMode === 'poll')
           ? { type: 'gradient' as const, value: GRADIENT_PRESETS[selectedGradientIndex] }
           : undefined;
 
       // Post & Reels tabs -> POST /api/posts (via storage purpose 'post' | 'reel')
       if (createTab === 'post' || createTab === 'reels') {
-        const trimmedBody =
-          activeMode === 'text' && textStoryContent.trim()
-            ? textStoryContent.trim()
-            : textOverlay?.text?.trim() || '';
+        if (selectedTopicIds.length === 0) {
+          setPublishError('Please select 1–3 topics before publishing.');
+          setPublishPhase('failed');
+          showToast('Please select 1–3 topics before publishing.', 'error');
+          return;
+        }
 
-        if (!capturedMedia && !trimmedBody && !pollSticker.isActive) {
+        const trimmedBody =
+          publishDescription.trim() ||
+          (activeMode === 'text' && textStoryContent.trim()
+            ? textStoryContent.trim()
+            : activeMode === 'camera'
+              ? textOverlay?.text?.trim() || ''
+              : '');
+
+        if (activeMode === 'poll') {
+          const validOptions = [pollSticker.optionA, pollSticker.optionB].filter((o) =>
+            Boolean(o?.trim()),
+          );
+          if (!pollSticker.question.trim() || validOptions.length < 2) {
+            setPublishError('Please enter a poll question and two options.');
+            setPublishPhase('failed');
+            showToast('Please enter a poll question and two options.', 'error');
+            return;
+          }
+        }
+
+        if (!capturedMedia && !trimmedBody && !pollSticker.isActive && activeMode !== 'poll') {
+          setPublishError('Please add media, text, or a poll before publishing.');
+          setPublishPhase('failed');
           showToast('Please add media, text, or a poll before publishing.', 'error');
           return;
         }
 
-        const postType = capturedMedia
-          ? createTab === 'reels' && isVideo
+        setPublishError(null);
+        setPublishPhase('uploading');
+
+        const postType =
+          createTab === 'reels'
             ? 'REEL'
-            : isVideo
-              ? 'VIDEO'
-              : 'IMAGE'
-          : pollSticker.isActive && !trimmedBody
-            ? 'POLL'
-            : 'TEXT';
+            : capturedMedia
+              ? isVideo
+                ? 'VIDEO'
+                : 'IMAGE'
+              : activeMode === 'poll' || (pollSticker.isActive && !trimmedBody)
+                ? 'POLL'
+                : 'TEXT';
 
         let uploadedMediaItem:
           | {
@@ -803,18 +1074,40 @@ export function CreateCameraView({
           | undefined;
 
         if (capturedMedia) {
-          const filename = `${createTab}-${Date.now()}.${ext}`;
+          let uploadBlob: Blob = capturedMedia.blob;
+          let uploadContentType = contentType;
+          let uploadExt = ext;
+
+          // Bake edits (crop, zoom, pan, rotation, flip, fit/fill) before uploading Post photos
+          if (!isVideo && createTab === 'post' && !isDefaultMediaEdit(mediaEdit)) {
+            const exported = await exportEditedPhotoBlob(
+              capturedMedia.dataUrl,
+              mediaEdit,
+              1080,
+              1920,
+              0.94,
+              true, // extract cropped region at its exact aspect ratio for the home feed
+            );
+            uploadBlob = exported.blob;
+            uploadContentType = 'image/jpeg';
+            uploadExt = 'jpg';
+          }
+
+          const filename = `${createTab}-${Date.now()}.${uploadExt}`;
           const uploadPurpose = createTab === 'reels' ? 'reel' : 'post';
           const uploadResult = await apiClient.storage.uploadFile(
-            capturedMedia.blob,
+            uploadBlob,
             filename,
-            contentType,
+            uploadContentType,
             (percent) => setUploadProgress(percent),
             uploadPurpose,
           );
 
           if (!uploadResult.success || !uploadResult.publicUrl) {
-            showToast(uploadResult.error || 'Failed to upload media.', 'error');
+            const uploadErr = uploadResult.error || 'Failed to upload media.';
+            setPublishError(uploadErr);
+            setPublishPhase('failed');
+            showToast(uploadErr, 'error');
             return;
           }
 
@@ -822,63 +1115,114 @@ export function CreateCameraView({
             url: uploadResult.publicUrl,
             path: uploadResult.fileKey || uploadResult.filePath || undefined,
             type: isVideo ? 'VIDEO' : 'IMAGE',
-            mimeType: uploadResult.mimetype || contentType,
-            size: uploadResult.size || capturedMedia.blob.size,
+            mimeType: uploadResult.mimetype || uploadContentType,
+            size: uploadResult.size || uploadBlob.size,
             durationMs:
               isVideo && createTab === 'reels' ? reelsDurationSec * 1000 : undefined,
             order: 0,
           };
         }
 
+        const parsedHashtags = extractHashtags(trimmedBody);
         const createRes = await apiClient.posts.create({
           type: postType,
           caption: trimmedBody || undefined,
           visibility: 'PUBLIC',
+          topicIds: selectedTopicIds,
+          hashtags: parsedHashtags.length > 0 ? parsedHashtags : undefined,
           media: uploadedMediaItem ? [uploadedMediaItem] : undefined,
-          textOverlays: textOverlaysPayload,
+          textOverlays:
+            activeMode !== 'camera' ||
+            postType === 'TEXT' ||
+            postType === 'POLL' ||
+            (postType === 'REEL' && !capturedMedia)
+              ? undefined
+              : textOverlaysPayload,
           audio: audioPayload,
           background: backgroundPayload,
           durationMs: postType === 'REEL' ? reelsDurationSec * 1000 : undefined,
-          poll: pollSticker.isActive
-            ? {
-                question: pollSticker.question,
-                options: [pollSticker.optionA, pollSticker.optionB].filter((o) =>
-                  Boolean(o?.trim()),
-                ),
-              }
-            : undefined,
+          poll:
+            activeMode === 'poll' || pollSticker.isActive
+              ? {
+                  question: pollSticker.question.trim() || 'Poll',
+                  options: [pollSticker.optionA, pollSticker.optionB]
+                    .map((o) => o?.trim())
+                    .filter((o): o is string => Boolean(o)),
+                }
+              : undefined,
         });
 
         if (!createRes.success) {
-          showToast(createRes.error?.message || 'Failed to publish post.', 'error');
+          const errMsg = createRes.error?.message || 'Failed to publish post.';
+          setPublishError(errMsg);
+          setPublishPhase('failed');
+          showToast(errMsg, 'error');
           return;
         }
 
         await clearStoryDraft();
-        const isProcessing = createRes.data?.processingStatus === 'PROCESSING';
+        invalidateContentQueries(
+          createTab === 'reels' ? 'reel' : 'post',
+          createRes.data?.id,
+        );
+        const isProcessing =
+          createRes.data?.processingStatus === 'PROCESSING' ||
+          (postType === 'REEL' && Boolean(capturedMedia));
+        setPublishedTargetRoute(createTab === 'reels' ? '/reels' : '/');
+        setPublishPhase(isProcessing ? 'processing' : 'published');
         showToast(
-          postType === 'REEL' || isProcessing
+          isProcessing
             ? 'Published! Video is processing and will appear shortly.'
             : `${createTab === 'reels' ? 'Reel' : 'Post'} published successfully!`,
         );
-        setTimeout(() => {
-          router.push('/');
-        }, 900);
         return;
       }
 
       // Story tab -> POST /api/stories
+      if (activeMode === 'text' && !textStoryContent.trim()) {
+        showToast('Please type your story text before publishing.', 'error');
+        return;
+      }
+
+      if (activeMode === 'poll') {
+        const validOptions = [pollSticker.optionA, pollSticker.optionB].filter((o) =>
+          Boolean(o?.trim()),
+        );
+        if (!pollSticker.question.trim() || validOptions.length < 2) {
+          showToast('Please enter a poll question and two options.', 'error');
+          return;
+        }
+      }
+
       let mediaUrl: string | null = null;
       let mediaPath: string | null = null;
       let mediaSize: number | null = null;
       let mediaMimeType: string | null = null;
 
       if (capturedMedia) {
-        const filename = `story-${Date.now()}.${ext}`;
+        let uploadBlob: Blob = capturedMedia.blob;
+        let uploadContentType = contentType;
+        let uploadExt = ext;
+
+        // Non-destructive photo export: bake transforms/crop/fit-bg only on upload
+        if (!isVideo && !isDefaultMediaEdit(mediaEdit)) {
+          const exported = await exportEditedPhotoBlob(
+            capturedMedia.dataUrl,
+            mediaEdit,
+            1080,
+            1920,
+            0.94,
+          );
+          uploadBlob = exported.blob;
+          uploadContentType = 'image/jpeg';
+          uploadExt = 'jpg';
+        }
+
+        const filename = `story-${Date.now()}.${uploadExt}`;
         const uploadResult = await apiClient.storage.uploadFile(
-          capturedMedia.blob,
+          uploadBlob,
           filename,
-          contentType,
+          uploadContentType,
           (percent) => setUploadProgress(percent),
           'story',
         );
@@ -890,17 +1234,29 @@ export function CreateCameraView({
 
         mediaUrl = uploadResult.publicUrl;
         mediaPath = uploadResult.filePath || uploadResult.fileKey || null;
-        mediaSize = uploadResult.size || capturedMedia.blob.size;
-        mediaMimeType = uploadResult.mimetype || contentType;
+        mediaSize = uploadResult.size || uploadBlob.size;
+        mediaMimeType = uploadResult.mimetype || uploadContentType;
       }
 
-      let caption = textOverlay?.text || '';
+      let caption = activeMode === 'camera' ? textOverlay?.text || '' : '';
       if (activeMode === 'text' && textStoryContent.trim()) {
         caption = textStoryContent.trim();
       }
-      if (selectedAudioTrack) {
-        caption += ` 🎵 ${selectedAudioTrack.title} - ${selectedAudioTrack.artist}`;
+      if (selectedAudioTrack && activeMode !== 'poll') {
+        caption += `${caption ? ' ' : ''}🎵 ${selectedAudioTrack.title} - ${selectedAudioTrack.artist}`;
       }
+
+      const trimmedDurationMs = (() => {
+        if (!isVideo) return 5000;
+        const start = typeof mediaEdit.trimStart === 'number' ? mediaEdit.trimStart : 0;
+        const end =
+          typeof mediaEdit.trimEnd === 'number' && mediaEdit.trimEnd > start
+            ? mediaEdit.trimEnd
+            : typeof mediaEdit.sourceDuration === 'number' && mediaEdit.sourceDuration > start
+              ? mediaEdit.sourceDuration
+              : 15;
+        return Math.max(1000, Math.min(60000, Math.round((end - start) * 1000)));
+      })();
 
       const createRes = await apiClient.stories.create({
         mediaUrl,
@@ -908,9 +1264,9 @@ export function CreateCameraView({
         mediaSize,
         mediaMimeType,
         mediaType: isVideo ? 'VIDEO' : 'IMAGE',
-        duration: isVideo ? 15000 : 5000,
+        duration: trimmedDurationMs,
         caption: caption || undefined,
-        textOverlays: textOverlaysPayload,
+        textOverlays: activeMode !== 'camera' ? undefined : textOverlaysPayload,
         stickers: messageSticker.isActive
           ? [
               {
@@ -925,13 +1281,15 @@ export function CreateCameraView({
           : undefined,
         audio: audioPayload,
         background: backgroundPayload,
-        poll: pollSticker.isActive
-          ? {
-              question: pollSticker.question,
-              optionA: pollSticker.optionA,
-              optionB: pollSticker.optionB,
-            }
-          : undefined,
+        mediaEdit: isVideo && !isDefaultMediaEdit(mediaEdit) ? mediaEdit : undefined,
+        poll:
+          activeMode === 'poll' || pollSticker.isActive
+            ? {
+                question: pollSticker.question.trim() || 'Poll',
+                optionA: pollSticker.optionA.trim() || 'Yes',
+                optionB: pollSticker.optionB.trim() || 'No',
+              }
+            : undefined,
       });
 
       if (!createRes.success) {
@@ -940,12 +1298,18 @@ export function CreateCameraView({
       }
 
       await clearStoryDraft();
+      invalidateContentQueries('story');
       showToast('Story published successfully!');
       setTimeout(() => {
         router.push('/');
+        router.refresh?.();
       }, 900);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'An unexpected error occurred while publishing.';
+      if (createTab === 'post' || createTab === 'reels') {
+        setPublishError(msg);
+        setPublishPhase('failed');
+      }
       showToast(msg, 'error');
     } finally {
       setIsPublishing(false);
@@ -962,14 +1326,12 @@ export function CreateCameraView({
         ? '/images/create/shutter-live.svg'
         : '/images/create/shutter-capture.svg';
 
-  const isPostSquareMode = createTab === 'post' && activeMode !== 'text';
-
   return (
     <div
       ref={containerRef}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
-      className="relative w-full h-full flex flex-col justify-between overflow-hidden select-none bg-[#4b5868] text-white"
+      className="relative w-full h-full flex flex-col justify-between overflow-hidden select-none bg-[#111419] text-white"
     >
       {/* Hidden File Input for Gallery Upload */}
       <input
@@ -981,90 +1343,153 @@ export function CreateCameraView({
       />
 
       {/* 1. Viewfinder & Camera Layer */}
-      <div className="relative flex-1 flex flex-col overflow-hidden bg-[#4b5868]">
+      <div className="relative flex-1 flex flex-col overflow-hidden bg-[#111419]">
         {/* Background Media / Camera / Text Canvas */}
         <div className="absolute inset-0 z-0 flex flex-col overflow-hidden">
           {capturedMedia ? (
-            isPostSquareMode ? (
-              <div className="flex-1 flex flex-col bg-[#111419]">
-                <div className="flex-1 bg-[#111419]" />
-                <div className="relative aspect-square w-full overflow-hidden bg-black shrink-0">
-                  {capturedMedia.mediaType === 'video' ? (
-                    <video
-                      src={capturedMedia.dataUrl}
-                      autoPlay
-                      loop
-                      playsInline
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={capturedMedia.dataUrl}
-                      alt="Captured preview"
-                      className="w-full h-full object-cover"
-                    />
-                  )}
-                </div>
-                <div className="flex-1 bg-[#111419]" />
-              </div>
-            ) : capturedMedia.mediaType === 'video' ? (
-              <video
-                src={capturedMedia.dataUrl}
-                autoPlay
-                loop
-                playsInline
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={capturedMedia.dataUrl}
-                alt="Captured preview"
-                className="w-full h-full object-cover"
-              />
-            )
+            <StoryEditedMediaPreview
+              mediaSrc={capturedMedia.dataUrl}
+              mediaType={capturedMedia.mediaType}
+              edit={mediaEdit}
+            />
           ) : activeMode === 'text' ? (
             <div
               className="w-full h-full flex flex-col items-center justify-center p-6 text-center transition-all duration-500"
               style={{ background: GRADIENT_PRESETS[selectedGradientIndex] }}
             >
+              {createTab === 'post' && (
+                <span className="mb-4 px-3 py-1 rounded-full bg-black/25 border border-white/15 text-[11px] font-semibold tracking-wide uppercase text-white/90">
+                  Text-Only Post
+                </span>
+              )}
               <textarea
                 value={textStoryContent}
                 onChange={(e) => setTextStoryContent(e.target.value)}
-                placeholder="Tap to type your story..."
-                rows={4}
+                placeholder={
+                  createTab === 'post'
+                    ? "What's on your mind?"
+                    : createTab === 'reels'
+                      ? 'Write your text reel...'
+                      : 'Tap to type your story...'
+                }
+                aria-label={createTab === 'post' ? 'Text only post content' : 'Text content'}
+                autoFocus={createTab === 'post'}
+                rows={5}
                 maxLength={280}
-                className="w-full max-w-xs bg-transparent border-none outline-none font-extrabold text-2xl text-white placeholder:text-white/40 drop-shadow-md resize-none text-center leading-snug"
+                className="w-full max-w-xs bg-transparent border-none outline-none font-extrabold text-2xl text-white placeholder:text-white/50 drop-shadow-md resize-none text-center leading-snug"
               />
             </div>
-          ) : isPostSquareMode ? (
-            /* 02 | Post Page — Letterboxed 1:1 Square Crop Frame */
-            <div className="flex-1 flex flex-col justify-center bg-[#111419] overflow-hidden pt-[96px] pb-[78px] xs:py-[72px]">
-              <div className="relative aspect-square w-full max-h-full mx-auto bg-[#4b5868] overflow-hidden shrink-0">
-                <video
-                  ref={videoRef}
-                  autoPlay
-                  playsInline
-                  muted
-                  className={`w-full h-full object-cover transition-opacity duration-300 ${
-                    facingMode === 'user' ? '-scale-x-100' : ''
-                  } ${status === 'active' ? 'opacity-100' : 'opacity-0'}`}
-                />
-                {/* 1:1 Square Crop Grid & Reticle SVG */}
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src="/images/create/square-crop-frame.svg"
-                  alt=""
-                  width={393}
-                  height={393}
-                  className="pointer-events-none absolute inset-0 w-full h-full object-contain"
-                />
+          ) : activeMode === 'poll' ? (
+            <div
+              className="w-full h-full flex flex-col items-center justify-center px-5 py-16 overflow-y-auto transition-all duration-500"
+              style={{
+                background:
+                  createTab === 'story' || createTab === 'reels'
+                    ? GRADIENT_PRESETS[selectedGradientIndex]
+                    : '#111419',
+              }}
+            >
+              <div className="w-full max-w-sm bg-[#181d24]/95 backdrop-blur-md border border-white/10 rounded-3xl p-5 shadow-2xl space-y-4">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-full bg-blue-600/20 text-blue-400 flex items-center justify-center shrink-0">
+                    <BarChart2 className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm font-bold text-white leading-tight">
+                      {createTab === 'story'
+                        ? 'Create Poll Story'
+                        : createTab === 'reels'
+                          ? 'Create Poll Reel'
+                          : 'Create Poll Post'}
+                    </h2>
+                    <p className="text-[11px] text-white/55">
+                      {createTab === 'story'
+                        ? 'Ask followers to vote on your story'
+                        : createTab === 'reels'
+                          ? 'Ask followers to vote on your reel'
+                          : 'Ask followers to vote on your home feed'}
+                    </p>
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="poll-post-question"
+                    className="text-xs font-semibold text-white/80 block mb-1.5"
+                  >
+                    Poll Question
+                  </label>
+                  <input
+                    id="poll-post-question"
+                    type="text"
+                    value={pollSticker.question}
+                    onChange={(e) =>
+                      setPollSticker((prev) => ({
+                        ...prev,
+                        question: e.target.value,
+                        isActive: true,
+                      }))
+                    }
+                    placeholder="Ask a question..."
+                    maxLength={120}
+                    autoFocus
+                    className="w-full bg-white/10 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-white/40 focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label
+                      htmlFor="poll-post-option-1"
+                      className="text-[11px] font-medium text-white/70 block mb-1"
+                    >
+                      Option 1
+                    </label>
+                    <input
+                      id="poll-post-option-1"
+                      type="text"
+                      value={pollSticker.optionA}
+                      onChange={(e) =>
+                        setPollSticker((prev) => ({
+                          ...prev,
+                          optionA: e.target.value,
+                          isActive: true,
+                        }))
+                      }
+                      placeholder="Yes"
+                      maxLength={40}
+                      className="w-full bg-white/10 border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder:text-white/40 focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="poll-post-option-2"
+                      className="text-[11px] font-medium text-white/70 block mb-1"
+                    >
+                      Option 2
+                    </label>
+                    <input
+                      id="poll-post-option-2"
+                      type="text"
+                      value={pollSticker.optionB}
+                      onChange={(e) =>
+                        setPollSticker((prev) => ({
+                          ...prev,
+                          optionB: e.target.value,
+                          isActive: true,
+                        }))
+                      }
+                      placeholder="No"
+                      maxLength={40}
+                      className="w-full bg-white/10 border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder:text-white/40 focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
+                </div>
               </div>
             </div>
           ) : (
-            /* 01 Story / 03 Reels / 04 Live — Full Viewfinder */
-            <div className="relative w-full h-full bg-[#4b5868] flex items-center justify-center overflow-hidden">
+            /* Story / Post / Reels / Live — Full Viewfinder */
+            <div className="relative w-full h-full bg-[#111419] flex items-center justify-center overflow-hidden">
               <video
                 ref={videoRef}
                 autoPlay
@@ -1087,19 +1512,9 @@ export function CreateCameraView({
                 />
               </div>
 
-              {/* Story Portrait Silhouette & Face Detection Frame */}
+              {/* Story Face Detection Frame */}
               {createTab === 'story' && (
                 <div className="pointer-events-none absolute bottom-0 left-1/2 -translate-x-1/2 w-[min(340px,86%)] aspect-[340/444] flex items-end justify-center">
-                  {status !== 'active' && (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src="/images/create/portrait-silhouette.svg"
-                      alt=""
-                      width={340}
-                      height={444}
-                      className="w-full h-full object-contain"
-                    />
-                  )}
                   <div
                     className={`pointer-events-none absolute left-1/2 top-[5%] -translate-x-1/2 w-[49.4%] aspect-[168/196] rounded-[10px] border-[1.5px] border-dashed ${
                       status === 'active' ? 'border-white/35' : 'border-white/65'
@@ -1110,6 +1525,19 @@ export function CreateCameraView({
               )}
             </div>
           )}
+
+          {/* Camera Initializing / Tab Transition Loading Circle */}
+          {!capturedMedia &&
+            activeMode === 'camera' &&
+            (isSwitchingTab || status === 'idle' || status === 'requesting') && (
+              <div
+                className={`pointer-events-none absolute inset-0 z-10 flex items-center justify-center ${
+                  isSwitchingTab ? 'bg-[#111419]/80' : 'bg-[#111419]'
+                }`}
+              >
+                <Spinner size="lg" tone="white" label="Loading camera" />
+              </div>
+            )}
 
           {/* Screen Flash Flare */}
           {isScreenFlashing && (
@@ -1125,8 +1553,8 @@ export function CreateCameraView({
             </div>
           )}
 
-          {/* Draggable Text Overlay */}
-          {textOverlay && (
+          {/* Draggable Text Overlay (camera / media mode only, never in text-only or poll-only mode) */}
+          {textOverlay && activeMode === 'camera' && (
             <div
               onPointerDown={() => handlePointerDown('text')}
               onClick={() => setIsTextEditorOpen(true)}
@@ -1148,8 +1576,10 @@ export function CreateCameraView({
             </div>
           )}
 
-          {/* Draggable Poll Sticker Preview (when activated) */}
-          {pollSticker.isActive && (
+          {/* Draggable Poll Sticker Preview (Story/Reels or captured media only, never on Post camera or poll page) */}
+          {pollSticker.isActive &&
+            activeMode !== 'poll' &&
+            (createTab !== 'post' || Boolean(capturedMedia)) && (
             <div
               onPointerDown={() => handlePointerDown('poll')}
               onClick={() => setIsPollModalOpen(true)}
@@ -1221,7 +1651,8 @@ export function CreateCameraView({
           />
         )}
 
-        {/* 2. Create / Top Controls Bar */}
+        {/* 2. Create / Top Controls Bar (hidden in Edit mode) */}
+        {!isImageEditorOpen && (
         <div className="relative z-20 px-3 xs:px-4 pt-3 xs:pt-3.5 pt-safe pb-2 flex items-center justify-between gap-2">
           {/* Back Button */}
           <button
@@ -1312,7 +1743,8 @@ export function CreateCameraView({
               </>
             )}
 
-            {activeMode === 'text' && (
+            {(activeMode === 'text' ||
+              ((createTab === 'story' || createTab === 'reels') && activeMode === 'poll')) && (
               <button
                 type="button"
                 onClick={() => setSelectedGradientIndex((prev) => (prev + 1) % GRADIENT_PRESETS.length)}
@@ -1325,9 +1757,10 @@ export function CreateCameraView({
             )}
           </div>
         </div>
+        )}
 
-        {/* 3. Mode-Specific Sub-Header Row */}
-        {createTab === 'live' ? (
+        {/* 3. Mode-Specific Sub-Header Row (hidden in Edit mode) */}
+        {!isImageEditorOpen && (createTab === 'live' ? (
           /* 04 | Live Status Row */
           <div className="relative z-20 px-4 pt-2 flex items-center justify-between">
             <div className="bg-[#181d24] rounded-[8px] pl-[9px] pr-[10px] py-[5px] flex items-center gap-[6px]">
@@ -1354,70 +1787,90 @@ export function CreateCameraView({
           </div>
         ) : (
           /* Story / Post / Reels — Right Action Tools */
-          <div
-            className={`relative z-20 px-3 xs:px-4 pt-2 xs:pt-3 flex gap-2 xs:gap-[10px] ${
-              isPostSquareMode ? 'flex-row justify-end xs:flex-col xs:items-end' : 'flex-col items-end'
-            }`}
-          >
-            {/* Row 1: Text pill (+ Story helper label) */}
-            <div className="flex items-center gap-[8px]">
-              {!capturedMedia && (
-                <button
-                  type="button"
-                  onClick={() => setActiveMode((prev) => (prev === 'text' ? 'camera' : 'text'))}
-                  className={`px-[10px] py-[5px] rounded-[8px] text-[11px] font-medium text-white transition active:scale-95 ${
-                    activeMode === 'text'
-                      ? 'bg-blue-600'
-                      : 'bg-[#181d24] hover:bg-[#222933]'
-                  }`}
-                >
-                  Text only post
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setIsTextEditorOpen(true)}
-                className="bg-white hover:bg-slate-100 drop-shadow-[0px_2px_4px_rgba(0,0,0,0.25)] flex gap-[6px] items-center pl-[10px] pr-[12px] py-[7px] rounded-[10px] active:scale-95 transition"
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/images/create/icon-text-pill.svg" alt="" width={16} height={16} />
-                <span className="text-[12px] font-semibold text-[#0f172a] leading-none">Text</span>
-              </button>
-            </div>
+          <div className="relative z-20 px-3 xs:px-4 pt-2 xs:pt-3 flex flex-col items-end gap-2 xs:gap-[10px]">
+            {/* Row 1: Text-only post toggle (+ Text overlay pill for Story/Reels or captured Post media) */}
+            {activeMode !== 'poll' && (
+              <div className="flex items-center gap-[8px]">
+                {!capturedMedia && (
+                  <button
+                    type="button"
+                    onClick={handleToggleTextOnlyMode}
+                    className={`px-[12px] py-[7px] rounded-[10px] text-[12px] font-semibold transition active:scale-95 ${
+                      activeMode === 'text'
+                        ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30'
+                        : createTab === 'post' || createTab === 'reels'
+                          ? 'bg-white text-[#0f172a] hover:bg-slate-100 drop-shadow-[0px_2px_4px_rgba(0,0,0,0.25)]'
+                          : 'bg-[#181d24] hover:bg-[#222933] text-white'
+                    }`}
+                  >
+                    {createTab === 'story'
+                      ? 'Text only story'
+                      : createTab === 'reels'
+                        ? 'Text only reel'
+                        : 'Text only post'}
+                  </button>
+                )}
+                {activeMode === 'camera' &&
+                  ((createTab !== 'post' && createTab !== 'reels') || Boolean(capturedMedia)) && (
+                  <button
+                    type="button"
+                    onClick={() => setIsTextEditorOpen(true)}
+                    className="bg-white hover:bg-slate-100 drop-shadow-[0px_2px_4px_rgba(0,0,0,0.25)] flex gap-[6px] items-center pl-[10px] pr-[12px] py-[7px] rounded-[10px] active:scale-95 transition"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src="/images/create/icon-text-pill.svg" alt="" width={16} height={16} />
+                    <span className="text-[12px] font-semibold text-[#0f172a] leading-none">Text</span>
+                  </button>
+                )}
+              </div>
+            )}
 
-            {/* Row 2: Poll pill (+ Story helper label) */}
-            <div className="flex items-center gap-[8px]">
-              {!capturedMedia && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveMode('text');
-                    setIsPollModalOpen(true);
-                  }}
-                  className="bg-[#181d24] hover:bg-[#222933] px-[10px] py-[5px] rounded-[8px] text-[11px] font-medium text-white transition active:scale-95"
-                >
-                  Poll only post
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setIsPollModalOpen(true)}
-                className="bg-white hover:bg-slate-100 drop-shadow-[0px_2px_4px_rgba(0,0,0,0.25)] flex gap-[6px] items-center pl-[10px] pr-[12px] py-[7px] rounded-[10px] active:scale-95 transition"
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/images/create/icon-poll-pill.svg" alt="" width={16} height={16} />
-                <span className="text-[12px] font-semibold text-[#0f172a] leading-none">Poll</span>
-              </button>
-            </div>
+            {/* Row 2: Poll pill (hidden in dedicated text-only composer on Post/Reels tab) */}
+            {!((createTab === 'post' || createTab === 'reels') && activeMode === 'text') && (
+              <div className="flex items-center gap-[8px]">
+                {!capturedMedia && (
+                  <button
+                    type="button"
+                    onClick={handleTogglePollOnlyMode}
+                    className={`px-[12px] py-[7px] rounded-[10px] text-[12px] font-semibold transition active:scale-95 ${
+                      activeMode === 'poll'
+                        ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30'
+                        : createTab === 'post' || createTab === 'reels'
+                          ? 'bg-white text-[#0f172a] hover:bg-slate-100 drop-shadow-[0px_2px_4px_rgba(0,0,0,0.25)]'
+                          : 'bg-[#181d24] hover:bg-[#222933] text-white'
+                    }`}
+                  >
+                    {createTab === 'story'
+                      ? 'Poll only story'
+                      : createTab === 'reels'
+                        ? 'Poll only reel'
+                        : 'Poll only post'}
+                  </button>
+                )}
+                {activeMode === 'camera' &&
+                  ((createTab !== 'post' && createTab !== 'reels') || Boolean(capturedMedia)) && (
+                  <button
+                    type="button"
+                    onClick={() => setIsPollModalOpen(true)}
+                    className="bg-white hover:bg-slate-100 drop-shadow-[0px_2px_4px_rgba(0,0,0,0.25)] flex gap-[6px] items-center pl-[10px] pr-[12px] py-[7px] rounded-[10px] active:scale-95 transition"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src="/images/create/icon-poll-pill.svg" alt="" width={16} height={16} />
+                    <span className="text-[12px] font-semibold text-[#0f172a] leading-none">Poll</span>
+                  </button>
+                )}
+              </div>
+            )}
 
-            {/* Crop button when reviewing an image */}
-            {capturedMedia && capturedMedia.mediaType === 'image' && (
+            {/* Crop / Edit button when reviewing captured photo or video */}
+            {capturedMedia && !isImageEditorOpen && (
               <button
                 type="button"
                 onClick={() => setIsImageEditorOpen(true)}
-                className="bg-white/20 hover:bg-white/30 backdrop-blur-md active:scale-95 text-white font-semibold text-xs px-3 py-1.5 rounded-[10px] border border-white/15 flex items-center gap-1.5 transition"
+                className="bg-white hover:bg-slate-100 drop-shadow-[0px_2px_4px_rgba(0,0,0,0.25)] active:scale-95 text-[#0f172a] font-semibold text-[12px] pl-[10px] pr-[12px] py-[7px] rounded-[10px] flex items-center gap-[6px] leading-none transition"
+                aria-label="Edit media"
               >
-                <Crop className="w-3.5 h-3.5" />
+                <Crop className="w-4 h-4 text-[#0f172a] stroke-[2.2]" />
                 <span>Crop</span>
               </button>
             )}
@@ -1467,7 +1920,7 @@ export function CreateCameraView({
               </div>
             )}
           </div>
-        )}
+        ))}
 
         {/* Camera Permission / Status Helper Pill (Non-blocking, top-left aligned) */}
         {!capturedMedia &&
@@ -1516,24 +1969,43 @@ export function CreateCameraView({
           </div>
         )}
 
-        {/* 5. Capture Controls Bar */}
+        {/* 5. Capture Controls Bar (hidden in Edit mode) */}
+        {!isImageEditorOpen && (
         <div className="relative z-20 px-5 xs:px-[32px] pb-4 pt-1 flex items-center justify-between min-h-[86px]">
-          {capturedMedia || activeMode === 'text' ? (
+          {capturedMedia || activeMode !== 'camera' ? (
             <div className="flex items-center justify-between gap-3 w-full">
-              {capturedMedia && (
+              {capturedMedia ? (
                 <button
                   type="button"
-                  onClick={() => setCapturedMedia(null)}
+                  onClick={() => {
+                    setCapturedMedia(null);
+                    setMediaEdit(cloneMediaEdit(DEFAULT_MEDIA_EDIT));
+                  }}
                   className="flex-1 py-3.5 rounded-2xl bg-[#181d24]/90 hover:bg-[#222933] active:scale-[0.98] backdrop-blur-md font-semibold text-xs text-white border border-white/15 flex items-center justify-center gap-2 transition"
                 >
                   <RotateCcw className="w-4 h-4" />
                   <span>Retake</span>
                 </button>
-              )}
+              ) : activeMode !== 'camera' ? (
+                <button
+                  type="button"
+                  onClick={activeMode === 'poll' ? handleTogglePollOnlyMode : handleToggleTextOnlyMode}
+                  className="flex-1 py-3.5 rounded-2xl bg-[#181d24]/90 hover:bg-[#222933] active:scale-[0.98] backdrop-blur-md font-semibold text-xs text-white border border-white/15 flex items-center justify-center gap-2 transition"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span>Camera</span>
+                </button>
+              ) : null}
 
               <button
                 type="button"
-                onClick={handlePublish}
+                onClick={() => {
+                  if (createTab === 'post' || createTab === 'reels') {
+                    handleOpenPublishSheet();
+                  } else {
+                    void handlePublish();
+                  }
+                }}
                 disabled={isPublishing}
                 className="flex-[2] w-full py-3.5 rounded-2xl bg-blue-600 hover:bg-blue-500 active:scale-[0.98] text-white font-bold text-xs shadow-lg shadow-blue-600/40 flex items-center justify-center gap-2 transition disabled:opacity-50"
               >
@@ -1580,7 +2052,7 @@ export function CreateCameraView({
 
               {/* Center: Shutter Button */}
               <div className="relative flex items-center justify-center w-[74px] h-[74px]">
-                {isRecording && (
+                {isRecording && createTab !== 'live' && (
                   <svg className="absolute -inset-2 w-[90px] h-[90px] -rotate-90 pointer-events-none">
                     <circle
                       cx="45"
@@ -1644,6 +2116,7 @@ export function CreateCameraView({
             </>
           )}
         </div>
+        )}
       </div>
 
       {/* 6. Create / Bottom Tab Bar */}
@@ -1737,19 +2210,50 @@ export function CreateCameraView({
         onClose={() => setIsPollModalOpen(false)}
       />
 
-      {capturedMedia && capturedMedia.mediaType === 'image' && (
-        <StoryImageEditor
+      {capturedMedia && (
+        <StoryMediaEditor
           isOpen={isImageEditorOpen}
-          imageSrc={capturedMedia.dataUrl}
-          aspectRatio={createTab === 'post' ? '1:1' : '9:16'}
-          onClose={() => setIsImageEditorOpen(false)}
-          onApply={(blob, dataUrl) => {
-            setCapturedMedia({
-              blob,
-              dataUrl,
-              mediaType: 'image',
-            });
-            setGalleryThumbnail(dataUrl);
+          mediaSrc={capturedMedia.dataUrl}
+          mediaType={capturedMedia.mediaType}
+          initialEdit={mediaEdit}
+          textOverlay={activeMode === 'camera' ? textOverlay : null}
+          pollSticker={pollSticker.isActive ? pollSticker : null}
+          onCancel={() => setIsImageEditorOpen(false)}
+          onDone={(nextEdit) => {
+            setMediaEdit(nextEdit);
+            setIsImageEditorOpen(false);
+          }}
+        />
+      )}
+
+      {(createTab === 'post' || createTab === 'reels') && (
+        <PublishPostSheet
+          open={showPublishSheet}
+          kind={createTab}
+          previewUrl={capturedMedia?.dataUrl ?? null}
+          isVideo={capturedMedia?.mediaType === 'video'}
+          description={publishDescription}
+          onDescriptionChange={setPublishDescription}
+          topics={topics}
+          topicsLoading={topicsLoading}
+          selectedTopicIds={selectedTopicIds}
+          onToggleTopic={handleToggleTopic}
+          phase={publishPhase}
+          uploadProgress={uploadProgress}
+          errorMessage={publishError}
+          onClose={() => {
+            if (publishPhase === 'uploading') return;
+            setShowPublishSheet(false);
+          }}
+          onPublish={() => void handlePublish()}
+          onRetry={() => {
+            setPublishError(null);
+            setPublishPhase('editing');
+          }}
+          onDone={() => {
+            setShowPublishSheet(false);
+            router.push(publishedTargetRoute);
+            router.refresh?.();
           }}
         />
       )}

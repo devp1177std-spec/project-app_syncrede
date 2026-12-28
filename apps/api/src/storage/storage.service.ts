@@ -35,6 +35,124 @@ export const ALLOWED_STORY_VIDEO_MIMES = new Set([
   'video/quicktime',
 ]);
 
+export const ALLOWED_CHAT_AUDIO_MIMES = new Set([
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/wav',
+  'audio/x-wav',
+  'audio/ogg',
+  'audio/webm',
+  'audio/mp4',
+  'audio/x-m4a',
+  'audio/m4a',
+  'audio/aac',
+]);
+
+export const ALLOWED_CHAT_DOCUMENT_MIMES = new Set([
+  'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.ms-powerpoint',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'text/plain',
+]);
+
+export const ALLOWED_CHAT_DOCUMENT_EXTS = new Set([
+  '.pdf',
+  '.doc',
+  '.docx',
+  '.xls',
+  '.xlsx',
+  '.ppt',
+  '.pptx',
+  '.txt',
+]);
+
+export const ALLOWED_CHAT_AUDIO_EXTS = new Set([
+  '.mp3',
+  '.wav',
+  '.ogg',
+  '.webm',
+  '.m4a',
+  '.mp4',
+  '.aac',
+]);
+
+export const MAX_CHAT_IMAGE_BYTES = 10 * 1024 * 1024;
+export const MAX_CHAT_AUDIO_BYTES = 25 * 1024 * 1024;
+export const MAX_CHAT_VOICE_BYTES = 10 * 1024 * 1024;
+export const MAX_CHAT_DOCUMENT_BYTES = 25 * 1024 * 1024;
+export const MAX_CHAT_VIDEO_BYTES = 50 * 1024 * 1024;
+
+export function detectDocumentMimeFromBuffer(
+  buffer: Buffer,
+  declaredMime: string,
+  ext: string,
+): boolean {
+  if (buffer.length < 4) {
+    return declaredMime === 'text/plain' && ext === '.txt';
+  }
+  if (declaredMime === 'application/pdf' || ext === '.pdf') {
+    return buffer.subarray(0, 5).toString('ascii') === '%PDF-';
+  }
+  // OOXML (.docx, .xlsx, .pptx) are ZIP archives starting with PK\x03\x04
+  if (ext === '.docx' || ext === '.xlsx' || ext === '.pptx') {
+    return (
+      buffer[0] === 0x50 &&
+      buffer[1] === 0x4b &&
+      (buffer[2] === 0x03 || buffer[2] === 0x05 || buffer[2] === 0x07)
+    );
+  }
+  // Legacy Office (.doc, .xls, .ppt) are OLE2 CFBF starting with D0 CF 11 E0
+  if (ext === '.doc' || ext === '.xls' || ext === '.ppt') {
+    return (
+      buffer[0] === 0xd0 &&
+      buffer[1] === 0xcf &&
+      buffer[2] === 0x11 &&
+      buffer[3] === 0xe0
+    );
+  }
+  // Plain text: disallow obvious binary NUL bytes in prefix
+  if (ext === '.txt' || declaredMime === 'text/plain') {
+    const sample = buffer.subarray(0, Math.min(buffer.length, 512));
+    return !sample.includes(0x00);
+  }
+  return false;
+}
+
+export function detectAudioMimeFromBuffer(buffer: Buffer): string | null {
+  if (buffer.length < 4) return null;
+  // MP3 with ID3 tag or frame sync
+  if (buffer.subarray(0, 3).toString('ascii') === 'ID3') return 'audio/mpeg';
+  if (buffer[0] === 0xff && (buffer[1] & 0xe0) === 0xe0) return 'audio/mpeg';
+  // WAV: RIFF....WAVE
+  if (
+    buffer.length >= 12 &&
+    buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buffer.subarray(8, 12).toString('ascii') === 'WAVE'
+  ) {
+    return 'audio/wav';
+  }
+  // OGG: OggS
+  if (buffer.subarray(0, 4).toString('ascii') === 'OggS') return 'audio/ogg';
+  // WebM / EBML
+  if (
+    buffer[0] === 0x1a &&
+    buffer[1] === 0x45 &&
+    buffer[2] === 0xdf &&
+    buffer[3] === 0xa3
+  ) {
+    return 'audio/webm';
+  }
+  // MP4 / M4A: ftyp at bytes 4..7
+  if (buffer.length >= 8 && buffer.subarray(4, 8).toString('ascii') === 'ftyp') {
+    return 'audio/mp4';
+  }
+  return null;
+}
+
 export function normalizeMimeType(mime?: string | null): string {
   if (!mime) return '';
   return mime.split(';')[0]?.trim().toLowerCase() || '';
@@ -613,5 +731,87 @@ export class StorageService {
     userId: string;
   }): Promise<{ valid: boolean; fileKey: string | null; reason?: string }> {
     return this.verifyOwnedMediaFile(params);
+  }
+
+  async verifyOwnedChatAttachment(params: {
+    storageKey: string;
+    fileName: string;
+    mimeType: string;
+    fileSize: number;
+    userId: string;
+    category?: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'VOICE' | 'DOCUMENT';
+  }): Promise<{ valid: boolean; storageKey: string | null; reason?: string }> {
+    const normalizedKey = normalizeStorageKey(params.storageKey);
+    if (!normalizedKey || !normalizedKey.startsWith(`users/${params.userId}/chat/`)) {
+      return {
+        valid: false,
+        storageKey: null,
+        reason: 'Attachment must belong to a chat file uploaded by the authenticated user',
+      };
+    }
+
+    const mime = normalizeMimeType(params.mimeType);
+    const ext = path.extname(normalizedKey).toLowerCase();
+
+    const isImage = ALLOWED_STORY_IMAGE_MIMES.has(mime) && ALLOWED_STORY_IMAGE_EXTS.has(ext);
+    const isVideo = ALLOWED_STORY_VIDEO_MIMES.has(mime) && ALLOWED_STORY_VIDEO_EXTS.has(ext);
+    const isAudio = ALLOWED_CHAT_AUDIO_MIMES.has(mime) && ALLOWED_CHAT_AUDIO_EXTS.has(ext);
+    const isDoc = ALLOWED_CHAT_DOCUMENT_MIMES.has(mime) && ALLOWED_CHAT_DOCUMENT_EXTS.has(ext);
+
+    if (!isImage && !isVideo && !isAudio && !isDoc) {
+      return {
+        valid: false,
+        storageKey: normalizedKey,
+        reason: `Unsupported chat attachment type (${mime || ext})`,
+      };
+    }
+
+    const maxBytes = isVideo
+      ? MAX_CHAT_VIDEO_BYTES
+      : isDoc
+        ? MAX_CHAT_DOCUMENT_BYTES
+        : isAudio
+          ? params.category === 'VOICE'
+            ? MAX_CHAT_VOICE_BYTES
+            : MAX_CHAT_AUDIO_BYTES
+          : MAX_CHAT_IMAGE_BYTES;
+
+    if (params.fileSize <= 0 || params.fileSize > maxBytes) {
+      return {
+        valid: false,
+        storageKey: normalizedKey,
+        reason: `Attachment exceeds maximum allowed size of ${Math.round(maxBytes / (1024 * 1024))} MB`,
+      };
+    }
+
+    const localPath = this.getLocalFilePath(normalizedKey);
+    if (localPath && fs.existsSync(localPath)) {
+      const stat = fs.statSync(localPath);
+      if (stat.size <= 0 || stat.size > maxBytes) {
+        return {
+          valid: false,
+          storageKey: normalizedKey,
+          reason: `Stored attachment size exceeds ${Math.round(maxBytes / (1024 * 1024))} MB`,
+        };
+      }
+      return { valid: true, storageKey: normalizedKey };
+    }
+
+    // Fallback check in S3/MinIO
+    try {
+      await this.s3Client.send(
+        new HeadObjectCommand({
+          Bucket: this.bucketName,
+          Key: normalizedKey,
+        }),
+      );
+      return { valid: true, storageKey: normalizedKey };
+    } catch {
+      return {
+        valid: false,
+        storageKey: normalizedKey,
+        reason: 'Uploaded chat attachment does not exist in storage',
+      };
+    }
   }
 }

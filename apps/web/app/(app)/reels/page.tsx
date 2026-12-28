@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import { ReelsFeedClient } from '@/components/reels/reels-feed-client';
-import { INITIAL_REELS } from '@/lib/reels-data';
 
 export const metadata: Metadata = {
   title: 'Reels | SocialFeed',
@@ -8,5 +7,5 @@ export const metadata: Metadata = {
 };
 
 export default function ReelsPage() {
-  return <ReelsFeedClient initialReels={INITIAL_REELS} />;
+  return <ReelsFeedClient />;
 }

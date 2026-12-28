@@ -1,3 +1,10 @@
+import type {
+  GroupListResponseDto,
+  UserSearchItem,
+  UserSearchResponse,
+} from '@social/types';
+import { apiClient } from '@/lib/api-client';
+
 export interface SearchUser {
   id: string;
   username: string;
@@ -6,7 +13,35 @@ export interface SearchUser {
   isVerified: boolean;
   followersCount: number;
   isFollowing: boolean;
+  bio?: string;
 }
+
+export interface DiscoverCommunity {
+  id: string;
+  name: string;
+  slug: string;
+  category: string;
+  image: string;
+  badgeBg: string;
+  membersCount: number;
+  description: string;
+  isJoined: boolean;
+  actionText: string;
+}
+
+export interface DiscoverGroup {
+  id: string;
+  name: string;
+  topic: string;
+  privacy: 'Public' | 'Private';
+  accentGradient: string;
+  membersCount: number;
+  activeToday: number;
+  description: string;
+  isJoined: boolean;
+}
+
+export type DiscoverCategory = 'all' | 'people' | 'communities' | 'groups';
 
 export type RecentItemType = 'user' | 'query';
 
@@ -194,7 +229,104 @@ export async function searchUsers(
       return b.user.followersCount - a.user.followersCount;
     });
 
-  return scored.slice(0, limit).map((item) => item.user);
+    return scored.slice(0, limit).map((item) => item.user);
+}
+
+export const MOCK_COMMUNITIES: DiscoverCommunity[] = [
+  {
+    id: 'comm-ui',
+    name: 'UI Creators',
+    slug: 'ui-creators',
+    category: 'Design',
+    image: '/images/community-ui.jpg',
+    badgeBg: 'bg-purple-600',
+    membersCount: 28400,
+    description: 'Weekly design drops, UI kits, design tokens and interface prototypes.',
+    isJoined: true,
+    actionText: 'Drops',
+  },
+  {
+    id: 'comm-arch',
+    name: 'Arch Hub',
+    slug: 'arch-hub',
+    category: 'Architecture',
+    image: '/images/community-arch.jpg',
+    badgeBg: 'bg-amber-500',
+    membersCount: 16800,
+    description: 'Exploring contemporary organic spaces, brutalism, and sustainable habitats.',
+    isJoined: false,
+    actionText: 'Live demo',
+  },
+  {
+    id: 'comm-photo',
+    name: 'PhotoPro',
+    slug: 'photopro',
+    category: 'Photography',
+    image: '/images/community-photo.jpg',
+    badgeBg: 'bg-emerald-500',
+    membersCount: 42100,
+    description: 'Curated gallery of high-shutter street, architecture, and analog photography.',
+    isJoined: false,
+    actionText: 'Featured',
+  },
+  {
+    id: 'comm-swift',
+    name: 'SwiftDev',
+    slug: 'swiftdev',
+    category: 'Engineering',
+    image: '/images/community-swift.jpg',
+    badgeBg: 'bg-orange-500',
+    membersCount: 19300,
+    description: 'SwiftUI micro-interactions, gestures, and fluid spring animations.',
+    isJoined: false,
+    actionText: 'Guide',
+  },
+  {
+    id: 'comm-minimal',
+    name: 'Minimal Living',
+    slug: 'minimal-living',
+    category: 'Lifestyle',
+    image: '/images/post-building.png',
+    badgeBg: 'bg-blue-600',
+    membersCount: 14200,
+    description: 'Intentional interiors, calm workspaces, and everyday functional aesthetics.',
+    isJoined: false,
+    actionText: 'Showcase',
+  },
+  {
+    id: 'comm-neon',
+    name: 'Night Lens',
+    slug: 'night-lens',
+    category: 'Photography',
+    image: '/images/post-tokyo.jpg',
+    badgeBg: 'bg-indigo-600',
+    membersCount: 23700,
+    description: 'Low-light cinematography, neon street grading, and urban nightscapes.',
+    isJoined: false,
+    actionText: 'Presets',
+  },
+];
+
+export async function searchRegisteredUsers(
+  params: { q?: string; cursor?: string; limit?: number } = {},
+  signal?: AbortSignal,
+): Promise<UserSearchResponse> {
+  const response = await apiClient.users.search(params, signal);
+  if (!response.success || !response.data) {
+    throw new Error(response.error?.message || 'Failed to load registered users');
+  }
+  return response.data;
+}
+
+export async function searchRealGroups(
+  params: { q?: string; cursor?: string; limit?: number; joinedOnly?: boolean } = {},
+  signal?: AbortSignal,
+): Promise<GroupListResponseDto> {
+  const response = await apiClient.groups.list(params, signal);
+  if (!response.success || !response.data) {
+    throw new Error(response.error?.message || 'Failed to load groups');
+  }
+  return response.data;
 }
 
 /**

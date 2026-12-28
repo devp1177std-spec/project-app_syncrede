@@ -51,6 +51,7 @@ describe('UsersService', () => {
       user: {
         findFirst: jest.fn(),
         findUnique: jest.fn(),
+        findMany: jest.fn(),
         update: jest.fn(),
       },
       follow: {
@@ -72,6 +73,7 @@ describe('UsersService', () => {
       block: {
         findFirst: jest.fn(),
         findUnique: jest.fn(),
+        findMany: jest.fn(),
         upsert: jest.fn(),
         deleteMany: jest.fn(),
       },
@@ -190,12 +192,15 @@ describe('UsersService', () => {
   });
 
   // ==========================================
-  // POSTS GRID & POPULAR RANKING TESTS
+  // POSTS GRID, CATEGORIES, SORTING & PRIVACY TESTS
   // ==========================================
   describe('getUserPosts', () => {
     const mockUser = {
       id: 'user_1',
       username: 'creator',
+      name: 'Creator Name',
+      image: 'https://cdn.example.com/avatar.jpg',
+      isVerified: true,
       isPrivate: false,
     };
 
@@ -203,22 +208,41 @@ describe('UsersService', () => {
       {
         id: 'post_1',
         authorId: 'user_1',
+        author: mockUser,
+        caption: 'Architectural glass study',
         type: 'IMAGE',
+        visibility: 'PUBLIC',
+        processingStatus: 'READY',
         likeCount: 50,
         commentCount: 5,
         shareCount: 2,
+        viewCount: 120,
+        score: 14.5,
+        durationMs: null,
+        background: null,
         createdAt: new Date('2026-10-06T10:00:00Z'),
         media: [
-          { url: 'https://cdn.example.com/img1.jpg', thumbnailUrl: 'https://cdn.example.com/thumb1.jpg' },
+          {
+            id: 'm1',
+            url: 'https://cdn.example.com/img1.jpg',
+            thumbnailUrl: 'https://cdn.example.com/thumb1.jpg',
+            type: 'IMAGE',
+            width: 1080,
+            height: 1080,
+            durationMs: null,
+            order: 0,
+          },
         ],
+        poll: null,
+        liveSession: null,
       },
     ];
 
-    it('should return latest posts with grid thumbnail and media count', async () => {
+    it('should return latest posts with enriched preview metadata', async () => {
       mockPrisma.user.findFirst.mockResolvedValue(mockUser);
       mockPrisma.post.findMany.mockResolvedValue(mockPosts);
 
-      const res = await service.getUserPosts('creator', { sort: 'latest', limit: 18 });
+      const res = await service.getUserPosts('creator', { type: 'ALL', sort: 'latest', limit: 18 });
 
       expect(res.items).toHaveLength(1);
       expect(res.items[0]).toEqual({
@@ -228,9 +252,217 @@ describe('UsersService', () => {
         mediaCount: 1,
         likeCount: 50,
         commentCount: 5,
+        shareCount: 2,
+        viewCount: 120,
         createdAt: '2026-10-06T10:00:00.000Z',
+        author: {
+          id: 'user_1',
+          username: 'creator',
+          displayName: 'Creator Name',
+          avatarUrl: 'https://cdn.example.com/avatar.jpg',
+          isVerified: true,
+        },
+        caption: 'Architectural glass study',
+        media: [
+          {
+            id: 'm1',
+            url: 'https://cdn.example.com/img1.jpg',
+            thumbnailUrl: 'https://cdn.example.com/thumb1.jpg',
+            type: 'IMAGE',
+            width: 1080,
+            height: 1080,
+            durationMs: null,
+            order: 0,
+          },
+        ],
+        durationMs: null,
+        background: null,
+        processingStatus: 'READY',
+        poll: null,
+        liveSession: null,
       });
       expect(res.hasMore).toBe(false);
+    });
+
+    it('should map content category filters to the correct Prisma PostType values', async () => {
+      mockPrisma.user.findFirst.mockResolvedValue(mockUser);
+      mockPrisma.post.findMany.mockResolvedValue([]);
+
+      const cases: Array<[any, string | undefined]> = [
+        ['ALL', undefined],
+        ['VIDEO', 'VIDEO'],
+        ['REEL', 'REEL'],
+        ['POLL', 'POLL'],
+        ['TEXT_POST', 'TEXT'],
+        ['LIVE', 'LIVE'],
+      ];
+
+      for (const [category, expectedPrismaType] of cases) {
+        await service.getUserPosts('creator', { type: category, sort: 'latest', limit: 10 });
+        const call = mockPrisma.post.findMany.mock.calls[mockPrisma.post.findMany.mock.calls.length - 1][0];
+        if (expectedPrismaType) {
+          expect(call.where.type).toBe(expectedPrismaType);
+        } else {
+          expect(call.where.type).toBeUndefined();
+        }
+      }
+    });
+
+    it('should sort by oldest ascending for both oldest and legacy old values', async () => {
+      mockPrisma.user.findFirst.mockResolvedValue(mockUser);
+      mockPrisma.post.findMany.mockResolvedValue(mockPosts);
+
+      await service.getUserPosts('creator', { sort: 'oldest', limit: 18 });
+      expect(mockPrisma.post.findMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        }),
+      );
+
+      await service.getUserPosts('creator', { sort: 'old', limit: 18 });
+      expect(mockPrisma.post.findMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        }),
+      );
+    });
+
+    it('should sort popular posts deterministically by score and engagement within a category', async () => {
+      mockPrisma.user.findFirst.mockResolvedValue(mockUser);
+      mockPrisma.post.findMany.mockResolvedValue([
+        {
+          ...mockPosts[0],
+          id: 'vid_1',
+          type: 'VIDEO',
+          score: 42.5,
+          durationMs: 18000,
+        },
+        {
+          ...mockPosts[0],
+          id: 'vid_2',
+          type: 'VIDEO',
+          score: 21.0,
+          durationMs: 9000,
+        },
+      ]);
+
+      const res = await service.getUserPosts('creator', {
+        type: 'VIDEO',
+        sort: 'popular',
+        limit: 1,
+      });
+
+      expect(mockPrisma.post.findMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            type: 'VIDEO',
+            deletedAt: null,
+          }),
+          orderBy: [
+            { score: 'desc' },
+            { likeCount: 'desc' },
+            { commentCount: 'desc' },
+            { shareCount: 'desc' },
+            { createdAt: 'desc' },
+            { id: 'desc' },
+          ],
+          take: 2,
+        }),
+      );
+      expect(res.items).toHaveLength(1);
+      expect(res.items[0].id).toBe('vid_1');
+      expect(res.items[0].durationMs).toBe(18000);
+      expect(res.hasMore).toBe(true);
+      expect(res.nextCursor).toBeDefined();
+
+      // Next page decodes popular keyset cursor cleanly
+      mockPrisma.post.findMany.mockResolvedValue([
+        {
+          ...mockPosts[0],
+          id: 'vid_2',
+          type: 'VIDEO',
+          score: 21.0,
+        },
+      ]);
+      const page2 = await service.getUserPosts('creator', {
+        type: 'VIDEO',
+        sort: 'popular',
+        cursor: res.nextCursor,
+        limit: 1,
+      });
+      expect(page2.items[0].id).toBe('vid_2');
+      expect(page2.hasMore).toBe(false);
+    });
+
+    it('should include poll options, voting totals, and live session metadata', async () => {
+      mockPrisma.user.findFirst.mockResolvedValue(mockUser);
+      mockPrisma.post.findMany.mockResolvedValue([
+        {
+          ...mockPosts[0],
+          id: 'poll_1',
+          type: 'POLL',
+          media: [],
+          poll: {
+            id: 'p_id_1',
+            postId: 'poll_1',
+            question: 'Favorite material?',
+            expiresAt: null,
+            isClosed: false,
+            totalVotes: 10,
+            options: [
+              { id: 'opt_1', text: 'Glass', order: 0, voteCount: 7 },
+              { id: 'opt_2', text: 'Concrete', order: 1, voteCount: 3 },
+            ],
+            votes: [{ optionId: 'opt_1' }],
+          },
+          liveSession: null,
+        },
+        {
+          ...mockPosts[0],
+          id: 'live_1',
+          type: 'LIVE',
+          media: [],
+          poll: null,
+          liveSession: {
+            id: 'ls_1',
+            hostId: 'user_1',
+            title: 'Studio Tour',
+            status: 'ENDED',
+            roomName: 'live_room_1',
+            provider: 'livekit',
+            thumbnailUrl: 'https://cdn.example.com/live-thumb.jpg',
+            playbackUrl: null,
+            recordingUrl: 'https://cdn.example.com/replay.mp4',
+            viewerCount: 0,
+            peakViewerCount: 84,
+            startedAt: new Date('2026-10-05T10:00:00Z'),
+            endedAt: new Date('2026-10-05T11:00:00Z'),
+          },
+        },
+      ]);
+
+      const res = await service.getUserPosts('creator', { type: 'ALL', sort: 'latest', limit: 18 });
+
+      expect(res.items[0].poll).toEqual({
+        id: 'p_id_1',
+        postId: 'poll_1',
+        question: 'Favorite material?',
+        expiresAt: null,
+        isClosed: false,
+        totalVotes: 10,
+        options: [
+          { id: 'opt_1', text: 'Glass', order: 0, voteCount: 7 },
+          { id: 'opt_2', text: 'Concrete', order: 1, voteCount: 3 },
+        ],
+        userVotedOptionId: 'opt_1',
+      });
+      expect(res.items[1].thumbUrl).toBe('https://cdn.example.com/live-thumb.jpg');
+      expect(res.items[1].liveSession).toMatchObject({
+        id: 'ls_1',
+        status: 'ENDED',
+        recordingUrl: 'https://cdn.example.com/replay.mp4',
+        endedAt: '2026-10-05T11:00:00.000Z',
+      });
     });
 
     it('should throw ForbiddenException if account is private and viewer is not following', async () => {
@@ -239,6 +471,7 @@ describe('UsersService', () => {
         username: 'secret',
         isPrivate: true,
       });
+      mockPrisma.block.findFirst.mockResolvedValue(null);
       mockPrisma.follow.findUnique.mockResolvedValue(null);
 
       await expect(
@@ -246,44 +479,91 @@ describe('UsersService', () => {
       ).rejects.toThrow(ForbiddenException);
     });
 
-    it('should compute popular posts ranking on Redis cache miss and populate Redis ZSET', async () => {
+    it('should throw ForbiddenException when viewer and target have a block relationship', async () => {
       mockPrisma.user.findFirst.mockResolvedValue(mockUser);
-      mockRedis.exists.mockResolvedValue(0); // Cache miss
+      mockPrisma.block.findFirst.mockResolvedValue({ id: 'blk_1' });
+      mockPrisma.follow.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.getUserPosts('creator', { sort: 'latest' }, 'blocked_viewer'),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('should filter out FOLLOWERS-only posts for non-followers on public accounts', async () => {
+      mockPrisma.user.findFirst.mockResolvedValue(mockUser);
+      mockPrisma.block.findFirst.mockResolvedValue(null);
+      mockPrisma.follow.findUnique.mockResolvedValue(null);
+      mockPrisma.post.findMany.mockResolvedValue([]);
+
+      await service.getUserPosts('creator', { sort: 'latest' }, 'non_follower');
+
+      expect(mockPrisma.post.findMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            visibility: 'PUBLIC',
+            processingStatus: 'READY',
+          }),
+        }),
+      );
+    });
+
+    it('should allow owner to see PROCESSING and FOLLOWERS-only posts', async () => {
+      mockPrisma.user.findFirst.mockResolvedValue(mockUser);
+      mockPrisma.post.findMany.mockResolvedValue([]);
+
+      await service.getUserPosts('creator', { sort: 'latest' }, 'user_1');
+
+      const lastCall = mockPrisma.post.findMany.mock.calls[mockPrisma.post.findMany.mock.calls.length - 1][0];
+      expect(lastCall.where.visibility).toBeUndefined();
+      expect(lastCall.where.processingStatus).toEqual({ in: ['READY', 'PROCESSING'] });
+    });
+
+    it('should paginate REEL category across multiple pages without duplicates and include media-less reels', async () => {
+      mockPrisma.user.findFirst.mockResolvedValue(mockUser);
       mockPrisma.post.findMany
         .mockResolvedValueOnce([
           {
-            id: 'post_1',
-            likeCount: 100,
-            commentCount: 20,
-            shareCount: 10,
-            createdAt: new Date(Date.now() - 3600 * 1000), // 1 hour ago
+            ...mockPosts[0],
+            id: 'reel_3',
+            type: 'REEL',
+            media: [],
+            caption: 'how your reels going ?',
+            background: { type: 'gradient', value: 'linear-gradient(135deg,#6366f1,#ec4899)' },
+            createdAt: new Date('2026-10-08T10:00:00Z'),
+          },
+          {
+            ...mockPosts[0],
+            id: 'reel_2',
+            type: 'REEL',
+            createdAt: new Date('2026-10-07T10:00:00Z'),
           },
         ])
-        .mockResolvedValueOnce(mockPosts);
+        .mockResolvedValueOnce([
+          {
+            ...mockPosts[0],
+            id: 'reel_2',
+            type: 'REEL',
+            createdAt: new Date('2026-10-07T10:00:00Z'),
+          },
+        ]);
 
-      mockRedis.zrevrange.mockResolvedValue(['post_1']);
-
-      const res = await service.getUserPosts('creator', { sort: 'popular', limit: 18 });
-
-      expect(mockRedis.pipeline).toHaveBeenCalled();
-      expect(res.items).toHaveLength(1);
-      expect(res.items[0].id).toBe('post_1');
-    });
-
-    it('should return popular posts from Redis ZSET on cache hit', async () => {
-      mockPrisma.user.findFirst.mockResolvedValue(mockUser);
-      mockRedis.exists.mockResolvedValue(1); // Cache hit
-      mockRedis.zrevrange.mockResolvedValue(['post_1']);
-      mockPrisma.post.findMany.mockResolvedValue(mockPosts);
-
-      const res = await service.getUserPosts('creator', { sort: 'popular', limit: 18 });
-
-      expect(mockRedis.zrevrange).toHaveBeenCalledWith(
-        'user:user_1:popular_posts',
-        0,
-        18,
+      const page1 = await service.getUserPosts(
+        'creator',
+        { type: 'REEL', sort: 'latest', limit: 1 },
+        'user_1',
       );
-      expect(res.items).toHaveLength(1);
+      expect(page1.items.map((i) => i.id)).toEqual(['reel_3']);
+      expect(page1.items[0].caption).toBe('how your reels going ?');
+      expect(page1.hasMore).toBe(true);
+      expect(page1.nextCursor).toBeDefined();
+
+      const page2 = await service.getUserPosts(
+        'creator',
+        { type: 'REEL', sort: 'latest', cursor: page1.nextCursor, limit: 1 },
+        'user_1',
+      );
+      expect(page2.items.map((i) => i.id)).toEqual(['reel_2']);
+      expect(page2.hasMore).toBe(false);
     });
   });
 
@@ -296,15 +576,22 @@ describe('UsersService', () => {
         id: 'target_pub',
         username: 'public_star',
         isPrivate: false,
+        followerCount: 10,
       });
       mockPrisma.block.findFirst.mockResolvedValue(null);
       mockPrisma.follow.findUnique.mockResolvedValue(null); // Not currently following
+      mockPrisma.follow.create.mockResolvedValue({ id: 'f_new' });
+      mockPrisma.user.update
+        .mockResolvedValueOnce({ followerCount: 11 })
+        .mockResolvedValueOnce({ followingCount: 5 });
 
       const result = await service.followUser('public_star', 'actor_1');
 
       expect(result).toEqual({
         status: 'FOLLOWING',
         relationship: { isFollowing: true, requested: false },
+        followerCount: 11,
+        followingCount: 5,
       });
       expect(mockPrisma.$transaction).toHaveBeenCalled();
       expect(mockQueue.add).toHaveBeenCalledWith(
@@ -313,11 +600,35 @@ describe('UsersService', () => {
       );
     });
 
+    it('should handle concurrent duplicate follow (P2002) idempotently without incrementing twice', async () => {
+      mockPrisma.user.findFirst.mockResolvedValue({
+        id: 'target_pub',
+        username: 'public_star',
+        isPrivate: false,
+        followerCount: 10,
+      });
+      mockPrisma.block.findFirst.mockResolvedValue(null);
+      mockPrisma.follow.findUnique.mockResolvedValue(null);
+      mockPrisma.follow.create.mockRejectedValue({ code: 'P2002' });
+      mockPrisma.user.findUnique.mockResolvedValue({ followerCount: 11 });
+
+      const result = await service.followUser('public_star', 'actor_1');
+
+      expect(result).toEqual({
+        status: 'FOLLOWING',
+        relationship: { isFollowing: true, requested: false },
+        followerCount: 11,
+      });
+      expect(mockPrisma.user.update).not.toHaveBeenCalled();
+      expect(mockQueue.add).not.toHaveBeenCalled();
+    });
+
     it('should create follow request with PENDING status for private target', async () => {
       mockPrisma.user.findFirst.mockResolvedValue({
         id: 'target_priv',
         username: 'private_star',
         isPrivate: true,
+        followerCount: 20,
       });
       mockPrisma.block.findFirst.mockResolvedValue(null);
       mockPrisma.follow.findUnique.mockResolvedValue(null);
@@ -327,6 +638,7 @@ describe('UsersService', () => {
       expect(result).toEqual({
         status: 'REQUESTED',
         relationship: { isFollowing: false, requested: true },
+        followerCount: 20,
       });
       expect(mockPrisma.followRequest.upsert).toHaveBeenCalled();
       expect(mockQueue.add).toHaveBeenCalledWith(
@@ -340,6 +652,7 @@ describe('UsersService', () => {
         id: 'target_pub',
         username: 'public_star',
         isPrivate: false,
+        followerCount: 11,
       });
       mockPrisma.block.findFirst.mockResolvedValue(null);
       mockPrisma.follow.findUnique.mockResolvedValue({ id: 'f123' }); // Already following
@@ -349,6 +662,7 @@ describe('UsersService', () => {
       expect(result).toEqual({
         status: 'FOLLOWING',
         relationship: { isFollowing: true, requested: false },
+        followerCount: 11,
       });
       expect(mockPrisma.$transaction).not.toHaveBeenCalled();
     });
@@ -357,16 +671,60 @@ describe('UsersService', () => {
       mockPrisma.user.findFirst.mockResolvedValue({
         id: 'target_pub',
         username: 'public_star',
+        followerCount: 11,
       });
-      mockPrisma.follow.findUnique.mockResolvedValue({ id: 'f123' });
+      mockPrisma.follow.deleteMany = jest.fn().mockResolvedValue({ count: 1 });
+      mockPrisma.user.update
+        .mockResolvedValueOnce({ followerCount: 10 })
+        .mockResolvedValueOnce({ followingCount: 4 });
 
       const result = await service.unfollowUser('public_star', 'actor_1');
 
       expect(result).toEqual({
         status: 'NONE',
         relationship: { isFollowing: false, requested: false },
+        followerCount: 10,
+        followingCount: 4,
       });
       expect(mockPrisma.$transaction).toHaveBeenCalled();
+      expect(mockPrisma.follow.deleteMany).toHaveBeenCalledWith({
+        where: { followerId: 'actor_1', followingId: 'target_pub' },
+      });
+    });
+
+    it('should not decrement counters on duplicate concurrent unfollow (deleted count = 0)', async () => {
+      mockPrisma.user.findFirst.mockResolvedValue({
+        id: 'target_pub',
+        username: 'public_star',
+        followerCount: 10,
+      });
+      mockPrisma.follow.deleteMany = jest.fn().mockResolvedValue({ count: 0 });
+
+      const result = await service.unfollowUser('public_star', 'actor_1');
+
+      expect(result).toEqual({
+        status: 'NONE',
+        relationship: { isFollowing: false, requested: false },
+        followerCount: 10,
+      });
+      expect(mockPrisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it('should clamp followerCount to 0 if decrement goes negative', async () => {
+      mockPrisma.user.findFirst.mockResolvedValue({
+        id: 'target_pub',
+        username: 'public_star',
+        followerCount: 0,
+      });
+      mockPrisma.follow.deleteMany = jest.fn().mockResolvedValue({ count: 1 });
+      mockPrisma.user.update
+        .mockResolvedValueOnce({ followerCount: -1 })
+        .mockResolvedValueOnce({ followingCount: 0 })
+        .mockResolvedValueOnce({ followerCount: 0 });
+
+      const result = await service.unfollowUser('public_star', 'actor_1');
+
+      expect(result.followerCount).toBe(0);
     });
 
     it('should accept incoming follow request and create follow', async () => {
@@ -376,12 +734,18 @@ describe('UsersService', () => {
         receiverId: 'target_user',
         status: FollowRequestStatus.PENDING,
       });
+      mockPrisma.follow.findUnique.mockResolvedValue(null);
+      mockPrisma.follow.create.mockResolvedValue({ id: 'f_accepted' });
+      mockPrisma.user.update
+        .mockResolvedValueOnce({ username: 'target_user', followerCount: 15 })
+        .mockResolvedValueOnce({ followingCount: 3 });
 
       const result = await service.acceptFollowRequest('req_1', 'target_user');
 
       expect(result).toEqual({
         status: 'FOLLOWING',
         relationship: { isFollowing: true, requested: false },
+        followerCount: 15,
       });
       expect(mockPrisma.$transaction).toHaveBeenCalled();
       expect(mockQueue.add).toHaveBeenCalledWith(
@@ -508,6 +872,7 @@ describe('UsersService', () => {
     });
 
     it('updateProfile with skip=true sets onboardingSkipped=true and onboardingCompletedAt=null', async () => {
+      mockPrisma.user.findUnique.mockResolvedValueOnce({ id: 'u1', name: 'Alice', username: 'alice' });
       mockPrisma.user.update.mockImplementation(({ data }: any) => Promise.resolve({ id: 'u1', ...data }));
 
       const res = await service.updateProfile('u1', { skip: true });
@@ -521,6 +886,7 @@ describe('UsersService', () => {
     });
 
     it('updateProfile with completeOnboarding=true sets onboardingCompletedAt and resets onboardingSkipped to false', async () => {
+      mockPrisma.user.findUnique.mockResolvedValueOnce({ id: 'u1', name: 'Alice', username: 'alice' });
       mockPrisma.user.update.mockImplementation(({ data }: any) => Promise.resolve({ id: 'u1', ...data }));
 
       const res = await service.updateProfile('u1', {
@@ -839,6 +1205,7 @@ describe('UsersService', () => {
       expect((completed as any).lat).toBeUndefined();
       expect((completed as any).lng).toBeUndefined();
 
+      mockPrisma.user.findUnique.mockResolvedValueOnce({ id: 'u1', username: 'olivia' });
       mockPrisma.user.update.mockResolvedValueOnce({ id: 'u1', onboardingSkipped: true });
       const skipped = await service.skipOnboarding('u1');
       expect(skipped).toEqual({ status: 'SKIPPED' });
@@ -914,6 +1281,235 @@ describe('UsersService', () => {
           }),
         }),
       );
+    });
+  });
+
+  describe('searchUsers', () => {
+    it('excludes current viewer and blocked users, filters by query, and resolves relationships + cursor pagination', async () => {
+      mockPrisma.block.findMany.mockResolvedValue([
+        { blockerId: 'viewer_1', blockedId: 'blocked_user' },
+      ]);
+      mockPrisma.user.findMany.mockResolvedValue([
+        {
+          id: 'u_2',
+          username: 'alexmorgan',
+          name: 'Alex Morgan',
+          image: 'https://cdn.example.com/alex.jpg',
+          bio: 'Photographer',
+          isVerified: true,
+          isPrivate: false,
+          followerCount: 1200,
+        },
+        {
+          id: 'u_3',
+          username: 'alex_dev',
+          name: 'Alex Rivera',
+          image: null,
+          bio: null,
+          isVerified: false,
+          isPrivate: true,
+          followerCount: 400,
+        },
+      ]);
+      mockPrisma.follow.findMany
+        .mockResolvedValueOnce([{ followingId: 'u_2' }])
+        .mockResolvedValueOnce([]);
+      mockPrisma.followRequest.findMany.mockResolvedValue([
+        { receiverId: 'u_3' },
+      ]);
+
+      const result = await service.searchUsers({ q: 'alex', limit: 1 }, 'viewer_1');
+
+      expect(mockPrisma.user.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            AND: [
+              { id: { notIn: ['viewer_1', 'blocked_user'] } },
+              {
+                OR: [
+                  { username: { contains: 'alex', mode: 'insensitive' } },
+                  { displayUsername: { contains: 'alex', mode: 'insensitive' } },
+                  { name: { contains: 'alex', mode: 'insensitive' } },
+                ],
+              },
+            ],
+          },
+          take: 2,
+        }),
+      );
+      expect(result.hasMore).toBe(true);
+      expect(result.nextCursor).toBe(
+        Buffer.from(JSON.stringify({ followerCount: 1200, id: 'u_2' }), 'utf8').toString('base64'),
+      );
+      expect(result.items).toEqual([
+        {
+          id: 'u_2',
+          username: 'alexmorgan',
+          displayName: 'Alex Morgan',
+          avatar: 'https://cdn.example.com/alex.jpg',
+          bio: 'Photographer',
+          verified: true,
+          isPrivate: false,
+          followerCount: 1200,
+          relationship: {
+            isFollowing: true,
+            isFollowedBy: false,
+            requested: false,
+          },
+        },
+      ]);
+    });
+
+    it('falls back to full user ID (not empty string or fabricated handle) when username is null in search results', async () => {
+      mockPrisma.block.findMany.mockResolvedValue([]);
+      mockPrisma.user.findMany.mockResolvedValue([
+        {
+          id: 'LzjeozFullId123456',
+          username: null,
+          name: 'Alex No Handle',
+          image: null,
+          bio: null,
+          isVerified: false,
+          isPrivate: false,
+          followerCount: 10,
+        },
+      ]);
+      mockPrisma.follow.findMany.mockResolvedValue([]);
+      mockPrisma.followRequest.findMany.mockResolvedValue([]);
+
+      const result = await service.searchUsers({ q: 'alex', limit: 10 }, 'viewer_1');
+      expect(result.items[0].username).toBe('LzjeozFullId123456');
+      expect(result.items[0].displayName).toBe('Alex No Handle');
+    });
+  });
+
+  describe('Compulsory username onboarding & profile lookup by ID', () => {
+    it('loads a user profile by full ID when username is null and returns NOT_COMPLETED onboardingStatus', async () => {
+      const fullId = 'LzjeozFullId123456';
+      mockPrisma.user.findFirst.mockResolvedValueOnce({
+        id: fullId,
+        name: 'No Username',
+        username: null,
+        bio: null,
+        image: null,
+        coverImage: null,
+        location: null,
+        website: null,
+        isVerified: false,
+        isPrivate: false,
+        followerCount: 0,
+        followingCount: 0,
+        postCount: 0,
+        onboardingCompletedAt: null,
+        onboardingSkipped: true,
+        links: [],
+        businessDetails: null,
+      });
+
+      const profile = await service.getProfileByUsername(fullId, fullId);
+      expect(profile.id).toBe(fullId);
+      expect(profile.username).toBe(fullId);
+      expect(profile.onboardingStatus).toBe('NOT_COMPLETED');
+    });
+
+    it('throws NotFoundException for genuinely missing users', async () => {
+      mockPrisma.user.findFirst.mockResolvedValueOnce(null);
+      await expect(service.getProfileByUsername('user_Lzjeoz')).rejects.toThrow(NotFoundException);
+    });
+
+    it('rejects completeOnboarding and updateProfile completion when username is missing or invalid', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: 'u_missing_handle',
+        name: 'Alice',
+        username: null,
+        links: [],
+        businessDetails: null,
+      });
+
+      await expect(service.completeOnboarding('u_missing_handle')).rejects.toThrow(
+        BadRequestException,
+      );
+      await expect(
+        service.updateProfile('u_missing_handle', {
+          name: 'Alice',
+          completeOnboarding: true,
+        }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        service.updateProfile('u_missing_handle', {
+          skip: true,
+        }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(service.skipOnboarding('u_missing_handle')).rejects.toThrow(
+        BadRequestException,
+      );
+    });
+
+    it('allows intermediate onboarding step saves without requiring completion', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: 'u_step2',
+        name: 'Alice',
+        username: null,
+        onboardingStep: 1,
+      });
+      mockPrisma.$transaction.mockImplementationOnce(async (fn: any) =>
+        fn({
+          user: {
+            update: jest.fn().mockResolvedValue({
+              id: 'u_step2',
+              name: 'Alice',
+              username: null,
+              bio: 'Hello world',
+              onboardingStep: 3,
+            }),
+          },
+        }),
+      );
+
+      const updated = await service.updateProfile('u_step2', {
+        bio: 'Hello world',
+        onboardingStep: 3,
+        completeOnboarding: false,
+      });
+      expect(updated.bio).toBe('Hello world');
+    });
+
+    it('allows completing onboarding once a valid username is saved', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: 'u_valid',
+        name: 'Alice',
+        username: 'alice_ok',
+        links: [],
+        businessDetails: null,
+      });
+      mockPrisma.user.update = jest.fn().mockResolvedValue({
+        id: 'u_valid',
+        name: 'Alice',
+        username: 'alice_ok',
+      });
+      mockPrisma.user.findFirst.mockResolvedValueOnce({
+        id: 'u_valid',
+        name: 'Alice',
+        username: 'alice_ok',
+        bio: null,
+        image: null,
+        coverImage: null,
+        location: null,
+        website: null,
+        isVerified: false,
+        isPrivate: false,
+        followerCount: 0,
+        followingCount: 0,
+        postCount: 0,
+        onboardingCompletedAt: new Date(),
+        onboardingSkipped: false,
+        links: [],
+        businessDetails: null,
+      });
+
+      const profile = await service.completeOnboarding('u_valid');
+      expect(profile.username).toBe('alice_ok');
+      expect(profile.onboardingStatus).toBe('COMPLETED');
     });
   });
 });

@@ -9,6 +9,7 @@ interface UseCameraOptions {
   autoStart?: boolean;
   initialFacingMode?: CameraFacingMode;
   maxVideoDurationMs?: number;
+  onAutoStop?: (result: CaptureMediaResult) => void;
 }
 
 export interface CaptureMediaResult {
@@ -23,6 +24,7 @@ export function useCamera({
   autoStart = true,
   initialFacingMode = 'user',
   maxVideoDurationMs = 15000,
+  onAutoStop,
 }: UseCameraOptions = {}) {
   const [status, setStatus] = useState<CameraStatus>('idle');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -38,16 +40,25 @@ export function useCamera({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const audioStreamRef = useRef<MediaStream | null>(null);
+  const facingModeRef = useRef<CameraFacingMode>(initialFacingMode);
+  const isMountedRef = useRef(true);
+  const cameraRequestIdRef = useRef(0);
+  const pendingStreamPromiseRef = useRef<Promise<void> | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
   const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const recordingStartTimeRef = useRef<number>(0);
   const resolveRecordingRef = useRef<((val: CaptureMediaResult | null) => void) | null>(null);
   const maxDurationRef = useRef<number>(maxVideoDurationMs);
+  const onAutoStopRef = useRef(onAutoStop);
 
   useEffect(() => {
     maxDurationRef.current = maxVideoDurationMs;
   }, [maxVideoDurationMs]);
+
+  useEffect(() => {
+    onAutoStopRef.current = onAutoStop;
+  }, [onAutoStop]);
 
   const stopTracks = useCallback(() => {
     if (streamRef.current) {
@@ -88,10 +99,25 @@ export function useCamera({
   };
 
   const startCamera = useCallback(
-    async (targetFacingMode: CameraFacingMode = facingMode) => {
+    async (targetFacingMode: CameraFacingMode = facingModeRef.current) => {
       if (typeof window === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
         setStatus('unsupported');
         setErrorMessage('Camera access is not supported by your browser.');
+        return;
+      }
+
+      const requestId = ++cameraRequestIdRef.current;
+
+      // Wait for any in-flight getUserMedia request to settle so hardware isn't locked concurrently
+      if (pendingStreamPromiseRef.current) {
+        try {
+          await pendingStreamPromiseRef.current;
+        } catch {
+          // ignore
+        }
+      }
+
+      if (!isMountedRef.current || requestId !== cameraRequestIdRef.current) {
         return;
       }
 
@@ -99,55 +125,84 @@ export function useCamera({
       setStatus('requesting');
       setErrorMessage(null);
 
-      try {
-        const constraints: MediaStreamConstraints = {
-          video: {
-            facingMode: { ideal: targetFacingMode },
-            width: { ideal: 1080 },
-            height: { ideal: 1920 },
-          },
-          audio: false,
-        };
+      const requestPromise = (async () => {
+        try {
+          const constraints: MediaStreamConstraints = {
+            video: {
+              facingMode: { ideal: targetFacingMode },
+              width: { ideal: 1080 },
+              height: { ideal: 1920 },
+            },
+            audio: false,
+          };
 
-        const stream = await navigator.mediaDevices.getUserMedia(constraints);
-        streamRef.current = stream;
+          const stream = await navigator.mediaDevices.getUserMedia(constraints);
 
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          try {
-            await videoRef.current.play();
-          } catch {
-            // play may be aborted if component unmounts
+          if (!isMountedRef.current || requestId !== cameraRequestIdRef.current) {
+            stream.getTracks().forEach((track) => {
+              try {
+                track.stop();
+              } catch {
+                // ignore
+              }
+            });
+            return;
+          }
+
+          streamRef.current = stream;
+
+          if (videoRef.current) {
+            videoRef.current.srcObject = stream;
+            try {
+              await videoRef.current.play();
+            } catch {
+              // play may be aborted if component unmounts
+            }
+          }
+
+          checkTorchSupport(stream);
+          facingModeRef.current = targetFacingMode;
+          setFacingMode(targetFacingMode);
+          setStatus('active');
+        } catch (err: any) {
+          if (!isMountedRef.current || requestId !== cameraRequestIdRef.current) {
+            return;
+          }
+
+          console.warn('Camera stream request failed:', err);
+          stopTracks();
+
+          if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+            setStatus('denied');
+            setErrorMessage('Camera permission was denied. Please allow camera access in your browser settings.');
+          } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
+            setStatus('unsupported');
+            setErrorMessage('No camera device was found on this system.');
+          } else {
+            setStatus('error');
+            setErrorMessage(err.message || 'Unable to access camera.');
           }
         }
+      })();
 
-        checkTorchSupport(stream);
-        setStatus('active');
-        setFacingMode(targetFacingMode);
-      } catch (err: any) {
-        console.warn('Camera stream request failed:', err);
-        stopTracks();
-
-        if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
-          setStatus('denied');
-          setErrorMessage('Camera permission was denied. Please allow camera access in your browser settings.');
-        } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
-          setStatus('unsupported');
-          setErrorMessage('No camera device was found on this system.');
-        } else {
-          setStatus('error');
-          setErrorMessage(err.message || 'Unable to access camera.');
+      pendingStreamPromiseRef.current = requestPromise;
+      try {
+        await requestPromise;
+      } finally {
+        if (pendingStreamPromiseRef.current === requestPromise) {
+          pendingStreamPromiseRef.current = null;
         }
       }
     },
-    [facingMode, stopTracks],
+    [stopTracks],
   );
 
   const toggleFacingMode = useCallback(async () => {
-    const nextMode: CameraFacingMode = facingMode === 'user' ? 'environment' : 'user';
+    const nextMode: CameraFacingMode = facingModeRef.current === 'user' ? 'environment' : 'user';
+    facingModeRef.current = nextMode;
     setFacingMode(nextMode);
     await startCamera(nextMode);
-  }, [facingMode, startCamera]);
+  }, [startCamera]);
 
   const toggleFlash = useCallback(async () => {
     const nextState = !isFlashOn;
@@ -309,7 +364,9 @@ export function useCamera({
 
       mediaRecorderRef.current.onstop = () => {
         setIsRecording(false);
-        const mime = mediaRecorderRef.current?.mimeType || 'video/mp4';
+        const rawMime = mediaRecorderRef.current?.mimeType || 'video/mp4';
+        const baseMime = rawMime.split(';')[0]?.trim().toLowerCase() || 'video/mp4';
+        const mime = baseMime === 'video/x-matroska' ? 'video/webm' : baseMime;
         const videoBlob = new Blob(recordedChunksRef.current, { type: mime });
         const dataUrl = URL.createObjectURL(videoBlob);
 
@@ -395,7 +452,11 @@ export function useCamera({
           const elapsed = Date.now() - recordingStartTimeRef.current;
           setRecordingDurationMs(elapsed);
           if (elapsed >= activeMaxMs) {
-            stopRecording();
+            stopRecording().then((result) => {
+              if (result) {
+                onAutoStopRef.current?.(result);
+              }
+            });
           }
         }, 100);
 
@@ -441,10 +502,22 @@ export function useCamera({
   }, []);
 
   useEffect(() => {
+    const video = videoRef.current;
+    const stream = streamRef.current;
+    if (video && stream && status === 'active' && video.srcObject !== stream) {
+      video.srcObject = stream;
+      video.play().catch(() => {});
+    }
+  });
+
+  useEffect(() => {
+    isMountedRef.current = true;
     if (autoStart) {
       startCamera(initialFacingMode);
     }
     return () => {
+      isMountedRef.current = false;
+      cameraRequestIdRef.current += 1;
       stopTracks();
       if (recordingTimerRef.current) {
         clearInterval(recordingTimerRef.current);

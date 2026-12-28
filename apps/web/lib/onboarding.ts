@@ -30,7 +30,11 @@ export {
 export function computeOnboardingStatus(user: {
   onboardingCompletedAt?: Date | string | null;
   onboardingSkipped?: boolean;
+  username?: string | null;
 }): OnboardingStatus {
+  if ('username' in user && (!user.username || !user.username.trim())) {
+    return 'NOT_COMPLETED';
+  }
   if (user.onboardingCompletedAt) return 'COMPLETED';
   if (user.onboardingSkipped) return 'SKIPPED';
   return 'NOT_COMPLETED';

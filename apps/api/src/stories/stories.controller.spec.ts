@@ -193,7 +193,7 @@ describe('StoriesController', () => {
 
       const result = await controller.deleteStory('s1', { id: 'u1', role: 'user' });
       expect(result).toEqual({ success: true, deletedStoryId: 's1' });
-      expect(mockStoriesService.deleteStory).toHaveBeenCalledWith('s1', 'u1');
+      expect(mockStoriesService.deleteStory).toHaveBeenCalledWith('s1', 'u1', 'user');
     });
 
     it('should protect createStory, updateStory, and deleteStory with AuthGuard', () => {

@@ -89,7 +89,7 @@ export function UsernameField({
         htmlFor="onboarding-username"
         className="block text-xs font-semibold text-[#475569]"
       >
-        Username
+        Username <span className="text-[#DC2626]" aria-hidden="true">*</span>
       </label>
 
       <div
@@ -109,6 +109,8 @@ export function UsernameField({
             id="onboarding-username"
             name="username"
             type="text"
+            required
+            aria-required="true"
             value={value.replace(/^@+/, '')}
             onChange={(e) => onChange(e.target.value.replace(/^@+/, ''))}
             onBlur={onBlur}

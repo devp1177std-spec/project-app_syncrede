@@ -355,7 +355,7 @@ export const presignedUrlSchema = z.object({
   filename: z.string().min(1, 'Filename is required'),
   contentType: z.string().min(1, 'Content type is required'),
   fileSize: z.number().positive().max(200 * 1024 * 1024, 'File size exceeds maximum limit of 200MB').optional(),
-  purpose: z.enum(['avatar', 'cover', 'story', 'post', 'reel']).optional(),
+  purpose: z.enum(['avatar', 'cover', 'story', 'post', 'reel', 'chat']).optional(),
 });
 
 export const envSchema = z.object({
@@ -408,6 +408,8 @@ export const envSchema = z.object({
   LIVEKIT_API_SECRET: z.string().optional().default('secret'),
   NEXT_PUBLIC_LIVEKIT_URL: z.string().optional().default('ws://localhost:7880'),
   LIVE_PROVIDER: z.enum(['auto', 'livekit', 'mock']).optional().default('auto'),
+  CALL_RING_TIMEOUT_SEC: z.coerce.number().int().min(10).max(120).optional().default(30),
+  CALL_TOKEN_TTL_SEC: z.coerce.number().int().min(60).max(3600).optional().default(900),
   FFMPEG_PATH: z.string().optional(),
   FFPROBE_PATH: z.string().optional(),
   MAX_VIDEO_UPLOAD_MB: z.coerce.number().int().min(1).max(500).default(50),
@@ -608,6 +610,12 @@ export const createPostSchema = z
     visibility: postVisibilitySchema.default('PUBLIC'),
     location: z.string().trim().max(100).optional(),
     tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
+    topicIds: z
+      .array(z.string().trim().min(1).max(64))
+      .min(1, 'Select at least 1 topic')
+      .max(3, 'Select up to 3 topics')
+      .optional(),
+    hashtags: z.array(z.string().trim().min(1).max(50)).max(20).optional(),
     media: z.array(createPostMediaSchema).max(10).optional(),
     textOverlays: z.array(storyTextOverlaySchema).optional(),
     audio: storyAudioSchema.optional(),
@@ -746,5 +754,612 @@ export type StartLiveInput = z.infer<typeof startLiveSchema>;
 export type LiveCommentInput = z.infer<typeof liveCommentSchema>;
 export type CreateReportInput = z.infer<typeof createReportSchema>;
 export type ReviewReportInput = z.infer<typeof reviewReportSchema>;
+
+// ==========================================
+// ADMIN PANEL VALIDATION SCHEMAS
+// ==========================================
+
+export const adminUserRoleSchema = z.enum(['user', 'admin']);
+
+export const adminListUsersQuerySchema = z.object({
+  q: z.string().trim().optional(),
+  role: adminUserRoleSchema.optional(),
+  isVerified: z
+    .enum(['true', 'false'])
+    .transform((v) => v === 'true')
+    .optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+export const adminCreateUserSchema = z.object({
+  name: z.string().trim().min(2, 'Name must be at least 2 characters').max(80),
+  email: z.string().trim().email('Please enter a valid email address'),
+  username: z
+    .string()
+    .trim()
+    .transform((val) => val.replace(/^@+/, '').toLowerCase())
+    .pipe(
+      z
+        .string()
+        .min(3, 'Username must be at least 3 characters')
+        .max(30, 'Username must not exceed 30 characters')
+        .regex(USERNAME_REGEX, 'Username can only contain letters, numbers, and underscores'),
+    )
+    .optional(),
+  bio: z.string().trim().max(300, 'Bio cannot exceed 300 characters').optional(),
+  role: adminUserRoleSchema.default('user'),
+  isVerified: z.boolean().default(false),
+  isPrivate: z.boolean().default(false),
+});
+
+export const adminUpdateUserSchema = z.object({
+  name: z.string().trim().min(2, 'Name must be at least 2 characters').max(80).optional(),
+  username: z
+    .string()
+    .trim()
+    .transform((val) => val.replace(/^@+/, '').toLowerCase())
+    .pipe(
+      z
+        .string()
+        .min(3, 'Username must be at least 3 characters')
+        .max(30, 'Username must not exceed 30 characters')
+        .regex(USERNAME_REGEX, 'Username can only contain letters, numbers, and underscores'),
+    )
+    .optional(),
+  bio: z.string().trim().max(300, 'Bio cannot exceed 300 characters').nullable().optional(),
+  role: adminUserRoleSchema.optional(),
+  isVerified: z.boolean().optional(),
+  isPrivate: z.boolean().optional(),
+});
+
+export const adminListPostsQuerySchema = z.object({
+  q: z.string().trim().optional(),
+  type: z.enum(['IMAGE', 'VIDEO', 'ALBUM', 'TEXT', 'POLL', 'REEL', 'LIVE']).optional(),
+  authorId: z.string().trim().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+export const adminUpdatePostSchema = z.object({
+  caption: z.string().trim().max(2000, 'Caption cannot exceed 2000 characters').nullable().optional(),
+  visibility: postVisibilitySchema.optional(),
+});
+
+export const adminListStoriesQuerySchema = z.object({
+  q: z.string().trim().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+export const adminListVerificationsQuerySchema = z.object({
+  status: z.enum(['PENDING', 'APPROVED', 'REJECTED']).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+export const adminListLiveQuerySchema = z.object({
+  status: z.enum(['LIVE', 'ENDED']).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+export type AdminListUsersQueryInput = z.infer<typeof adminListUsersQuerySchema>;
+export type AdminCreateUserInput = z.infer<typeof adminCreateUserSchema>;
+export type AdminUpdateUserInput = z.infer<typeof adminUpdateUserSchema>;
+export type AdminListPostsQueryInput = z.infer<typeof adminListPostsQuerySchema>;
+export type AdminUpdatePostInput = z.infer<typeof adminUpdatePostSchema>;
+export type AdminListStoriesQueryInput = z.infer<typeof adminListStoriesQuerySchema>;
+export type AdminListVerificationsQueryInput = z.infer<typeof adminListVerificationsQuerySchema>;
+export type AdminListLiveQueryInput = z.infer<typeof adminListLiveQuerySchema>;
+
+// ==========================================
+// CHAT ATTACHMENTS, VOICE & POLLS SCHEMAS
+// ==========================================
+
+export const chatMessageTypeSchema = z.enum([
+  'TEXT',
+  'IMAGE',
+  'VIDEO',
+  'AUDIO',
+  'DOCUMENT',
+  'VOICE',
+  'POLL',
+  'LOCATION',
+]);
+
+export const chatLocationSchema = z.object({
+  latitude: z.number().min(-90, 'Latitude must be >= -90').max(90, 'Latitude must be <= 90'),
+  longitude: z.number().min(-180, 'Longitude must be >= -180').max(180, 'Longitude must be <= 180'),
+  label: z.string().trim().max(120).optional().nullable(),
+  address: z.string().trim().max(300).optional().nullable(),
+});
+
+export const chatAttachmentInputSchema = z.object({
+  storageKey: z.string().trim().min(1, 'Storage key is required').max(500),
+  fileName: z.string().trim().min(1, 'File name is required').max(255),
+  mimeType: z.string().trim().min(1, 'MIME type is required').max(150),
+  fileSize: z.number().int().positive().max(50 * 1024 * 1024),
+  thumbnailKey: z.string().trim().max(500).optional().nullable(),
+  durationMs: z.number().int().min(0).max(60 * 60 * 1000).optional().nullable(),
+  width: z.number().int().positive().max(10000).optional().nullable(),
+  height: z.number().int().positive().max(10000).optional().nullable(),
+  waveform: z.array(z.number().min(0).max(1)).max(120).optional().nullable(),
+  order: z.number().int().min(0).max(20).optional(),
+});
+
+export const createChatPollSchema = z.object({
+  question: z.string().trim().min(1, 'Poll question is required').max(300),
+  options: z
+    .array(z.string().trim().min(1, 'Option cannot be empty').max(100))
+    .min(2, 'Poll must have at least 2 options')
+    .max(10, 'Poll cannot have more than 10 options'),
+  allowMultiple: z.boolean().default(false),
+  showResults: z.boolean().default(true),
+  allowVoteChange: z.boolean().default(true),
+  expiresInHours: z.coerce.number().int().min(1).max(720).optional().nullable(),
+});
+
+export const sendChatMessageSchema = z
+  .object({
+    type: chatMessageTypeSchema.default('TEXT'),
+    text: z.string().max(4000).optional().default(''),
+    attachments: z.array(chatAttachmentInputSchema).max(10).optional().default([]),
+    poll: createChatPollSchema.optional(),
+    location: chatLocationSchema.optional(),
+  })
+  .superRefine((data, ctx) => {
+    const hasText = Boolean(data.text && data.text.trim().length > 0);
+    const hasAttachments = data.attachments && data.attachments.length > 0;
+    if (data.type === 'TEXT' && !hasText) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Message text cannot be empty',
+        path: ['text'],
+      });
+    }
+    if (
+      ['IMAGE', 'VIDEO', 'AUDIO', 'DOCUMENT', 'VOICE'].includes(data.type) &&
+      !hasAttachments
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `${data.type} messages require at least one attachment`,
+        path: ['attachments'],
+      });
+    }
+    if (data.type === 'POLL' && !data.poll) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'POLL messages require poll details',
+        path: ['poll'],
+      });
+    }
+    if (data.type === 'LOCATION' && !data.location) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'LOCATION messages require valid coordinates',
+        path: ['location'],
+      });
+    }
+  });
+
+export const voteChatPollSchema = z.object({
+  optionIds: z.array(z.string().min(1)).max(10),
+});
+
+export type ChatAttachmentInput = z.infer<typeof chatAttachmentInputSchema>;
+export type CreateChatPollInput = z.infer<typeof createChatPollSchema>;
+export type SendChatMessageInput = z.infer<typeof sendChatMessageSchema>;
+export type VoteChatPollInput = z.infer<typeof voteChatPollSchema>;
+
+// ==========================================
+// TOPICS & HASHTAGS (Phase 1)
+// ==========================================
+
+export const SEEDED_TOPIC_SLUGS = [
+  'sports',
+  'comedy',
+  'food',
+  'tech',
+  'music',
+  'travel',
+  'fashion',
+  'education',
+  'gaming',
+  'fitness',
+] as const;
+
+export const UNCATEGORIZED_TOPIC_SLUG = 'uncategorized';
+
+export const MAX_POST_TOPICS = 3;
+export const MIN_POST_TOPICS = 1;
+export const MAX_POST_HASHTAGS = 20;
+
+export function normalizeHashtag(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^#+/, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, '')
+    .slice(0, 50);
+}
+
+/**
+ * Extracts unique normalized hashtags (without leading '#') from text.
+ */
+export function extractHashtags(text: string | null | undefined, maxCount = MAX_POST_HASHTAGS): string[] {
+  if (!text) return [];
+  const results: string[] = [];
+  const seen = new Set<string>();
+  const regex = /(^|[\s(])#([a-zA-Z0-9_]{1,50})/g;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(text)) !== null) {
+    const raw = match[2];
+    if (!raw) continue;
+    const normalized = normalizeHashtag(raw);
+    if (!normalized || seen.has(normalized)) continue;
+    seen.add(normalized);
+    results.push(normalized);
+    if (results.length >= maxCount) break;
+  }
+  return results;
+}
+
+// ==========================================
+// BEHAVIOUR TRACKING / EVENTS (Real-Time Upgrade)
+// ==========================================
+
+export const feedSurfaceSchema = z.enum(['HOME', 'REELS', 'PROFILE', 'SEARCH']);
+
+export const impressionOutcomeSchema = z.enum([
+  'RECOMMENDED',
+  'DISPLAYED',
+  'WATCHED',
+  'COMPLETED',
+  'SKIPPED',
+]);
+
+export const poolExhaustionLevelSchema = z.enum([
+  'NONE',
+  'BUFFER_LOW',
+  'CANDIDATE_POOL_LOW',
+  'GLOBAL_EXHAUSTED',
+]);
+
+export const exhaustionTypeSchema = z.enum([
+  'NONE',
+  'RELATED_CONTENT_FINISHED',
+  'RELATED_REELS_FINISHED',
+  'CANDIDATE_POOL_EXHAUSTED',
+  'ALL_CONTENT_FINISHED',
+]);
+
+export const adminExhaustionAlertsQuerySchema = z.object({
+  surface: z.enum(['ALL', 'HOME', 'REELS']).optional().default('ALL'),
+  exhaustionType: exhaustionTypeSchema.optional(),
+  category: z.string().trim().max(100).optional(),
+  user: z.string().trim().max(100).optional(),
+  from: z.string().trim().optional(),
+  to: z.string().trim().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+export const recommendationConfigIdSchema = z.enum(['home', 'reels', 'default']);
+
+export const batchTriggerReasonSchema = z.enum([
+  'INITIAL',
+  'PAGINATION',
+  'INTEREST_SHIFT',
+  'EXHAUSTION_EXPAND',
+]);
+
+export const clientUserEventTypeSchema = z.enum([
+  'IMPRESSION',
+  'PLAYBACK_START',
+  'WATCH_PROGRESS',
+  'COMPLETION',
+  'REPLAY',
+  'QUICK_SKIP',
+  'VIDEO_PAUSE',
+  'VIDEO_RESUME',
+  'MUTE_TOGGLE',
+  'SHARE',
+  'NOT_INTERESTED',
+  'REPORT_CONTENT',
+  'FOLLOW_FROM_POST',
+  'UNFOLLOW',
+  'PROFILE_VIEW',
+  'HASHTAG_CLICK',
+  'TOPIC_CLICK',
+  'SEARCH_QUERY',
+  'SEARCH_RESULT_CLICK',
+  'SESSION_START',
+  'SESSION_END',
+]);
+
+const POST_OPTIONAL_EVENT_TYPES = new Set([
+  'PROFILE_VIEW',
+  'HASHTAG_CLICK',
+  'TOPIC_CLICK',
+  'SEARCH_QUERY',
+  'SEARCH_RESULT_CLICK',
+  'SESSION_START',
+  'SESSION_END',
+]);
+
+export const trackEventItemSchema = z
+  .object({
+    eventId: z.string().trim().min(4).max(160),
+    postId: z.string().trim().min(1).max(100).optional().nullable(),
+    type: clientUserEventTypeSchema,
+    watchPct: z.coerce.number().min(0).max(100).optional().nullable(),
+    watchDurationMs: z.coerce.number().int().min(0).max(3_600_000).optional().nullable(),
+    activeDurationMs: z.coerce.number().int().min(0).max(3_600_000).optional().nullable(),
+    replayCount: z.coerce.number().int().min(0).max(500).optional().nullable(),
+    feedSurface: feedSurfaceSchema.optional().nullable(),
+    targetEntityId: z.string().trim().max(160).optional().nullable(),
+    metadata: z.record(z.unknown()).optional().nullable(),
+    sourceTab: z.string().trim().max(40).optional().nullable(),
+    sessionId: z.string().trim().max(120).optional().nullable(),
+    createdAt: z.string().datetime().optional(),
+  })
+  .superRefine((ev, ctx) => {
+    if (!POST_OPTIONAL_EVENT_TYPES.has(ev.type) && !ev.postId) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `postId is required for ${ev.type} events`,
+        path: ['postId'],
+      });
+    }
+  });
+
+export const videoWatchSessionUpdateSchema = z.object({
+  watchSessionId: z.string().trim().min(4).max(160),
+  postId: z.string().trim().min(1).max(100),
+  sessionId: z.string().trim().max(120).optional().nullable(),
+  feedSurface: feedSurfaceSchema.default('REELS'),
+  batchId: z.string().trim().max(120).optional().nullable(),
+  videoDurationMs: z.coerce.number().int().min(0).max(3_600_000).default(0),
+  totalWatchMs: z.coerce.number().int().min(0).max(7_200_000).default(0),
+  activeWatchMs: z.coerce.number().int().min(0).max(7_200_000).default(0),
+  backgroundPlayMs: z.coerce.number().int().min(0).max(7_200_000).default(0),
+  maxPositionMs: z.coerce.number().int().min(0).max(3_600_000).default(0),
+  completionPct: z.coerce.number().min(0).max(100).default(0),
+  completed: z.boolean().default(false),
+  replayCount: z.coerce.number().int().min(0).max(500).default(0),
+  skipped: z.boolean().default(false),
+  timeToScrollMs: z.coerce.number().int().min(0).max(3_600_000).optional().nullable(),
+  pauseCount: z.coerce.number().int().min(0).max(500).default(0),
+  resumeCount: z.coerce.number().int().min(0).max(500).default(0),
+  wasMuted: z.boolean().default(true),
+  muteToggles: z.coerce.number().int().min(0).max(500).default(0),
+  wasVisible: z.boolean().default(true),
+  startedAt: z.string().datetime().optional(),
+  endedAt: z.string().datetime().optional().nullable(),
+});
+
+export const trackEventsBatchSchema = z
+  .object({
+    events: z.array(trackEventItemSchema).max(50).default([]),
+    watchSessions: z.array(videoWatchSessionUpdateSchema).max(25).optional(),
+  })
+  .superRefine((data, ctx) => {
+    const hasEvents = data.events.length > 0;
+    const hasSessions = (data.watchSessions?.length ?? 0) > 0;
+    if (!hasEvents && !hasSessions) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Provide at least one event or watchSession update',
+        path: ['events'],
+      });
+    }
+  });
+
+export const sessionStartSchema = z.object({
+  clientSessionId: z.string().trim().min(4).max(120),
+  surface: feedSurfaceSchema.optional().default('HOME'),
+  deviceInfo: z.record(z.unknown()).optional(),
+});
+
+export const sessionHeartbeatSchema = z.object({
+  clientSessionId: z.string().trim().min(4).max(120),
+  activeDurationMs: z.coerce.number().int().min(0).max(86_400_000),
+  totalDurationMs: z.coerce.number().int().min(0).max(86_400_000),
+  homeFeedMs: z.coerce.number().int().min(0).max(86_400_000).optional().default(0),
+  reelsFeedMs: z.coerce.number().int().min(0).max(86_400_000).optional().default(0),
+  videoWatchMs: z.coerce.number().int().min(0).max(86_400_000).optional().default(0),
+  currentSurface: feedSurfaceSchema.optional().nullable(),
+  currentPostId: z.string().trim().max(100).optional().nullable(),
+  videosDisplayed: z.coerce.number().int().min(0).max(100_000).optional().default(0),
+  videosWatched: z.coerce.number().int().min(0).max(100_000).optional().default(0),
+  videosSkipped: z.coerce.number().int().min(0).max(100_000).optional().default(0),
+  interactionsCount: z.coerce.number().int().min(0).max(100_000).optional().default(0),
+});
+
+export const sessionEndSchema = sessionHeartbeatSchema.extend({
+  endedAt: z.string().datetime().optional(),
+});
+
+export const dynamicFeedRequestSchema = z.object({
+  tab: feedTabSchema.default('for-you'),
+  type: feedTypeFilterSchema.default('ALL'),
+  surface: z.enum(['HOME', 'REELS']).default('HOME'),
+  limit: z.coerce.number().int().min(1).max(30).default(10),
+  sessionId: z.string().trim().max(120).optional().nullable(),
+  excludePostIds: z.array(z.string().trim().min(1).max(100)).max(500).optional().default([]),
+  triggerReason: batchTriggerReasonSchema.optional().default('INITIAL'),
+  batchIndex: z.coerce.number().int().min(0).max(10_000).optional().default(0),
+  includeRemaining: z.boolean().optional().default(false),
+  includeSeen: z.boolean().optional().default(false),
+  exhaustionBatchId: z.string().trim().min(1).max(120).optional().nullable(),
+});
+
+export type AdminExhaustionAlertsQueryInput = z.infer<typeof adminExhaustionAlertsQuerySchema>;
+
+export type TrackEventItemInput = z.infer<typeof trackEventItemSchema>;
+export type VideoWatchSessionUpdateInput = z.infer<typeof videoWatchSessionUpdateSchema>;
+export type TrackEventsBatchInput = z.infer<typeof trackEventsBatchSchema>;
+export type SessionStartInput = z.infer<typeof sessionStartSchema>;
+export type SessionHeartbeatInput = z.infer<typeof sessionHeartbeatSchema>;
+export type SessionEndInput = z.infer<typeof sessionEndSchema>;
+export type DynamicFeedRequestInput = z.infer<typeof dynamicFeedRequestSchema>;
+
+// ==========================================
+// RECOMMENDATION CONFIG (Independent Home & Reels)
+// ==========================================
+
+export const DEFAULT_RECOMMENDATION_CONFIG = {
+  eventWeights: {
+    watchOver50: 1,
+    completion: 3,
+    like: 3,
+    comment: 5,
+    save: 6,
+    share: 6,
+    quickSkip: -1,
+    notInterested: -8,
+  },
+  rankingWeights: {
+    interestMatch: 0.30,
+    authorAffinity: 0.25,
+    recency: 0.20,
+    engagementRate: 0.15,
+    isFollowing: 0.10,
+  },
+  halfLifeDays: 14,
+  maxPerAuthorPerPage: 2,
+  explorationRatio: 0.10,
+  candidatePoolSize: 500,
+} as const;
+
+export const DEFAULT_HOME_RECOMMENDATION_CONFIG = {
+  eventWeights: {
+    watchOver50: 1,
+    completion: 3,
+    replay: 3.5,
+    like: 3,
+    unlike: -1.5,
+    comment: 5,
+    save: 6,
+    unsave: -2.5,
+    share: 6,
+    followFromPost: 3,
+    unfollow: -4,
+    profileView: 0.8,
+    hashtagClick: 2.5,
+    topicClick: 2.5,
+    searchClick: 2,
+    quickSkip: -1,
+    notInterested: -8,
+    reportContent: -10,
+  },
+  rankingWeights: {
+    interestMatch: 0.25,
+    hashtagMatch: 0.08,
+    authorAffinity: 0.22,
+    recency: 0.20,
+    engagementRate: 0.15,
+    isFollowing: 0.10,
+    negativePenalty: 0.35,
+  },
+  halfLifeDays: 14,
+  recencyHalfLifeHours: 72,
+  shortTermWeight: 0.35,
+  shortTermHalfLifeMinutes: 90,
+  maxPerAuthorPerPage: 2,
+  explorationRatio: 0.12,
+  candidatePoolSize: 500,
+  rerankThreshold: 3,
+  rerankDebounceMs: 4000,
+} as const;
+
+export const DEFAULT_REELS_RECOMMENDATION_CONFIG = {
+  eventWeights: {
+    watchOver50: 1.5,
+    completion: 4,
+    replay: 5,
+    like: 3,
+    unlike: -1.5,
+    comment: 5,
+    save: 6,
+    unsave: -2.5,
+    share: 6,
+    followFromPost: 3,
+    unfollow: -4,
+    profileView: 0.8,
+    hashtagClick: 2.5,
+    topicClick: 2.5,
+    searchClick: 2,
+    quickSkip: -1.8,
+    notInterested: -8,
+    reportContent: -10,
+  },
+  rankingWeights: {
+    interestMatch: 0.30,
+    hashtagMatch: 0.12,
+    authorAffinity: 0.18,
+    recency: 0.12,
+    engagementRate: 0.20,
+    isFollowing: 0.08,
+    negativePenalty: 0.45,
+  },
+  halfLifeDays: 7,
+  recencyHalfLifeHours: 36,
+  shortTermWeight: 0.55,
+  shortTermHalfLifeMinutes: 45,
+  maxPerAuthorPerPage: 2,
+  explorationRatio: 0.18,
+  candidatePoolSize: 500,
+  rerankThreshold: 2.5,
+  rerankDebounceMs: 4000,
+} as const;
+
+export const recommendationWeightsConfigSchema = z.object({
+  eventWeights: z.object({
+    watchOver50: z.number().min(-20).max(20),
+    completion: z.number().min(-20).max(20),
+    replay: z.number().min(-20).max(20).optional(),
+    like: z.number().min(-20).max(20),
+    unlike: z.number().min(-20).max(20).optional(),
+    comment: z.number().min(-20).max(20),
+    save: z.number().min(-20).max(20),
+    unsave: z.number().min(-20).max(20).optional(),
+    share: z.number().min(-20).max(20),
+    followFromPost: z.number().min(-20).max(20).optional(),
+    unfollow: z.number().min(-20).max(20).optional(),
+    profileView: z.number().min(-20).max(20).optional(),
+    hashtagClick: z.number().min(-20).max(20).optional(),
+    topicClick: z.number().min(-20).max(20).optional(),
+    searchClick: z.number().min(-20).max(20).optional(),
+    quickSkip: z.number().min(-20).max(20),
+    notInterested: z.number().min(-20).max(20),
+    reportContent: z.number().min(-20).max(20).optional(),
+  }),
+  rankingWeights: z.object({
+    interestMatch: z.number().min(0).max(1),
+    hashtagMatch: z.number().min(0).max(1).optional(),
+    authorAffinity: z.number().min(0).max(1),
+    recency: z.number().min(0).max(1),
+    engagementRate: z.number().min(0).max(1),
+    isFollowing: z.number().min(0).max(1),
+    negativePenalty: z.number().min(0).max(2).optional(),
+  }),
+  halfLifeDays: z.number().min(1).max(365),
+  recencyHalfLifeHours: z.number().min(1).max(720).optional(),
+  shortTermWeight: z.number().min(0).max(1).optional(),
+  shortTermHalfLifeMinutes: z.number().min(5).max(1440).optional(),
+  maxPerAuthorPerPage: z.number().int().min(1).max(10),
+  explorationRatio: z.number().min(0).max(0.5),
+  candidatePoolSize: z.number().int().min(50).max(2000),
+  rerankThreshold: z.number().min(0.5).max(50).optional(),
+  rerankDebounceMs: z.number().int().min(1000).max(60000).optional(),
+});
+
+export type RecommendationWeightsConfigInput = z.infer<typeof recommendationWeightsConfigSchema>;
+
+
+
 
 

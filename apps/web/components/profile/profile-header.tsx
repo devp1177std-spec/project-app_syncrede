@@ -1,24 +1,16 @@
 'use client';
 
 import React from 'react';
-import Image from 'next/image';
 import { ChevronLeft, MoreVertical, Check } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { UserProfileResponse } from '@social/types';
+import { AppImage } from '@/components/ui/app-image';
+import { UserAvatar } from '@/components/ui/user-avatar';
+import { isRenderableImageUrl } from '@/lib/media-url';
 
 interface ProfileHeaderProps {
   profile: UserProfileResponse;
   onOpenMore: () => void;
-}
-
-function isImageUrl(value?: string | null): boolean {
-  if (!value) return false;
-  return (
-    value.startsWith('http://') ||
-    value.startsWith('https://') ||
-    value.startsWith('/') ||
-    value.startsWith('data:image/')
-  );
 }
 
 export function ProfileHeader({
@@ -26,7 +18,8 @@ export function ProfileHeader({
   onOpenMore,
 }: ProfileHeaderProps) {
   const router = useRouter();
-  const hasCoverImage = isImageUrl(profile.cover);
+  const hasCoverImage =
+    !profile.cover?.startsWith('linear-gradient') && isRenderableImageUrl(profile.cover);
   const coverGradient =
     !hasCoverImage && profile.cover?.startsWith('linear-gradient')
       ? profile.cover
@@ -40,6 +33,14 @@ export function ProfileHeader({
     ? `${profile.avatarCrop.x * 100}% ${profile.avatarCrop.y * 100}%`
     : '50% 50%';
 
+  const coverDecorativeFallback = (
+    <>
+      <div className="absolute -top-12 -left-12 w-48 h-48 bg-white/15 rounded-full blur-2xl pointer-events-none" />
+      <div className="absolute top-8 right-6 w-32 h-16 bg-cyan-300/25 rounded-full blur-xl pointer-events-none" />
+      <div className="absolute -bottom-8 left-1/3 w-40 h-20 bg-blue-900/20 rounded-full blur-lg pointer-events-none" />
+    </>
+  );
+
   return (
     <div className="w-full relative flex flex-col items-center">
       {/* Cover Banner (Image with focal point or decorative gradient) */}
@@ -48,19 +49,19 @@ export function ProfileHeader({
         style={coverGradient ? { backgroundImage: coverGradient } : undefined}
       >
         {hasCoverImage && profile.cover ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
+          <AppImage
             src={profile.cover}
             alt={`${profile.displayName || profile.username} cover`}
+            priority
+            showSkeleton
+            objectFit="cover"
+            objectPosition={coverPosition}
+            wrapperClassName="!absolute inset-0"
             className="absolute inset-0 w-full h-full object-cover"
-            style={{ objectPosition: coverPosition }}
+            fallback={coverDecorativeFallback}
           />
         ) : (
-          <>
-            <div className="absolute -top-12 -left-12 w-48 h-48 bg-white/15 rounded-full blur-2xl pointer-events-none" />
-            <div className="absolute top-8 right-6 w-32 h-16 bg-cyan-300/25 rounded-full blur-xl pointer-events-none" />
-            <div className="absolute -bottom-8 left-1/3 w-40 h-20 bg-blue-900/20 rounded-full blur-lg pointer-events-none" />
-          </>
+          coverDecorativeFallback
         )}
 
         {/* Top Navigation Row */}
@@ -91,23 +92,16 @@ export function ProfileHeader({
       <div className="relative -mt-12 xs:-mt-14 md:-mt-16 z-20 flex flex-col items-center">
         <div className="relative">
           <div className="w-20 h-20 xs:w-24 xs:h-24 md:w-28 md:h-28 rounded-full border-4 border-white shadow-md overflow-hidden bg-slate-100 flex items-center justify-center">
-            {profile.avatar ? (
-              <Image
-                src={profile.avatar}
-                alt={profile.displayName || profile.username}
-                width={96}
-                height={96}
-                sizes="96px"
-                quality={80}
-                priority
-                className="w-full h-full object-cover"
-                style={{ objectPosition: avatarPosition }}
-              />
-            ) : (
-              <div className="w-full h-full bg-gradient-to-tr from-slate-200 to-slate-100 flex items-center justify-center text-slate-400 font-bold text-2xl">
-                {profile.displayName?.charAt(0).toUpperCase() || 'U'}
-              </div>
-            )}
+            <UserAvatar
+              src={profile.avatar}
+              name={profile.displayName || profile.username}
+              alt={profile.displayName || profile.username}
+              size={112}
+              priority
+              showSkeleton
+              objectPosition={avatarPosition}
+              fallbackClassName="text-2xl text-slate-400"
+            />
           </div>
 
           {profile.isOnline && (

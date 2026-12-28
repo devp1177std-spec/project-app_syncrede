@@ -17,6 +17,7 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ['firebase-admin', 'ws'],
   compress: true,
   poweredByHeader: false,
+  devIndicators: false,
   experimental: {
     optimizePackageImports: ['lucide-react'],
   },
@@ -41,6 +42,10 @@ const nextConfig: NextConfig = {
       {
         protocol: 'http',
         hostname: 'localhost',
+      },
+      {
+        protocol: 'http',
+        hostname: '127.0.0.1',
       },
     ],
   },

@@ -23,6 +23,8 @@ import {
 import { Spinner } from '@/components/ui/spinner';
 import { ToastBanner } from '@/components/ui/toast-banner';
 import { VerifiedBadge } from '@/components/ui/verified-badge';
+import { UserAvatar } from '@/components/ui/user-avatar';
+import { resolveMediaUrl } from '@/lib/media-url';
 import {
   USER_STORIES,
   UserStoryGroup,
@@ -139,9 +141,9 @@ export function StoryViewer({
             id: g.id,
             username: g.username,
             displayName: g.displayName,
-            avatarUrl: g.avatarUrl || '/images/default-avatar.png',
+            avatarUrl: g.avatarUrl || '',
             isVerified: g.isVerified,
-            image: g.image || g.stories[0]?.mediaUrl || '/images/default-avatar.png',
+            image: g.image || g.stories[0]?.mediaUrl || g.avatarUrl || '',
             hasUnseen: g.hasUnseen,
             stories: g.stories.map((s) => ({
               id: s.id,
@@ -176,9 +178,9 @@ export function StoryViewer({
                   id: uGroup.id,
                   username: uGroup.username,
                   displayName: uGroup.displayName,
-                  avatarUrl: uGroup.avatarUrl || '/images/default-avatar.png',
+                  avatarUrl: uGroup.avatarUrl || '',
                   isVerified: uGroup.isVerified,
-                  image: uGroup.image || uGroup.stories[0]?.mediaUrl || '/images/default-avatar.png',
+                  image: uGroup.image || uGroup.stories[0]?.mediaUrl || uGroup.avatarUrl || '',
                   hasUnseen: uGroup.hasUnseen,
                   stories: uGroup.stories.map((s) => ({
                     id: s.id,
@@ -811,8 +813,8 @@ export function StoryViewer({
       <div
         className="hidden md:block absolute inset-0 pointer-events-none opacity-25 filter blur-3xl scale-125 transition-all duration-700"
         style={{
-          backgroundImage: currentStory.mediaUrl
-            ? `url(${currentStory.mediaUrl})`
+          backgroundImage: resolveMediaUrl(currentStory.mediaUrl)
+            ? `url(${resolveMediaUrl(currentStory.mediaUrl)})`
             : isFallbackBgImage
               ? fallbackBg
               : undefined,
@@ -840,13 +842,15 @@ export function StoryViewer({
           className="hidden md:flex flex-col items-center gap-2 absolute left-3 lg:left-10 z-30 group p-2.5 lg:p-3 rounded-2xl hover:bg-white/5 active:scale-95 transition max-w-[130px]"
           aria-label={`View @${prevUser.username}'s stories`}
         >
-          <div className="w-11 h-11 lg:w-12 lg:h-12 rounded-full border-2 border-blue-500/60 p-0.5 group-hover:border-blue-400 group-hover:scale-105 transition">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={prevUser.avatarUrl}
-              alt={prevUser.username}
-              className="w-full h-full rounded-full object-cover"
-            />
+          <div className="w-11 h-11 lg:w-12 lg:h-12 rounded-full border-2 border-blue-500/60 p-0.5 overflow-hidden group-hover:border-blue-400 group-hover:scale-105 transition">
+            <div className="w-full h-full rounded-full overflow-hidden">
+              <UserAvatar
+                src={prevUser.avatarUrl}
+                name={prevUser.displayName || prevUser.username}
+                alt={prevUser.username}
+                fallbackClassName="text-xs bg-slate-800 text-white"
+              />
+            </div>
           </div>
           <div className="flex items-center gap-1 text-slate-400 group-hover:text-white text-xs font-medium max-w-full">
             <ChevronLeft className="w-4 h-4 shrink-0" />
@@ -863,13 +867,15 @@ export function StoryViewer({
           className="hidden md:flex flex-col items-center gap-2 absolute right-3 lg:right-10 z-30 group p-2.5 lg:p-3 rounded-2xl hover:bg-white/5 active:scale-95 transition max-w-[130px]"
           aria-label={`View @${nextUser.username}'s stories`}
         >
-          <div className="w-11 h-11 lg:w-12 lg:h-12 rounded-full border-2 border-blue-500/60 p-0.5 group-hover:border-blue-400 group-hover:scale-105 transition">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={nextUser.avatarUrl}
-              alt={nextUser.username}
-              className="w-full h-full rounded-full object-cover"
-            />
+          <div className="w-11 h-11 lg:w-12 lg:h-12 rounded-full border-2 border-blue-500/60 p-0.5 overflow-hidden group-hover:border-blue-400 group-hover:scale-105 transition">
+            <div className="w-full h-full rounded-full overflow-hidden">
+              <UserAvatar
+                src={nextUser.avatarUrl}
+                name={nextUser.displayName || nextUser.username}
+                alt={nextUser.username}
+                fallbackClassName="text-xs bg-slate-800 text-white"
+              />
+            </div>
           </div>
           <div className="flex items-center gap-1 text-slate-400 group-hover:text-white text-xs font-medium max-w-full">
             <span className="truncate">@{nextUser.username}</span>
@@ -891,7 +897,7 @@ export function StoryViewer({
             currentStory.mediaType === 'video' ? (
               <video
                 ref={videoRef}
-                src={currentStory.mediaUrl}
+                src={resolveMediaUrl(currentStory.mediaUrl)}
                 autoPlay
                 playsInline
                 muted={isMuted}
@@ -909,7 +915,7 @@ export function StoryViewer({
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 key={currentStory.id}
-                src={currentStory.mediaUrl}
+                src={resolveMediaUrl(currentStory.mediaUrl)}
                 alt={currentStory.caption || `@${currentUserGroup.username}'s story`}
                 ref={(img) => {
                   if (img && img.complete && img.naturalWidth > 0 && mediaLoading) {
@@ -1194,26 +1200,28 @@ export function StoryViewer({
               </button>
 
               <Link
-                href={`/profile/${currentUserGroup.username}`}
+                href={`/profile/${encodeURIComponent(currentUserGroup.username || currentUserGroup.userId || '')}`}
                 onClick={(e) => e.stopPropagation()}
                 className="w-9 h-9 rounded-full ring-2 ring-blue-500 overflow-hidden shrink-0 hover:scale-105 active:scale-95 transition"
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
+                <UserAvatar
                   src={currentUserGroup.avatarUrl}
+                  name={currentUserGroup.displayName || currentUserGroup.username}
                   alt={currentUserGroup.displayName}
-                  className="w-full h-full object-cover"
+                  fallbackClassName="text-xs bg-slate-800 text-white"
                 />
               </Link>
 
               <div className="flex flex-col min-w-0">
                 <div className="flex items-center gap-1.5 leading-none">
                   <Link
-                    href={`/profile/${currentUserGroup.username}`}
+                    href={`/profile/${encodeURIComponent(currentUserGroup.username || currentUserGroup.userId || '')}`}
                     onClick={(e) => e.stopPropagation()}
                     className="text-white text-xs font-bold hover:underline truncate"
                   >
-                    {currentUserGroup.username}
+                    {currentUserGroup.username && currentUserGroup.username !== currentUserGroup.userId
+                      ? currentUserGroup.username
+                      : currentUserGroup.displayName || 'User'}
                   </Link>
 
                   {currentUserGroup.isVerified && <VerifiedBadge className="text-blue-500" />}

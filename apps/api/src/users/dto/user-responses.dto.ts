@@ -111,8 +111,11 @@ export class UserGridPostItemDto {
   @ApiProperty({ example: 'https://cdn.example.com/media/thumb1.webp', nullable: true })
   thumbUrl: string | null;
 
-  @ApiProperty({ enum: ['IMAGE', 'VIDEO', 'ALBUM'], example: 'IMAGE' })
-  type: 'IMAGE' | 'VIDEO' | 'ALBUM';
+  @ApiProperty({
+    enum: ['IMAGE', 'VIDEO', 'ALBUM', 'TEXT', 'POLL', 'REEL', 'LIVE'],
+    example: 'IMAGE',
+  })
+  type: 'IMAGE' | 'VIDEO' | 'ALBUM' | 'TEXT' | 'POLL' | 'REEL' | 'LIVE';
 
   @ApiProperty({ example: 3, description: 'Total number of media files in this post' })
   mediaCount: number;
@@ -122,6 +125,51 @@ export class UserGridPostItemDto {
 
   @ApiProperty({ example: 18 })
   commentCount: number;
+
+  @ApiPropertyOptional({ example: 7 })
+  shareCount?: number;
+
+  @ApiPropertyOptional({ example: 1204 })
+  viewCount?: number;
+
+  @ApiPropertyOptional({ example: 'Sunset architecture walk', nullable: true })
+  caption?: string | null;
+
+  @ApiPropertyOptional({ example: 15000, nullable: true })
+  durationMs?: number | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  background?: Record<string, unknown> | null;
+
+  @ApiPropertyOptional({ enum: ['UPLOADING', 'PROCESSING', 'READY', 'FAILED'] })
+  processingStatus?: 'UPLOADING' | 'PROCESSING' | 'READY' | 'FAILED';
+
+  @ApiPropertyOptional({ type: () => Object, nullable: true })
+  author?: {
+    id: string;
+    username: string;
+    displayName: string;
+    avatarUrl: string | null;
+    isVerified: boolean;
+  };
+
+  @ApiPropertyOptional({ type: () => Array })
+  media?: Array<{
+    id?: string;
+    url: string;
+    thumbnailUrl?: string | null;
+    type: 'IMAGE' | 'VIDEO';
+    width?: number | null;
+    height?: number | null;
+    durationMs?: number | null;
+    order?: number;
+  }>;
+
+  @ApiPropertyOptional({ type: () => Object, nullable: true })
+  poll?: Record<string, unknown> | null;
+
+  @ApiPropertyOptional({ type: () => Object, nullable: true })
+  liveSession?: Record<string, unknown> | null;
 
   @ApiProperty({ example: '2026-10-06T15:30:00.000Z' })
   createdAt: string;
@@ -179,6 +227,25 @@ export class FollowListResponseDto {
   hasMore: boolean;
 }
 
+export class UserSearchItemDto extends FollowUserItemDto {
+  @ApiProperty({ example: false })
+  isPrivate: boolean;
+
+  @ApiProperty({ example: 1420 })
+  followerCount: number;
+}
+
+export class UserSearchResponseDto {
+  @ApiProperty({ type: () => [UserSearchItemDto] })
+  items: UserSearchItemDto[];
+
+  @ApiPropertyOptional({ example: 'cuid_user456' })
+  nextCursor?: string;
+
+  @ApiProperty({ example: true })
+  hasMore: boolean;
+}
+
 export class FollowActionResultDto {
   @ApiProperty({ enum: ['FOLLOWING', 'REQUESTED', 'NONE'], example: 'FOLLOWING' })
   status: 'FOLLOWING' | 'REQUESTED' | 'NONE';
@@ -190,6 +257,12 @@ export class FollowActionResultDto {
     isFollowing: boolean;
     requested: boolean;
   };
+
+  @ApiPropertyOptional({ example: 1421, description: 'Updated follower count for target user' })
+  followerCount?: number;
+
+  @ApiPropertyOptional({ example: 381, description: 'Updated following count for actor user' })
+  followingCount?: number;
 }
 
 export class FollowRequestItemDto {

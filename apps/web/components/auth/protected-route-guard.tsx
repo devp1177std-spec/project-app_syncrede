@@ -21,17 +21,29 @@ export function ProtectedRouteGuard({
   children,
 }: ProtectedRouteGuardProps) {
   const pathname = usePathname() || '/';
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, isProfileSynced, user } = useAuth();
   const isPublic = isPublicAppRoute(pathname);
   const canAccess = isPublic || hasSessionCookie || isAuthenticated;
+  const needsUsername =
+    isAuthenticated &&
+    Boolean(isProfileSynced) &&
+    !isLoading &&
+    Boolean(user) &&
+    (!user?.username || !user.username.trim()) &&
+    pathname !== '/create-profile';
 
   useEffect(() => {
+    if (needsUsername && typeof window !== 'undefined') {
+      window.location.replace('/create-profile');
+      return;
+    }
+
     if (isPublic) return;
 
     if (!canAccess && !isLoading && typeof window !== 'undefined') {
       window.location.replace('/login');
     }
-  }, [isPublic, canAccess, isLoading]);
+  }, [isPublic, canAccess, isLoading, needsUsername]);
 
   useEffect(() => {
     if (isPublic || typeof window === 'undefined') return;
@@ -45,6 +57,10 @@ export function ProtectedRouteGuard({
     window.addEventListener('pageshow', handlePageShow);
     return () => window.removeEventListener('pageshow', handlePageShow);
   }, [isPublic]);
+
+  if (needsUsername) {
+    return <PageLoader label="Completing your profile setup..." />;
+  }
 
   if (!isPublic && !canAccess) {
     return <PageLoader label="Redirecting to login..." />;

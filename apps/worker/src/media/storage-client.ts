@@ -64,8 +64,7 @@ export function buildPublicUrlForKey(fileKey: string, useS3PublicUrl: boolean, s
   if (useS3PublicUrl && s3PublicBase) {
     return `${s3PublicBase.replace(/\/$/, '')}/${cleanKey}`;
   }
-  const apiBase = (process.env.API_URL || 'http://localhost:4000').replace(/\/$/, '');
-  return `${apiBase}/api/storage/files/${cleanKey}`;
+  return `/api/storage/files/${cleanKey}`;
 }
 
 export async function downloadMediaToTemp(

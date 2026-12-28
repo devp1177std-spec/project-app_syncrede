@@ -30,6 +30,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { LiveService } from './live.service';
 import {
   CreateLiveCommentDto,
+  EndLiveDto,
   GetLiveCommentsQueryDto,
   LiveCommentResponseSwaggerDto,
   LiveSessionResponseDto,
@@ -86,8 +87,9 @@ export class LiveController {
   async endLive(
     @Param('id') liveId: string,
     @CurrentUser() user: any,
+    @Body() dto?: EndLiveDto,
   ): Promise<LiveSessionDto> {
-    return this.liveService.endLive(liveId, user.id, user.role);
+    return this.liveService.endLive(liveId, user.id, user.role, dto);
   }
 
   @Post(':id/token')

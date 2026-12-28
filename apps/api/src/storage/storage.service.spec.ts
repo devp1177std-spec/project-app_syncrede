@@ -268,4 +268,39 @@ describe('StorageService', () => {
     expect(moduleRef.get(AuthGuard)).toBeInstanceOf(AuthGuard);
     await moduleRef.close();
   });
+
+  it('accepts recorded story videos when busboy falls back to text/plain or video/x-matroska, while rejecting invalid text/plain', async () => {
+    const mp4Header = Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32]);
+    const webmHeader = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+
+    const mp4Fallback = await controller.uploadDirect(
+      { id: 'user_abc' },
+      { originalname: 'story.mp4', mimetype: 'text/plain', buffer: mp4Header },
+      'story',
+    );
+    expect(mp4Fallback.success).toBe(true);
+    expect(mp4Fallback.data?.mimetype).toBe('video/mp4');
+    if (mp4Fallback.data?.fileKey) {
+      await service.deleteFile(mp4Fallback.data.fileKey);
+    }
+
+    const matroskaFallback = await controller.uploadDirect(
+      { id: 'user_abc' },
+      { originalname: 'story.webm', mimetype: 'video/x-matroska', buffer: webmHeader },
+      'story',
+    );
+    expect(matroskaFallback.success).toBe(true);
+    expect(matroskaFallback.data?.mimetype).toBe('video/webm');
+    if (matroskaFallback.data?.fileKey) {
+      await service.deleteFile(matroskaFallback.data.fileKey);
+    }
+
+    const actualText = await controller.uploadDirect(
+      { id: 'user_abc' },
+      { originalname: 'notes.txt', mimetype: 'text/plain', buffer: Buffer.from('just plain text') },
+      'story',
+    );
+    expect(actualText.success).toBe(false);
+    expect(actualText.error?.code).toBe('UNSUPPORTED_MIME_TYPE');
+  });
 });

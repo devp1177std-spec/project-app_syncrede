@@ -5,6 +5,7 @@ import { Move, User } from 'lucide-react';
 import { AvatarCrop, CoverFocal } from '@social/types';
 import { Spinner } from '@/components/ui/spinner';
 import { formatAvatarCropSummary } from '@/components/image-cropper-modal';
+import { AppImage } from '@/components/ui/app-image';
 
 interface VisualsFieldsProps {
   coverUrl: string | null;
@@ -127,15 +128,16 @@ export function VisualsFields({
           } bg-gradient-to-br from-sky-400 via-blue-600 to-blue-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]`}
         >
           {coverUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
+            <AppImage
               src={coverUrl}
               alt="Cover preview"
               draggable={false}
+              objectFit="cover"
+              objectPosition={`${coverFocal.x * 100}% ${coverFocal.y * 100}%`}
               className="w-full h-full object-cover pointer-events-none"
-              style={{
-                objectPosition: `${coverFocal.x * 100}% ${coverFocal.y * 100}%`,
-              }}
+              fallback={
+                <div className="absolute inset-0 bg-gradient-to-br from-sky-400 via-blue-600 to-indigo-700 opacity-95" />
+              }
             />
           ) : (
             <div className="absolute inset-0 bg-gradient-to-br from-sky-400 via-blue-600 to-indigo-700 opacity-95" />
@@ -191,11 +193,12 @@ export function VisualsFields({
         <div className="w-full bg-[#F1F3F7] rounded-[16px] p-[14px] flex items-center gap-[14px]">
           <div className="relative w-[72px] h-[72px] rounded-full overflow-hidden bg-slate-200 border-2 border-white shadow-xs shrink-0 flex items-center justify-center">
             {avatarUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
+              <AppImage
                 src={avatarUrl}
                 alt="Circular avatar preview"
+                objectFit="cover"
                 className="w-full h-full object-cover"
+                fallback={<User className="w-8 h-8 text-slate-400" />}
               />
             ) : (
               <User className="w-8 h-8 text-slate-400" />

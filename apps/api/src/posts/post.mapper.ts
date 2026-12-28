@@ -2,8 +2,10 @@ import type Redis from 'ioredis';
 import {
   FeedPostDto,
   FeedTypeFilter,
+  LiveStatus,
   MediaProcessingStatus,
   PostCommentDto,
+  PostLiveSessionDto,
   PostPollDto,
   PostType,
   PostVisibility,
@@ -26,6 +28,32 @@ export async function invalidatePublicFeedCache(redis?: Redis | null): Promise<v
   } catch {
     // Non-fatal cache invalidation error
   }
+}
+
+export function mapLiveSessionToDto(liveSession: any): PostLiveSessionDto | null {
+  if (!liveSession) return null;
+  return {
+    id: liveSession.id,
+    hostId: liveSession.hostId,
+    title: liveSession.title ?? null,
+    status: liveSession.status as LiveStatus,
+    roomName: liveSession.roomName,
+    provider: liveSession.provider,
+    thumbnailUrl: liveSession.thumbnailUrl ?? null,
+    playbackUrl: liveSession.playbackUrl ?? null,
+    recordingUrl: liveSession.recordingUrl ?? null,
+    viewerCount: liveSession.viewerCount ?? 0,
+    peakViewerCount: liveSession.peakViewerCount ?? 0,
+    startedAt:
+      liveSession.startedAt instanceof Date
+        ? liveSession.startedAt.toISOString()
+        : liveSession.startedAt,
+    endedAt: liveSession.endedAt
+      ? liveSession.endedAt instanceof Date
+        ? liveSession.endedAt.toISOString()
+        : liveSession.endedAt
+      : null,
+  };
 }
 
 export function mapPollToDto(
@@ -57,7 +85,8 @@ export function mapPollToDto(
 
 export function mapCommentToDto(c: any): PostCommentDto {
   const u = c.user || {};
-  const username = u.username || `user_${String(c.userId).slice(0, 6)}`;
+  const id = u.id || c.userId;
+  const username = u.username || id;
   return {
     id: c.id,
     postId: c.postId,
@@ -66,9 +95,9 @@ export function mapCommentToDto(c: any): PostCommentDto {
     createdAt: c.createdAt instanceof Date ? c.createdAt.toISOString() : c.createdAt,
     updatedAt: c.updatedAt instanceof Date ? c.updatedAt.toISOString() : c.updatedAt,
     author: {
-      id: u.id || c.userId,
+      id,
       username,
-      displayName: u.displayUsername || u.name || username,
+      displayName: u.displayUsername || u.name || u.username || 'User',
       avatarUrl: u.image ?? null,
       isVerified: Boolean(u.isVerified),
     },
@@ -81,25 +110,49 @@ export function mapPostToDto(
   viewerState: { isFollowing: boolean; likedByMe: boolean; savedByMe: boolean },
 ): FeedPostDto {
   const author = p.author || {};
-  const username = author.username || `user_${String(p.authorId).slice(0, 6)}`;
+  const authorId = author.id || p.authorId;
+  const username = author.username || authorId;
 
   return {
     id: p.id,
     authorId: p.authorId,
     author: {
-      id: author.id || p.authorId,
+      id: authorId,
       username,
-      displayName: author.displayUsername || author.name || username,
+      displayName: author.displayUsername || author.name || author.username || 'User',
       avatarUrl: author.image ?? null,
       isVerified: Boolean(author.isVerified),
       location: author.location ?? null,
       isFollowing: viewerState.isFollowing,
+      isPrivate: Boolean(author.isPrivate),
+      followerCount: typeof author.followerCount === 'number' ? author.followerCount : 0,
     },
     type: p.type as PostType,
     visibility: (p.visibility || 'PUBLIC') as PostVisibility,
     caption: p.caption ?? null,
     location: p.location ?? null,
     tags: Array.isArray(p.tags) ? p.tags : [],
+    ...(Array.isArray(p.postTopics)
+      ? {
+          topics: p.postTopics
+            .map((pt: any) => pt?.topic)
+            .filter(Boolean)
+            .map((t: any) => ({
+              id: t.id,
+              slug: t.slug,
+              name: t.name,
+              isSystem: Boolean(t.isSystem),
+              sortOrder: t.sortOrder ?? 0,
+            })),
+        }
+      : {}),
+    ...(Array.isArray(p.postHashtags)
+      ? {
+          hashtags: p.postHashtags
+            .map((ph: any) => ph?.hashtag?.tag)
+            .filter((tag: unknown): tag is string => typeof tag === 'string' && tag.length > 0),
+        }
+      : {}),
     media: (p.media || []).map((m: any) => ({
       id: m.id,
       url: m.url,
@@ -122,6 +175,7 @@ export function mapPostToDto(
     processingStatus: (p.processingStatus || 'READY') as MediaProcessingStatus,
     processingError: p.processingError ?? null,
     poll: mapPollToDto(p.poll),
+    liveSession: mapLiveSessionToDto(p.liveSession),
     likeCount: p.likeCount ?? 0,
     commentCount: p.commentCount ?? 0,
     shareCount: p.shareCount ?? 0,

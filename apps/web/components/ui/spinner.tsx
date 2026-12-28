@@ -3,7 +3,7 @@ import { Loader2 } from 'lucide-react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
-const spinnerVariants = cva('animate-spin shrink-0', {
+const spinnerVariants = cva('animate-spin motion-reduce:animate-none shrink-0', {
   variants: {
     size: {
       xs: 'w-3 h-3',
@@ -14,6 +14,7 @@ const spinnerVariants = cva('animate-spin shrink-0', {
     tone: {
       default: 'text-current',
       primary: 'text-blue-600',
+      indigo: 'text-indigo-600',
       muted: 'text-slate-400',
       white: 'text-white',
     },
@@ -28,6 +29,7 @@ export interface SpinnerProps
   extends Omit<React.SVGAttributes<SVGSVGElement>, 'color'>,
     VariantProps<typeof spinnerVariants> {
   label?: string;
+  decorative?: boolean;
 }
 
 export function Spinner({
@@ -35,8 +37,19 @@ export function Spinner({
   size,
   tone,
   label = 'Loading',
+  decorative = false,
   ...props
 }: SpinnerProps) {
+  if (decorative) {
+    return (
+      <Loader2
+        aria-hidden="true"
+        className={cn(spinnerVariants({ size, tone, className }))}
+        {...props}
+      />
+    );
+  }
+
   return (
     <span
       role="status"

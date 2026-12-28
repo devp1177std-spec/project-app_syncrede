@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useContext } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
+import { QueryClientContext } from '@tanstack/react-query';
 import {
   Heart,
   MessageCircle,
@@ -22,15 +22,28 @@ import {
   ChevronLeft,
   ChevronRight,
   Music,
+  Radio,
 } from 'lucide-react';
-import type { Post } from '@/types/post';
+import type { CommentItem, Post } from '@/types/post';
+import { formatLiveEndedTimestamp, mapCommentDtoToItem } from '@/types/post';
+import { useVideoTelemetry } from '@/hooks/use-video-telemetry';
+import { apiClient } from '@/lib/api-client';
+import { applyPostEngagementUpdate } from '@/lib/post-engagement-sync';
+import { api } from '@/lib/api-client';
 import { VerifiedBadge } from '@/components/ui/verified-badge';
+import { AppImage } from '@/components/ui/app-image';
+import { UserAvatar } from '@/components/ui/user-avatar';
+import { resolveMediaUrl } from '@/lib/media-url';
+import { LiveFeedPlayer } from '@/components/live-feed-player';
+import { formatFollowersCount } from '@/lib/search-service';
 
 interface PostCardProps {
   post: Post;
   isPriority?: boolean;
+  isAuthenticated?: boolean;
   animatingHeart: boolean;
   isVideoActive?: boolean;
+  isFollowPending?: boolean;
   onVideoVisibilityChange?: (postId: string, isVisible: boolean) => void;
   onToggleLike: (postId: string) => void;
   onDoubleTap: (postId: string) => void;
@@ -43,13 +56,19 @@ interface PostCardProps {
   onRemove: (postId: string) => void;
   onDeletePost?: (postId: string) => void;
   onVotePoll?: (postId: string, optionId: string) => Promise<void> | void;
+  onJoinLive?: (post: Post) => void;
+  onCommentAdded?: (postId: string, comment: CommentItem) => void;
+  /** When true, shows up to 3 inline comments and an inline composer below the post (off on Home feed by default). */
+  showInlineComments?: boolean;
 }
 
 export const PostCard = React.memo(function PostCard({
   post,
   isPriority = false,
+  isAuthenticated = false,
   animatingHeart,
   isVideoActive = false,
+  isFollowPending = false,
   onVideoVisibilityChange,
   onToggleLike,
   onDoubleTap,
@@ -62,12 +81,84 @@ export const PostCard = React.memo(function PostCard({
   onRemove,
   onDeletePost,
   onVotePoll,
+  onJoinLive,
+  onCommentAdded,
+  showInlineComments = false,
 }: PostCardProps) {
+  const queryClient = useContext(QueryClientContext);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [dismissState, setDismissState] = useState<'idle' | 'overlay' | 'removing'>('idle');
   const [isMuted, setIsMuted] = useState(true);
   const [albumIndex, setAlbumIndex] = useState(0);
   const [votingOptionId, setVotingOptionId] = useState<string | null>(null);
+  const [inlineComments, setInlineComments] = useState<CommentItem[]>(post.comments ?? []);
+  const [inlineCommentCount, setInlineCommentCount] = useState<number>(post.commentCount ?? 0);
+  const [inlineCommentInput, setInlineCommentInput] = useState('');
+  const [isSubmittingInlineComment, setIsSubmittingInlineComment] = useState(false);
+  const [inlineCommentError, setInlineCommentError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setInlineComments(post.comments ?? []);
+  }, [post.id, post.comments]);
+
+  useEffect(() => {
+    setInlineCommentCount(post.commentCount ?? 0);
+  }, [post.id, post.commentCount]);
+
+  const handleInlineCommentSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const trimmed = inlineCommentInput.trim();
+    if (!trimmed || !isAuthenticated || isSubmittingInlineComment) return;
+
+    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const optimistic: CommentItem = {
+      id: tempId,
+      user: 'You',
+      text: trimmed,
+      timeAgo: 'Just now',
+    };
+
+    const prevComments = inlineComments;
+    const prevCount = inlineCommentCount;
+    const nextCount = prevCount + 1;
+
+    setInlineCommentError(null);
+    setIsSubmittingInlineComment(true);
+    setInlineCommentInput('');
+    setInlineComments((curr) => [optimistic, ...curr].slice(0, 3));
+    setInlineCommentCount(nextCount);
+
+    try {
+      const res = await apiClient.posts.addComment(post.id, { text: trimmed });
+      if (!res.success || !res.data) {
+        throw new Error(res.error?.message || 'Failed to post comment');
+      }
+
+      const created = mapCommentDtoToItem(res.data);
+      setInlineComments((curr) =>
+        [created, ...curr.filter((c) => c.id !== tempId && c.id !== created.id)].slice(0, 3),
+      );
+      onCommentAdded?.(post.id, created);
+
+      if (queryClient) {
+        applyPostEngagementUpdate(queryClient, {
+          postId: post.id,
+          commentCount: nextCount,
+        });
+        void queryClient.invalidateQueries({ queryKey: ['post-comments', post.id] });
+      }
+    } catch (err) {
+      setInlineComments(prevComments);
+      setInlineCommentCount(prevCount);
+      setInlineCommentInput(trimmed);
+      setInlineCommentError(
+        err instanceof Error ? err.message : 'Unable to post comment. Please try again.',
+      );
+    } finally {
+      setIsSubmittingInlineComment(false);
+    }
+  };
 
   const menuRef = useRef<HTMLDivElement | null>(null);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
@@ -77,6 +168,12 @@ export const PostCard = React.memo(function PostCard({
   const removeTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   const postType = post.type ?? 'IMAGE';
+  const isLivePost = postType === 'LIVE' || Boolean(post.liveSession);
+  const isLiveActive = isLivePost && post.liveSession?.status === 'LIVE';
+  const isLiveEnded = isLivePost && post.liveSession?.status === 'ENDED';
+  const liveEndedText = isLiveEnded
+    ? formatLiveEndedTimestamp(post.liveSession?.endedAt)
+    : null;
   const mediaList =
     post.media && post.media.length > 0
       ? post.media
@@ -143,6 +240,20 @@ export const PostCard = React.memo(function PostCard({
     };
   }, []);
 
+  const { attachVideo: attachFeedVideoTelemetry } = useVideoTelemetry({
+    postId: isVideoPost ? post.id : null,
+    feedSurface: postType === 'REEL' ? 'REELS' : 'HOME',
+    isVisible: isVideoActive,
+    isEnabled: isAuthenticated && isVideoPost,
+    sourceTab: 'for-you',
+  });
+
+  useEffect(() => {
+    if (isVideoPost) {
+      attachFeedVideoTelemetry(videoRef.current);
+    }
+  }, [attachFeedVideoTelemetry, isVideoPost, isVideoActive]);
+
   // Observe video visibility so only one visible video/reel plays at a time
   useEffect(() => {
     if (!isVideoPost || !onVideoVisibilityChange) return;
@@ -199,6 +310,7 @@ export const PostCard = React.memo(function PostCard({
     if (dismissState !== 'idle') return;
     setIsMenuOpen(false);
     setDismissState('overlay');
+    api.posts.notInterested(post.id).catch(() => {});
 
     // After 3 seconds, smoothly remove only that selected post from the feed
     dismissTimerRef.current = setTimeout(() => {
@@ -274,12 +386,16 @@ export const PostCard = React.memo(function PostCard({
               <button
                 key={option.id}
                 type="button"
-                disabled={showResults || votingOptionId !== null}
+                disabled={isExpiredOrClosed || isSelected || votingOptionId !== null}
                 onClick={() => handleVote(option.id)}
                 aria-label={
                   showResults
                     ? `Poll option ${option.text}: ${percentage}% (${option.voteCount} votes)${
-                        isSelected ? ', selected' : ''
+                        isSelected
+                          ? ', selected'
+                          : !isExpiredOrClosed
+                            ? ', click to change vote'
+                            : ''
                       }`
                     : `Vote for ${option.text}`
                 }
@@ -287,7 +403,7 @@ export const PostCard = React.memo(function PostCard({
                 className={`relative w-full text-left rounded-xl border px-3.5 py-2.5 overflow-hidden transition-all ${
                   isSelected
                     ? 'border-blue-500 bg-white'
-                    : showResults
+                    : isExpiredOrClosed
                       ? 'border-slate-200 bg-white/80'
                       : 'border-slate-200 bg-white hover:border-blue-400 hover:bg-blue-50/30 active:scale-[0.99]'
                 } disabled:cursor-default`}
@@ -336,6 +452,23 @@ export const PostCard = React.memo(function PostCard({
   };
 
   const renderMediaSection = () => {
+    // 0. LIVE stream post card (inline live broadcast or replay/ended state)
+    if (isLivePost && post.liveSession) {
+      const liveTitle =
+        post.liveSession.title || post.caption || `${post.author.displayName}'s Live Stream`;
+
+      return (
+        <LiveFeedPlayer
+          postId={post.id}
+          liveSession={post.liveSession}
+          title={liveTitle}
+          isAuthenticated={isAuthenticated}
+          onDoubleTap={() => onDoubleTap(post.id)}
+          onExpandLive={onJoinLive ? () => onJoinLive(post) : undefined}
+        />
+      );
+    }
+
     // 1. TEXT-only hero body
     if (postType === 'TEXT') {
       const bgStyle = post.background?.value ? { background: post.background.value } : undefined;
@@ -395,8 +528,8 @@ export const PostCard = React.memo(function PostCard({
           {currentItem.url && !isProcessing && !isFailed ? (
             <video
               ref={videoRef}
-              src={currentItem.url}
-              poster={currentItem.thumbnailUrl || undefined}
+              src={resolveMediaUrl(currentItem.url)}
+              poster={resolveMediaUrl(currentItem.thumbnailUrl) || undefined}
               preload="metadata"
               playsInline
               loop
@@ -408,11 +541,13 @@ export const PostCard = React.memo(function PostCard({
           ) : (
             <div className="w-full h-72 flex flex-col items-center justify-center gap-2 text-white/80 px-6 text-center bg-slate-900">
               {currentItem.thumbnailUrl && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
+                <AppImage
                   src={currentItem.thumbnailUrl}
                   alt={post.mediaAlt}
+                  showSkeleton={false}
+                  objectFit="cover"
                   className="absolute inset-0 w-full h-full object-cover opacity-30"
+                  fallback={null}
                 />
               )}
               <div className="relative z-10 flex flex-col items-center gap-2">
@@ -495,16 +630,16 @@ export const PostCard = React.memo(function PostCard({
         className="w-full relative overflow-hidden bg-slate-100 cursor-pointer"
         onDoubleClick={() => onDoubleTap(post.id)}
       >
-        <Image
+        <AppImage
           src={currentItem.url}
           alt={post.mediaAlt}
           width={currentItem.width ?? post.mediaWidth ?? 800}
           height={currentItem.height ?? post.mediaHeight ?? 533}
-          sizes="(max-width: 767px) 100vw, 630px"
-          quality={isPriority ? 80 : 75}
           priority={isPriority}
-          loading={isPriority ? 'eager' : 'lazy'}
+          showSkeleton
+          objectFit="cover"
           className="w-full h-auto max-h-[460px] md:max-h-[540px] object-cover block"
+          wrapperClassName="w-full min-h-[200px]"
         />
 
         {/* Album carousel navigation */}
@@ -562,23 +697,60 @@ export const PostCard = React.memo(function PostCard({
           : 'pt-2 pb-4 md:rounded-2xl md:border md:border-slate-100 md:shadow-card'
       }`}
     >
+      {/* 0. Live Stream Status Header */}
+      {isLivePost && (
+        <div
+          data-testid={`post-live-header-${post.id}`}
+          className="px-3 xs:px-4 pt-1 pb-1.5 flex items-center justify-between gap-2"
+        >
+          <div className="flex items-center gap-2 flex-wrap">
+            <span
+              data-testid={`post-live-badge-${post.id}`}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider ${
+                isLiveActive
+                  ? 'bg-rose-600 text-white shadow-xs'
+                  : 'bg-rose-100 text-rose-700 border border-rose-200'
+              }`}
+            >
+              <Radio className={`w-3 h-3 ${isLiveActive ? 'animate-pulse' : ''}`} />
+              <span>LIVE</span>
+            </span>
+
+            {isLiveActive ? (
+              <span className="text-xs font-medium text-rose-600">
+                Streaming now
+                {typeof post.liveSession?.viewerCount === 'number' &&
+                post.liveSession.viewerCount > 0
+                  ? ` · ${post.liveSession.viewerCount} watching`
+                  : ''}
+              </span>
+            ) : liveEndedText ? (
+              <span
+                data-testid={`post-live-ended-at-${post.id}`}
+                className="text-xs font-medium text-slate-500"
+              >
+                {liveEndedText}
+              </span>
+            ) : null}
+          </div>
+        </div>
+      )}
+
       {/* 1. Post Author Header */}
       <div className="px-3 xs:px-4 py-2 flex items-center justify-between gap-2">
         <Link
-          href={`/profile/${post.author.username}`}
+          href={`/profile/${encodeURIComponent(post.author.username || post.author.id || '')}`}
           className="flex items-center gap-2.5 group min-w-0 flex-1"
         >
           {/* Creator circle avatar */}
           <div className="w-8 h-8 rounded-full overflow-hidden border border-slate-100 group-hover:ring-2 group-hover:ring-blue-500/30 transition-all shrink-0">
-            <Image
-              src={post.author.avatarUrl || '/images/default-avatar.png'}
-              alt={post.author.displayName}
-              width={32}
-              height={32}
-              sizes="32px"
-              quality={75}
-              loading={isPriority ? 'eager' : 'lazy'}
-              className="w-full h-full object-cover"
+            <UserAvatar
+              src={post.author.avatarUrl}
+              name={post.author.displayName || post.author.username}
+              alt={post.author.displayName || post.author.username}
+              size={32}
+              priority={isPriority}
+              fallbackClassName="text-[11px] text-slate-500"
             />
           </div>
 
@@ -598,6 +770,14 @@ export const PostCard = React.memo(function PostCard({
                 </>
               )}
               <span className="shrink-0">{post.timeAgo}</span>
+              {typeof post.author.followerCount === 'number' && (
+                <>
+                  <span className="shrink-0">•</span>
+                  <span className="shrink-0" data-testid={`post-author-followers-${post.id}`}>
+                    {formatFollowersCount(post.author.followerCount)} followers
+                  </span>
+                </>
+              )}
             </div>
           </div>
         </Link>
@@ -607,8 +787,10 @@ export const PostCard = React.memo(function PostCard({
           {!post.isOwner && (
             <button
               type="button"
+              disabled={isFollowPending}
               onClick={() => onToggleFollow(post.author.username)}
-              className={`text-[11px] font-semibold px-2.5 py-1 rounded-full transition ${
+              aria-pressed={post.author.isFollowing}
+              className={`text-[11px] font-semibold px-2.5 py-1 rounded-full transition disabled:opacity-60 ${
                 post.author.isFollowing
                   ? 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                   : 'bg-blue-50 text-blue-600 hover:bg-blue-100'
@@ -702,7 +884,10 @@ export const PostCard = React.memo(function PostCard({
 
           <button
             type="button"
-            onClick={() => onOpenComments(post)}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenComments(post);
+            }}
             className="hover:opacity-80 active:scale-110 transition-transform"
             aria-label="Comment on post"
           >
@@ -749,10 +934,12 @@ export const PostCard = React.memo(function PostCard({
         {postType !== 'TEXT' && post.caption && (
           <p className="text-xs text-slate-800 leading-relaxed break-words">
             <Link
-              href={`/profile/${post.author.username}`}
+              href={`/profile/${encodeURIComponent(post.author.username || post.author.id || '')}`}
               className="font-bold text-slate-900 mr-1.5 hover:text-blue-600"
             >
-              {post.author.username}
+              {post.author.username && post.author.username !== post.author.id
+                ? post.author.username
+                : post.author.displayName || 'User'}
             </Link>
             {post.caption}
           </p>
@@ -772,14 +959,130 @@ export const PostCard = React.memo(function PostCard({
           </div>
         )}
 
-        {post.commentCount > 0 && (
+        {/* Inline Recent Comments (only when explicitly enabled via showInlineComments) */}
+        {showInlineComments && inlineComments.length > 0 && (
+          <div
+            data-testid={`post-inline-comments-${post.id}`}
+            className="pt-2 space-y-2"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {inlineComments.slice(0, 3).map((comment) => {
+              const handle = comment.user;
+              const isTemp = comment.id.startsWith('temp-');
+              const initial = (handle || 'U').trim().charAt(0).toUpperCase();
+              const resolvedAvatar = resolveMediaUrl(comment.avatarUrl);
+              return (
+                <div
+                  key={comment.id}
+                  data-testid={`post-inline-comment-${comment.id}`}
+                  className={`flex items-start gap-2 text-xs leading-relaxed ${
+                    isTemp ? 'opacity-70' : ''
+                  }`}
+                >
+                  {resolvedAvatar ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={resolvedAvatar}
+                      alt={handle}
+                      className="w-6 h-6 rounded-full object-cover border border-slate-100 shrink-0 bg-slate-100 mt-0.5"
+                      loading="lazy"
+                    />
+                  ) : (
+                    <div
+                      aria-hidden="true"
+                      className="w-6 h-6 rounded-full bg-slate-200 text-slate-600 text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5"
+                    >
+                      {initial}
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1 break-words">
+                    {isTemp ? (
+                      <span className="font-semibold text-slate-900 mr-1.5">
+                        {handle}
+                      </span>
+                    ) : (
+                      <Link
+                        href={`/profile/${encodeURIComponent(handle)}`}
+                        onClick={(e) => e.stopPropagation()}
+                        className="font-semibold text-slate-900 hover:text-blue-600 mr-1.5"
+                      >
+                        {handle}
+                      </Link>
+                    )}
+                    <span className="text-slate-700">{comment.text}</span>
+                    {comment.timeAgo && (
+                      <span className="text-[10px] text-slate-400 ml-1.5 whitespace-nowrap">
+                        {comment.timeAgo}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* View All Comments link */}
+        {((showInlineComments && inlineCommentCount > Math.min(inlineComments.length, 3)) ||
+          (!showInlineComments && inlineCommentCount > 0)) && (
           <button
             type="button"
-            onClick={() => onOpenComments(post)}
-            className="text-[11px] text-slate-400 font-medium hover:text-slate-600 pt-0.5"
+            data-testid={`view-all-comments-${post.id}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenComments(post);
+            }}
+            className="text-[11px] text-slate-500 font-medium hover:text-blue-600 pt-0.5 block transition-colors"
           >
-            View all {post.commentCount} comments
+            View all {inlineCommentCount} {inlineCommentCount === 1 ? 'comment' : 'comments'}
           </button>
+        )}
+
+        {/* Inline Add a Comment Composer (only when explicitly enabled via showInlineComments) */}
+        {showInlineComments &&
+          isAuthenticated &&
+          (!post.processingStatus || post.processingStatus === 'READY') && (
+          <form
+            onSubmit={handleInlineCommentSubmit}
+            onClick={(e) => e.stopPropagation()}
+            className="pt-2 mt-1 border-t border-slate-100 flex items-center gap-2"
+          >
+            <input
+              type="text"
+              value={inlineCommentInput}
+              onChange={(e) => {
+                setInlineCommentInput(e.target.value);
+                if (inlineCommentError) setInlineCommentError(null);
+              }}
+              placeholder="Add a comment..."
+              aria-label="Add a comment"
+              maxLength={1000}
+              disabled={isSubmittingInlineComment}
+              className="flex-1 min-w-0 bg-transparent text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none py-1 disabled:opacity-60"
+            />
+            <button
+              type="submit"
+              disabled={isSubmittingInlineComment || !inlineCommentInput.trim()}
+              aria-label="Send comment"
+              className="text-xs font-semibold text-blue-600 hover:text-blue-700 disabled:text-slate-300 disabled:cursor-not-allowed inline-flex items-center gap-1 px-1.5 py-1 transition-colors shrink-0"
+            >
+              {isSubmittingInlineComment ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Send className="w-3.5 h-3.5" />
+              )}
+              <span>Post</span>
+            </button>
+          </form>
+        )}
+
+        {inlineCommentError && (
+          <p
+            role="alert"
+            className="text-[11px] text-red-500 font-medium pt-0.5"
+          >
+            {inlineCommentError}
+          </p>
         )}
       </div>
 

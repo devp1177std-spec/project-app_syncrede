@@ -1,3 +1,5 @@
+import type { FeedPostDto, PostPollDto, StoryBackgroundDto } from '@social/types';
+
 export interface ReelComment {
   id: string;
   user: string;
@@ -7,6 +9,7 @@ export interface ReelComment {
 }
 
 export interface ReelAuthor {
+  id?: string;
   username: string;
   displayName: string;
   avatarUrl: string;
@@ -23,12 +26,47 @@ export interface ReelItem {
   caption: string;
   audioTitle: string;
   audioCoverUrl: string;
+  audioUrl?: string | null;
+  audioVolume?: number;
   likeCount: number;
   commentCount: number;
   likedByMe: boolean;
   savedByMe: boolean;
   durationSec: number;
+  background?: StoryBackgroundDto | null;
+  poll?: PostPollDto | null;
   comments: ReelComment[];
+}
+
+export function mapFeedPostToReelItem(dto: FeedPostDto): ReelItem {
+  const firstMedia = dto.media?.[0];
+  return {
+    id: dto.id,
+    author: {
+      id: dto.author.id,
+      username: dto.author.username,
+      displayName: dto.author.displayName,
+      avatarUrl: dto.author.avatarUrl || '/images/avatars/avatar-rosy.jpg',
+      isVerified: dto.author.isVerified,
+      isFollowing: Boolean(dto.author.isFollowing),
+    },
+    mediaUrl: firstMedia?.url || '',
+    mediaType: firstMedia?.type === 'VIDEO' ? 'video' : 'image',
+    mediaAlt: dto.caption || `Reel by @${dto.author.username}`,
+    caption: dto.caption || '',
+    audioTitle: dto.audio ? `${dto.audio.title} · ${dto.audio.artist}` : 'Original Audio',
+    audioCoverUrl: dto.author.avatarUrl || '/images/story-clayclare.png',
+    audioUrl: dto.audio?.audioUrl ?? null,
+    audioVolume: dto.audio?.volume ?? 100,
+    likeCount: dto.likeCount,
+    commentCount: dto.commentCount,
+    likedByMe: dto.likedByMe,
+    savedByMe: dto.savedByMe,
+    durationSec: dto.durationMs ? Math.max(5, Math.round(dto.durationMs / 1000)) : 15,
+    background: dto.background ?? null,
+    poll: dto.poll ?? null,
+    comments: [],
+  };
 }
 
 /**

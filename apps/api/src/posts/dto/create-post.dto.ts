@@ -8,7 +8,7 @@ import {
   IsOptional,
   IsPositive,
   IsString,
-  IsUrl,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -32,8 +32,11 @@ const trimStringArray = ({ value }: { value: unknown }) =>
     : value;
 
 export class CreatePostMediaDto {
-  @ApiProperty({ example: 'http://localhost:4000/api/storage/files/users/u1/posts/images/photo.jpg' })
-  @IsUrl({ require_tld: false })
+  @ApiProperty({ example: '/api/storage/files/users/u1/posts/images/photo.jpg' })
+  @IsString()
+  @Matches(/^(https?:\/\/|\/api\/storage\/files\/)/i, {
+    message: 'url must be an http(s) URL or a valid /api/storage/files/ path',
+  })
   url: string;
 
   @ApiPropertyOptional({ example: 'users/u1/posts/images/photo.jpg', nullable: true })
@@ -43,7 +46,10 @@ export class CreatePostMediaDto {
 
   @ApiPropertyOptional({ nullable: true })
   @IsOptional()
-  @IsUrl({ require_tld: false })
+  @IsString()
+  @Matches(/^(https?:\/\/|\/api\/storage\/files\/)/i, {
+    message: 'thumbnailUrl must be an http(s) URL or a valid /api/storage/files/ path',
+  })
   thumbnailUrl?: string | null;
 
   @ApiPropertyOptional({ nullable: true })
@@ -285,8 +291,13 @@ export class CreatePostRulesConstraint implements ValidatorConstraintInterface {
     }
 
     if (type === 'REEL') {
-      if (media.length !== 1 || media[0]?.type !== 'VIDEO') {
-        this.lastError = 'REEL posts require exactly 1 VIDEO media item';
+      if (hasMedia) {
+        if (media.length !== 1 || media[0]?.type !== 'VIDEO') {
+          this.lastError = 'REEL posts with media require exactly 1 VIDEO media item';
+          return false;
+        }
+      } else if (!hasCaption && !dto.poll) {
+        this.lastError = 'REEL posts require a VIDEO, caption, or poll';
         return false;
       }
     }
@@ -337,6 +348,27 @@ export class CreatePostDto {
   @MinLength(1, { each: true })
   @MaxLength(40, { each: true })
   tags?: string[];
+
+  @ApiPropertyOptional({ type: [String], minItems: 1, maxItems: 3 })
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(3)
+  @Transform(trimStringArray)
+  @IsString({ each: true })
+  @MinLength(1, { each: true })
+  @MaxLength(64, { each: true })
+  topicIds?: string[];
+
+  @ApiPropertyOptional({ type: [String], maxItems: 20 })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @Transform(trimStringArray)
+  @IsString({ each: true })
+  @MinLength(1, { each: true })
+  @MaxLength(50, { each: true })
+  hashtags?: string[];
 
   @ApiPropertyOptional({ type: () => [CreatePostMediaDto], maxItems: 10 })
   @IsOptional()

@@ -4,6 +4,7 @@ import { feedQuerySchema } from '@social/validation';
 import { FeedController } from './feed.controller';
 import { FeedService } from './feed.service';
 import { FeedQueryDto } from './dto/feed-query.dto';
+import { AuthGuard } from '../common/guards/auth.guard';
 import { OptionalAuthGuard } from '../common/guards/optional-auth.guard';
 
 describe('FeedController', () => {
@@ -18,6 +19,8 @@ describe('FeedController', () => {
       controllers: [FeedController],
       providers: [{ provide: FeedService, useValue: mockFeedService }],
     })
+      .overrideGuard(AuthGuard)
+      .useValue({ canActivate: () => true })
       .overrideGuard(OptionalAuthGuard)
       .useValue({ canActivate: () => true })
       .compile();

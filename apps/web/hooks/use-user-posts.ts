@@ -2,74 +2,52 @@
 
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { apiClient } from '@/lib/api-client';
-import { UserGridPostsResponse } from '@social/types';
-import { getMockUserPosts, hasMockProfile } from '@/lib/profile-mock-data';
+import type {
+  ProfilePostCategory,
+  ProfilePostSort,
+  UserGridPostsResponse,
+} from '@social/types';
 
 interface UseUserPostsOptions {
   username?: string;
-  sort?: 'latest' | 'popular' | 'old';
+  type?: ProfilePostCategory;
+  sort?: ProfilePostSort | 'old';
   limit?: number;
 }
 
 export function useUserPosts({
   username,
+  type = 'ALL',
   sort = 'latest',
   limit = 18,
 }: UseUserPostsOptions) {
+  const normalizedSort: ProfilePostSort = sort === 'old' ? 'oldest' : sort;
+
   return useInfiniteQuery<UserGridPostsResponse>({
-    queryKey: ['user-posts', username, sort],
+    queryKey: ['user-posts', username, type, normalizedSort],
     queryFn: async ({ pageParam }) => {
       if (!username) {
         return { items: [], hasMore: false };
       }
 
-      try {
-        const res = await apiClient.users.getUserPosts(username, {
-          sort,
-          cursor: pageParam as string | undefined,
-          limit,
-        });
+      const res = await apiClient.users.getUserPosts(username, {
+        type,
+        sort: normalizedSort,
+        cursor: pageParam as string | undefined,
+        limit,
+      });
 
-        if (res.success && res.data) {
-          return res.data;
-        }
-      } catch (err) {
-        if (hasMockProfile(username)) {
-          console.warn('API getUserPosts call failed, using mock posts:', err);
-          const cursorOffset = pageParam ? parseInt(atob(pageParam as string), 10) : 0;
-          const sorted = getMockUserPosts(username, sort);
-          const pagedItems = sorted.slice(cursorOffset, cursorOffset + 9);
-          const hasMore = cursorOffset + 9 < sorted.length;
-          const nextCursor = hasMore ? btoa(String(cursorOffset + 9)) : undefined;
-
-          return {
-            items: pagedItems,
-            nextCursor,
-            hasMore,
-          };
-        }
-        throw err;
+      if (!res.success || !res.data) {
+        throw new Error(res.error?.message || 'Failed to load posts');
       }
 
-      if (hasMockProfile(username)) {
-        const cursorOffset = pageParam ? parseInt(atob(pageParam as string), 10) : 0;
-        const sorted = getMockUserPosts(username, sort);
-        const pagedItems = sorted.slice(cursorOffset, cursorOffset + 9);
-        const hasMore = cursorOffset + 9 < sorted.length;
-        const nextCursor = hasMore ? btoa(String(cursorOffset + 9)) : undefined;
-
-        return {
-          items: pagedItems,
-          nextCursor,
-          hasMore,
-        };
-      }
-
-      return { items: [], hasMore: false };
+      return res.data;
     },
     enabled: Boolean(username),
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: (lastPage) => lastPage?.nextCursor || undefined,
-    staleTime: 1000 * 60 * 5, // 5 minutes
+    getNextPageParam: (lastPage) =>
+      lastPage?.hasMore && lastPage?.nextCursor ? lastPage.nextCursor : undefined,
+    staleTime: 1000 * 30, // 30 seconds so returning to profile grid stays fresh
+    retry: 1,
   });
 }

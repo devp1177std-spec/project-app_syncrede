@@ -103,6 +103,49 @@ npm run dev --workspace=@social/api
 npm run dev --workspace=@social/worker
 ```
 
+### 8. Next.js Dev Server Troubleshooting & Clean Restart
+
+The web app (`apps/web`) uses safe dev startup and clean-restart scripts to prevent and recover from `ChunkLoadError` (such as `Loading chunk app/layout failed (timeout: http://localhost:3000/_next/static/chunks/app/layout.js)`).
+
+#### Commands
+```bash
+# Normal startup (checks port 3000, preserves .next cache, never kills other processes)
+npm run dev
+npm run dev --workspace=@social/web
+
+# Clean restart (safely stops this project's Next.js server, clears apps/web/.next, restarts)
+npm run dev:clean
+npm run dev:clean --workspace=@social/web
+```
+
+#### Common `ChunkLoadError` Causes
+- Multiple `next dev` instances running simultaneously against the same `apps/web/.next` directory.
+- Manually deleting `apps/web/.next` while the Next.js dev server is still running.
+- Stale browser tabs or cached scripts referencing chunks from a previous build or interrupted compile.
+- An unresolved Next.js compilation error preventing `app/layout` chunks from finishing.
+
+#### Prevention Steps
+- Keep only **one** Next.js dev server running on port `3000`. Normal startup automatically blocks a second instance if this project's server is already running.
+- Never delete `apps/web/.next` manually while `next dev` is running.
+- Do **not** clear `.next` for ordinary syntax, import, or TypeScript compilation errors—fix the code error shown in the terminal first.
+- Use `npm run dev:clean` only when you need an intentional clean restart.
+
+#### Recovery Procedure (`ChunkLoadError`)
+1. Check whether the development server is responding at `http://localhost:3000`.
+2. Check the terminal output for Next.js compilation errors and fix them first.
+3. Check for stale browser chunks (close extra tabs or check DevTools network errors).
+4. Perform a hard refresh in the browser (`Ctrl + Shift + R`).
+5. If the problem persists, run `npm run dev:clean`.
+6. If it still fails after `npm run dev:clean`, review the diagnostic output printed in the terminal (port ownership, server HTTP response, Node.js version, and original error stack) instead of repeatedly clearing the cache.
+
+#### Troubleshooting Port Conflicts
+- If port `3000` is occupied by **this project**, reuse the running server at `http://localhost:3000` or run `npm run dev:clean`.
+- If port `3000` is occupied by an **unrelated process**, neither `npm run dev` nor `npm run dev:clean` will terminate it. Stop that process manually or run on another port (for example, `PORT=3001 npm run dev --workspace=@social/web`).
+- To preview what `dev:clean` would do without stopping anything or deleting files, run:
+  ```bash
+  node scripts/dev-clean.js --dry-run
+  ```
+
 ---
 
 ## Feature-by-Feature Roadmap

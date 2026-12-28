@@ -10,7 +10,9 @@ import { ConfigService } from '@nestjs/config';
 import { PostsService } from './posts.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { REDIS_CLIENT } from '../redis/redis.constants';
+import { SocketEvents } from '@social/types';
 import {
   MAINTENANCE_JOBS,
   MAINTENANCE_QUEUE_TOKEN,
@@ -28,6 +30,7 @@ describe('PostsService', () => {
   let mockVideoQueue: any;
   let mockMaintenanceQueue: any;
   let mockNotificationsQueue: any;
+  let mockRealtimeGateway: any;
 
   const baseAuthor = {
     id: 'author_1',
@@ -124,6 +127,7 @@ describe('PostsService', () => {
       },
       postPoll: {
         update: jest.fn(),
+        findUniqueOrThrow: jest.fn(),
       },
       postPollOption: {
         update: jest.fn(),
@@ -131,6 +135,7 @@ describe('PostsService', () => {
       postPollVote: {
         findUnique: jest.fn(),
         create: jest.fn(),
+        update: jest.fn(),
       },
       block: {
         findFirst: jest.fn().mockResolvedValue(null),
@@ -168,6 +173,11 @@ describe('PostsService', () => {
       add: jest.fn().mockResolvedValue({ id: 'notif_job_1' }),
     };
 
+    mockRealtimeGateway = {
+      emitGlobal: jest.fn(),
+      emitToRoom: jest.fn(),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         PostsService,
@@ -187,6 +197,7 @@ describe('PostsService', () => {
         { provide: VIDEO_PROCESSING_QUEUE_TOKEN, useValue: mockVideoQueue },
         { provide: MAINTENANCE_QUEUE_TOKEN, useValue: mockMaintenanceQueue },
         { provide: NOTIFICATIONS_QUEUE_TOKEN, useValue: mockNotificationsQueue },
+        { provide: RealtimeGateway, useValue: mockRealtimeGateway },
       ],
     }).compile();
 
@@ -619,6 +630,7 @@ describe('PostsService', () => {
       });
       mockPrisma.postSave.findUnique.mockResolvedValueOnce(null);
       mockPrisma.postSave.create.mockRejectedValueOnce({ code: 'P2002' });
+      mockPrisma.postSave.deleteMany.mockResolvedValueOnce({ count: 1 });
 
       await expect(service.savePost('post_1', 'viewer_1')).resolves.toEqual({ saved: true });
       await expect(service.unsavePost('post_1', 'viewer_1')).resolves.toEqual({ saved: false });
@@ -665,6 +677,7 @@ describe('PostsService', () => {
       expect(mockPrisma.post.update).toHaveBeenCalledWith({
         where: { id: 'post_1' },
         data: { commentCount: { increment: 1 } },
+        select: { commentCount: true },
       });
 
       mockPrisma.block.findMany.mockResolvedValueOnce([
@@ -676,6 +689,37 @@ describe('PostsService', () => {
         expect.objectContaining({
           where: expect.objectContaining({
             userId: { notIn: ['troll_1'] },
+          }),
+        }),
+      );
+    });
+
+    it('supports newest-first order (desc) with matching lt cursor direction', async () => {
+      mockPrisma.post.findUnique.mockResolvedValue({
+        id: 'post_1',
+        authorId: 'author_1',
+        deletedAt: null,
+        processingStatus: 'READY',
+        visibility: 'PUBLIC',
+        likeCount: 0,
+        commentCount: 5,
+        author: { isPrivate: false },
+      });
+      mockPrisma.block.findMany.mockResolvedValueOnce([]);
+      const cursor = Buffer.from(
+        JSON.stringify({ id: 'c_5', createdAt: '2026-10-10T10:00:00.000Z' }),
+      ).toString('base64');
+      mockPrisma.postComment.findMany.mockResolvedValueOnce([]);
+
+      await service.getComments('post_1', { limit: 10, order: 'desc', cursor }, 'viewer_1');
+      expect(mockPrisma.postComment.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          where: expect.objectContaining({
+            OR: [
+              { createdAt: { lt: new Date('2026-10-10T10:00:00.000Z') } },
+              { createdAt: new Date('2026-10-10T10:00:00.000Z'), id: { lt: 'c_5' } },
+            ],
           }),
         }),
       );
@@ -713,7 +757,7 @@ describe('PostsService', () => {
     });
   });
 
-  describe('votePoll (immutable, 409 on repeat)', () => {
+  describe('votePoll (supports changing vote while open)', () => {
     const pollPost = {
       id: 'post_poll_1',
       authorId: 'author_1',
@@ -735,7 +779,7 @@ describe('PostsService', () => {
       },
     };
 
-    it('casts first vote and rejects repeat vote with ConflictException (409)', async () => {
+    it('casts first vote and allows changing vote to another option', async () => {
       mockPrisma.post.findUnique.mockResolvedValue(pollPost);
       mockPrisma.postPollVote.findUnique.mockResolvedValueOnce(null);
       mockPrisma.postPoll.update.mockResolvedValueOnce({
@@ -751,10 +795,35 @@ describe('PostsService', () => {
       expect(voted.totalVotes).toBe(1);
       expect(voted.userVotedOptionId).toBe('opt_1');
 
-      mockPrisma.postPollVote.findUnique.mockResolvedValueOnce({ id: 'vote_1' });
-      await expect(service.votePoll('post_poll_1', 'viewer_1', 'opt_2')).rejects.toThrow(
-        ConflictException,
-      );
+      // Change vote from opt_1 to opt_2
+      mockPrisma.postPollVote.findUnique.mockResolvedValueOnce({
+        id: 'vote_1',
+        optionId: 'opt_1',
+      });
+      mockPrisma.postPoll.findUniqueOrThrow.mockResolvedValueOnce({
+        ...pollPost.poll,
+        totalVotes: 1,
+        options: [
+          { id: 'opt_1', text: 'A', order: 0, voteCount: 0 },
+          { id: 'opt_2', text: 'B', order: 1, voteCount: 1 },
+        ],
+      });
+
+      const changed = await service.votePoll('post_poll_1', 'viewer_1', 'opt_2');
+      expect(mockPrisma.postPollVote.update).toHaveBeenCalledWith({
+        where: { id: 'vote_1' },
+        data: { optionId: 'opt_2' },
+      });
+      expect(mockPrisma.postPollOption.update).toHaveBeenCalledWith({
+        where: { id: 'opt_1' },
+        data: { voteCount: { decrement: 1 } },
+      });
+      expect(mockPrisma.postPollOption.update).toHaveBeenCalledWith({
+        where: { id: 'opt_2' },
+        data: { voteCount: { increment: 1 } },
+      });
+      expect(changed.totalVotes).toBe(1);
+      expect(changed.userVotedOptionId).toBe('opt_2');
     });
 
     it('rejects votes on expired, closed, or invalid options', async () => {
@@ -825,6 +894,157 @@ describe('PostsService', () => {
         NOTIFICATION_JOBS.POST_COMMENTED,
         expect.objectContaining({ postId: 'post_1', commentId: 'c_new', authorId: 'author_1', actorId: 'viewer_1' }),
         expect.any(Object),
+      );
+    });
+  });
+
+  describe('recordView', () => {
+    it('increments viewCount for a non-owner and deduplicates repeat views via Redis', async () => {
+      mockRedis.set = jest.fn().mockResolvedValueOnce('OK').mockResolvedValueOnce(null);
+      mockPrisma.post.findUnique.mockResolvedValue({
+        id: 'post_1',
+        authorId: 'author_1',
+        deletedAt: null,
+        processingStatus: 'READY',
+        visibility: 'PUBLIC',
+        likeCount: 0,
+        commentCount: 0,
+        viewCount: 10,
+        author: { isPrivate: false },
+      });
+      mockPrisma.post.update.mockResolvedValueOnce({ viewCount: 11 });
+
+      const first = await service.recordView('post_1', 'viewer_1');
+      expect(first).toEqual({ postId: 'post_1', viewCount: 11, counted: true });
+      expect(mockPrisma.post.update).toHaveBeenCalledWith({
+        where: { id: 'post_1' },
+        data: { viewCount: { increment: 1 } },
+        select: { viewCount: true },
+      });
+      expect(mockRealtimeGateway.emitGlobal).toHaveBeenCalledWith(
+        SocketEvents.POST_ENGAGEMENT_UPDATED,
+        expect.objectContaining({
+          postId: 'post_1',
+          authorId: 'author_1',
+          viewCount: 11,
+        }),
+      );
+
+      const second = await service.recordView('post_1', 'viewer_1');
+      expect(second).toEqual({ postId: 'post_1', viewCount: 10, counted: false });
+      expect(mockPrisma.post.update).toHaveBeenCalledTimes(1);
+      expect(mockRealtimeGateway.emitGlobal).toHaveBeenCalledTimes(1);
+    });
+
+    it('skips incrementing viewCount for self-views by the post author', async () => {
+      mockRedis.set = jest.fn();
+      mockPrisma.post.findUnique.mockResolvedValue({
+        id: 'post_1',
+        authorId: 'author_1',
+        deletedAt: null,
+        processingStatus: 'READY',
+        visibility: 'PUBLIC',
+        likeCount: 0,
+        commentCount: 0,
+        viewCount: 42,
+        author: { isPrivate: false },
+      });
+
+      const res = await service.recordView('post_1', 'author_1');
+      expect(res).toEqual({ postId: 'post_1', viewCount: 42, counted: false });
+      expect(mockPrisma.post.update).not.toHaveBeenCalled();
+      expect(mockRedis.set).not.toHaveBeenCalled();
+    });
+
+    it('throws NotFoundException when post does not exist or is soft-deleted', async () => {
+      mockPrisma.post.findUnique.mockResolvedValue(null);
+      await expect(service.recordView('missing', 'viewer_1')).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe('realtime engagement emissions', () => {
+    it('emits POST_ENGAGEMENT_UPDATED with authoritative counts on like, unlike, createComment, and deleteComment', async () => {
+      // Like (new)
+      mockPrisma.post.findUnique.mockResolvedValue({
+        id: 'post_1',
+        authorId: 'author_1',
+        deletedAt: null,
+        processingStatus: 'READY',
+        visibility: 'PUBLIC',
+        likeCount: 2,
+        commentCount: 1,
+        viewCount: 10,
+        author: { isPrivate: false },
+      });
+      mockPrisma.postLike.findUnique.mockResolvedValueOnce(null);
+      mockPrisma.post.update.mockResolvedValueOnce({ likeCount: 3 });
+
+      await service.likePost('post_1', 'viewer_1');
+      expect(mockRealtimeGateway.emitGlobal).toHaveBeenCalledWith(
+        SocketEvents.POST_ENGAGEMENT_UPDATED,
+        expect.objectContaining({ postId: 'post_1', authorId: 'author_1', likeCount: 3 }),
+      );
+
+      // Duplicate like should NOT emit again
+      mockRealtimeGateway.emitGlobal.mockClear();
+      mockPrisma.postLike.findUnique.mockResolvedValueOnce({ id: 'like_1' });
+      await service.likePost('post_1', 'viewer_1');
+      expect(mockRealtimeGateway.emitGlobal).not.toHaveBeenCalled();
+
+      // Unlike (removed)
+      mockPrisma.postLike.deleteMany.mockResolvedValueOnce({ count: 1 });
+      await service.unlikePost('post_1', 'viewer_1');
+      expect(mockRealtimeGateway.emitGlobal).toHaveBeenCalledWith(
+        SocketEvents.POST_ENGAGEMENT_UPDATED,
+        expect.objectContaining({ postId: 'post_1', authorId: 'author_1', likeCount: 2 }),
+      );
+
+      // Create comment
+      mockRealtimeGateway.emitGlobal.mockClear();
+      mockPrisma.postComment.create.mockResolvedValueOnce({
+        id: 'c_rt_1',
+        postId: 'post_1',
+        userId: 'viewer_1',
+        parentId: null,
+        text: 'Hello!',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        user: { id: 'viewer_1', username: 'viewer', displayUsername: 'Viewer', name: 'Viewer', image: null, isVerified: false },
+        _count: { replies: 0 },
+      });
+      mockPrisma.post.update.mockResolvedValueOnce({ commentCount: 2 });
+      await service.createComment('post_1', 'viewer_1', { text: 'Hello!' });
+      expect(mockRealtimeGateway.emitGlobal).toHaveBeenCalledWith(
+        SocketEvents.POST_ENGAGEMENT_UPDATED,
+        expect.objectContaining({ postId: 'post_1', authorId: 'author_1', commentCount: 2 }),
+      );
+
+      // Delete comment
+      mockRealtimeGateway.emitGlobal.mockClear();
+      mockPrisma.postComment.findUnique.mockResolvedValueOnce({
+        id: 'c_rt_1',
+        postId: 'post_1',
+        userId: 'viewer_1',
+        deletedAt: null,
+      });
+      mockPrisma.postComment.updateMany.mockResolvedValueOnce({ count: 1 });
+      mockPrisma.post.findUnique
+        .mockResolvedValueOnce({
+          id: 'post_1',
+          authorId: 'author_1',
+          deletedAt: null,
+          processingStatus: 'READY',
+          visibility: 'PUBLIC',
+          likeCount: 2,
+          commentCount: 2,
+          viewCount: 10,
+          author: { isPrivate: false },
+        })
+        .mockResolvedValueOnce({ commentCount: 1 });
+      await service.deleteComment('post_1', 'c_rt_1', 'viewer_1');
+      expect(mockRealtimeGateway.emitGlobal).toHaveBeenCalledWith(
+        SocketEvents.POST_ENGAGEMENT_UPDATED,
+        expect.objectContaining({ postId: 'post_1', authorId: 'author_1', commentCount: 1 }),
       );
     });
   });

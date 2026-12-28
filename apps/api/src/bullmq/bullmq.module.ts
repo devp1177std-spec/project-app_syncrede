@@ -6,6 +6,9 @@ import {
   NOTIFICATIONS_QUEUE,
   STORIES_QUEUE,
   MAINTENANCE_QUEUE,
+  REC_EVENTS_QUEUE,
+  REC_ANALYTICS_QUEUE,
+  REC_MAINTENANCE_QUEUE,
 } from './bullmq.constants';
 
 @Module({
@@ -30,6 +33,9 @@ import {
       { name: NOTIFICATIONS_QUEUE },
       { name: STORIES_QUEUE },
       { name: MAINTENANCE_QUEUE },
+      { name: REC_EVENTS_QUEUE },
+      { name: REC_ANALYTICS_QUEUE },
+      { name: REC_MAINTENANCE_QUEUE },
     ),
   ],
   exports: [BullModule],

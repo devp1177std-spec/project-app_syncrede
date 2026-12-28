@@ -13,6 +13,7 @@ import {
   StoryStickerDto,
   StoryAudioDto,
   StoryBackgroundDto,
+  StoryMediaEditDto,
 } from '@social/types';
 
 export class PollCreateInputDto {
@@ -144,6 +145,12 @@ export class CreateStoryDto {
   })
   @IsOptional()
   background?: StoryBackgroundDto;
+
+  @ApiPropertyOptional({
+    description: 'Non-destructive media edit settings for server-side video export',
+  })
+  @IsOptional()
+  mediaEdit?: StoryMediaEditDto;
 
   @ApiPropertyOptional({
     description: 'Interactive poll creation payload',

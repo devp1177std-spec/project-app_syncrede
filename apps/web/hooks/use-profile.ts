@@ -3,52 +3,60 @@
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '@/lib/api-client';
 import { UserProfileResponse } from '@social/types';
-import { getMockProfile, hasMockProfile } from '@/lib/profile-mock-data';
 
 interface UseProfileOptions {
   username?: string;
   isOwnProfile?: boolean;
+  enabled?: boolean;
 }
 
-export function useProfile({ username, isOwnProfile = false }: UseProfileOptions) {
+function isValidProfileResponse(data: unknown): data is UserProfileResponse {
+  if (!data || typeof data !== 'object') return false;
+  const candidate = data as Record<string, unknown>;
+  return (
+    typeof candidate.id === 'string' &&
+    candidate.id.trim().length > 0 &&
+    typeof candidate.username === 'string' &&
+    candidate.username.trim().length > 0 &&
+    Boolean(candidate.relationship) &&
+    typeof candidate.relationship === 'object'
+  );
+}
+
+export function useProfile({
+  username,
+  isOwnProfile = false,
+  enabled = true,
+}: UseProfileOptions) {
   return useQuery<UserProfileResponse>({
-    queryKey: ['profile', isOwnProfile ? 'me' : username, isOwnProfile],
+    queryKey: ['profile', isOwnProfile ? 'me' : username],
     queryFn: async () => {
       if (isOwnProfile) {
-        try {
-          const res = await apiClient.users.getMe();
-          if (res.success && res.data) {
-            return res.data;
-          }
-        } catch {
-          return getMockProfile('oliviamartinez', true);
+        const res = await apiClient.users.getMe();
+        if (!res.success) {
+          throw new Error(res.error?.message || 'Failed to load profile');
         }
-        return getMockProfile('oliviamartinez', true);
+        if (!isValidProfileResponse(res.data)) {
+          throw new Error('Incomplete profile data received from server');
+        }
+        return res.data;
       }
 
       if (username) {
-        try {
-          const res = await apiClient.users.getProfile(username);
-          if (res.success && res.data) {
-            return res.data;
-          }
-        } catch (err) {
-          if (hasMockProfile(username)) {
-            return getMockProfile(username, false);
-          }
-          throw err;
+        const res = await apiClient.users.getProfile(username);
+        if (!res.success) {
+          throw new Error(res.error?.message || `Failed to load @${username}'s profile`);
         }
-
-        if (hasMockProfile(username)) {
-          return getMockProfile(username, false);
+        if (!isValidProfileResponse(res.data)) {
+          throw new Error('Incomplete profile data received from server');
         }
-
-        throw new Error(`User @${username} not found`);
+        return res.data;
       }
 
       throw new Error('No username or session available');
     },
-    enabled: isOwnProfile || Boolean(username),
-    staleTime: 1000 * 60 * 2, // 2 minutes cache
+    enabled: enabled && (isOwnProfile || Boolean(username)),
+    staleTime: 1000 * 30, // 30 seconds cache so returning to profile stays fresh
+    retry: false,
   });
 }

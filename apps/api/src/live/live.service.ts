@@ -36,7 +36,8 @@ import {
   LIVE_PROVIDER_TOKEN,
   LiveProvider,
 } from './providers/live-provider.interface';
-import { StartLiveDto } from './dto/live.dto';
+import { EndLiveDto, StartLiveDto } from './dto/live.dto';
+import { invalidatePublicFeedCache } from '../posts/post.mapper';
 
 const VIEWER_TTL_MS = 45_000;
 const COMMENT_RL_LIMIT = 5;
@@ -74,16 +75,18 @@ export class LiveService implements OnModuleInit, LiveSocketHandler {
 
   private mapSessionToDto(s: any, liveViewerCount?: number): LiveSessionDto {
     const host = s.host || {};
-    const username = host.username || `user_${String(s.hostId).slice(0, 6)}`;
+    const hostId = host.id || s.hostId;
+    const username = host.username || hostId;
     const viewerCount = liveViewerCount !== undefined ? liveViewerCount : (s.viewerCount ?? 0);
 
     return {
       id: s.id,
       hostId: s.hostId,
+      postId: s.post?.id ?? s.postId ?? null,
       host: {
-        id: host.id || s.hostId,
+        id: hostId,
         username,
-        displayName: host.displayUsername || host.name || username,
+        displayName: host.displayUsername || host.name || host.username || 'User',
         avatarUrl: host.image ?? null,
         isVerified: Boolean(host.isVerified),
       },
@@ -92,6 +95,8 @@ export class LiveService implements OnModuleInit, LiveSocketHandler {
       roomName: s.roomName,
       provider: s.provider,
       thumbnailUrl: s.thumbnailUrl ?? null,
+      playbackUrl: s.playbackUrl ?? null,
+      recordingUrl: s.recordingUrl ?? null,
       viewerCount,
       peakViewerCount: Math.max(s.peakViewerCount ?? 0, viewerCount),
       startedAt: s.startedAt instanceof Date ? s.startedAt.toISOString() : s.startedAt,
@@ -105,13 +110,14 @@ export class LiveService implements OnModuleInit, LiveSocketHandler {
 
   private mapCommentToDto(c: any): LiveCommentDto {
     const u = c.user || {};
-    const username = u.username || `user_${String(c.userId).slice(0, 6)}`;
+    const userId = u.id || c.userId;
+    const username = u.username || userId;
     return {
       id: c.id,
       liveSessionId: c.liveSessionId,
       userId: c.userId,
       username,
-      displayName: u.displayUsername || u.name || username,
+      displayName: u.displayUsername || u.name || u.username || 'User',
       avatarUrl: u.image ?? null,
       text: c.text,
       createdAt: c.createdAt instanceof Date ? c.createdAt.toISOString() : c.createdAt,
@@ -170,14 +176,31 @@ export class LiveService implements OnModuleInit, LiveSocketHandler {
     const roomName = `live_${userId}_${Date.now()}`;
     await this.liveProvider.createRoom(roomName);
 
+    const displayName = user.displayUsername || user.name || user.username || 'Host';
+    const tokenRes = await this.liveProvider.createPublishToken(
+      roomName,
+      userId,
+      displayName,
+    );
+
     const created = await this.prisma.liveSession.create({
       data: {
         hostId: userId,
         title: dto.title?.trim() || null,
         thumbnailUrl: dto.thumbnailUrl || null,
+        playbackUrl: tokenRes.livekitUrl || null,
         status: 'LIVE',
         roomName,
         provider: this.liveProvider.providerName,
+        post: {
+          create: {
+            authorId: userId,
+            type: 'LIVE',
+            visibility: 'PUBLIC',
+            caption: dto.title?.trim() || null,
+            processingStatus: 'READY',
+          },
+        },
       },
       include: {
         host: {
@@ -190,15 +213,13 @@ export class LiveService implements OnModuleInit, LiveSocketHandler {
             isVerified: true,
           },
         },
+        post: {
+          select: { id: true },
+        },
       },
     });
 
-    const displayName = user.displayUsername || user.name || user.username || 'Host';
-    const tokenRes = await this.liveProvider.createPublishToken(
-      roomName,
-      userId,
-      displayName,
-    );
+    await invalidatePublicFeedCache(this.redisClient);
 
     const sessionDto = this.mapSessionToDto(created, 0);
     this.realtimeGateway?.emitGlobal(SocketEvents.LIVE_STARTED, sessionDto);
@@ -227,6 +248,7 @@ export class LiveService implements OnModuleInit, LiveSocketHandler {
     liveId: string,
     userId: string,
     userRole = 'user',
+    dto?: EndLiveDto,
   ): Promise<LiveSessionDto> {
     const existing = await this.prisma.liveSession.findUnique({
       where: { id: liveId },
@@ -266,6 +288,7 @@ export class LiveService implements OnModuleInit, LiveSocketHandler {
         endedAt: new Date(),
         viewerCount: 0,
         peakViewerCount: Math.max(existing.peakViewerCount, currentCount),
+        ...(dto?.recordingUrl ? { recordingUrl: dto.recordingUrl } : {}),
       },
       include: {
         host: {
@@ -278,14 +301,22 @@ export class LiveService implements OnModuleInit, LiveSocketHandler {
             isVerified: true,
           },
         },
+        post: {
+          select: { id: true },
+        },
       },
     });
 
     await this.redisClient.del(this.viewerKey(liveId)).catch(() => {});
+    await invalidatePublicFeedCache(this.redisClient);
 
     const sessionDto = this.mapSessionToDto(updated, 0);
     this.realtimeGateway?.emitToRoom(`live:${liveId}`, SocketEvents.LIVE_ENDED, sessionDto);
-    this.realtimeGateway?.emitGlobal(SocketEvents.LIVE_ENDED, { id: liveId });
+    this.realtimeGateway?.emitGlobal(SocketEvents.LIVE_ENDED, {
+      id: liveId,
+      endedAt: sessionDto.endedAt,
+      recordingUrl: sessionDto.recordingUrl ?? null,
+    });
 
     return sessionDto;
   }

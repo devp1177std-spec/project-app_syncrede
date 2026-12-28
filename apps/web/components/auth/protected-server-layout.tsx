@@ -2,6 +2,7 @@ import React from 'react';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { SESSION_COOKIE_NAME } from '@/lib/auth-routes';
+import { NavigationOverlay } from '@/providers/navigation-provider';
 import { ProtectedRouteGuard } from './protected-route-guard';
 
 /**
@@ -21,7 +22,10 @@ export async function ProtectedServerLayout({
 
   return (
     <ProtectedRouteGuard hasSessionCookie={hasSessionCookie}>
-      {children}
+      <div className="relative flex-1 flex flex-col min-h-[100dvh] w-full">
+        {children}
+        <NavigationOverlay label="Loading page..." />
+      </div>
     </ProtectedRouteGuard>
   );
 }

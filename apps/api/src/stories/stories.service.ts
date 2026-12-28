@@ -196,7 +196,7 @@ export class StoriesService implements OnModuleInit {
 
     for (const s of activeStories) {
       const u = s.user;
-      const username = u.username || `user_${u.id.slice(0, 6)}`;
+      const username = u.username || u.id;
       const hasViewed = currentUserId ? s.views && s.views.length > 0 : false;
       const storyDto = this.mapStoryToDto(s, currentUserId);
       const thumbnailImage = s.mediaUrl || u.image || '/images/avatars/avatar-olivia.jpg';
@@ -206,7 +206,7 @@ export class StoriesService implements OnModuleInit {
           id: `story-group-${u.id}`,
           userId: u.id,
           username,
-          displayName: u.displayUsername || u.name || username,
+          displayName: u.displayUsername || u.name || u.username || 'User',
           avatarUrl: u.image || '/images/avatars/avatar-olivia.jpg',
           isVerified: u.isVerified,
           image: thumbnailImage,
@@ -316,8 +316,8 @@ export class StoriesService implements OnModuleInit {
     return {
       id: `story-group-${user.id}`,
       userId: user.id,
-      username: user.username || cleanUsername,
-      displayName: user.displayUsername || user.name || cleanUsername,
+      username: user.username || user.id,
+      displayName: user.displayUsername || user.name || user.username || 'User',
       avatarUrl: user.image || '/images/avatars/avatar-olivia.jpg',
       isVerified: user.isVerified,
       image: mappedStories[0]?.mediaUrl || user.image || '/images/avatars/avatar-olivia.jpg',
@@ -397,6 +397,38 @@ export class StoriesService implements OnModuleInit {
     });
 
     this.logger.log(`Created story ${story.id} for user ${userId}, expires ${expiresAt.toISOString()}`);
+
+    // Queue non-destructive FFmpeg export when a video story has edits or background music
+    if (
+      this.storiesQueue &&
+      story.mediaType === 'VIDEO' &&
+      story.mediaPath &&
+      (dto.mediaEdit || dto.audio?.audioUrl)
+    ) {
+      try {
+        await this.storiesQueue.add(
+          STORY_JOBS.EXPORT_VIDEO,
+          {
+            storyId: story.id,
+            userId,
+            fileKey: story.mediaPath,
+            mediaEdit: dto.mediaEdit ?? null,
+            audio: dto.audio ?? null,
+          },
+          {
+            jobId: `story-export-video-${story.id}`,
+            attempts: 2,
+            backoff: { type: 'exponential', delay: 3000 },
+            removeOnComplete: true,
+            removeOnFail: 50,
+          },
+        );
+        this.logger.log(`Queued story:export_video job for story ${story.id}`);
+      } catch (err: any) {
+        this.logger.warn(`Failed to enqueue story:export_video for ${story.id}: ${err?.message}`);
+      }
+    }
+
     return this.mapStoryToDto(story, userId);
   }
 
@@ -622,6 +654,7 @@ export class StoriesService implements OnModuleInit {
   async deleteStory(
     storyId: string,
     userId: string,
+    userRole = 'user',
   ): Promise<{ success: boolean; deletedStoryId: string }> {
     const story = await this.prisma.story.findUnique({
       where: { id: storyId },
@@ -632,7 +665,7 @@ export class StoriesService implements OnModuleInit {
       throw new NotFoundException('Story not found');
     }
 
-    if (story.userId !== userId) {
+    if (story.userId !== userId && userRole !== 'admin') {
       throw new ForbiddenException('You can only delete your own stories');
     }
 
@@ -694,8 +727,8 @@ export class StoriesService implements OnModuleInit {
 
     return views.map((v) => ({
       id: v.viewer.id,
-      username: v.viewer.username || `user_${v.viewer.id.slice(0, 6)}`,
-      displayName: v.viewer.displayUsername || v.viewer.name || 'User',
+      username: v.viewer.username || v.viewer.id,
+      displayName: v.viewer.displayUsername || v.viewer.name || v.viewer.username || 'User',
       avatarUrl: v.viewer.image,
       viewedAt: v.createdAt.toISOString(),
     }));

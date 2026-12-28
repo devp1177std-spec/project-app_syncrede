@@ -146,14 +146,14 @@ describe('UsersController', () => {
 
       const result = await controller.getUserPosts(
         'john_doe',
-        { sort: 'popular', limit: 18 },
+        { type: 'VIDEO', sort: 'popular', limit: 18 },
         { id: 'viewer_1' },
       );
 
       expect(result).toEqual(mockPostsResponse);
       expect(mockUsersService.getUserPosts).toHaveBeenCalledWith(
         'john_doe',
-        { sort: 'popular', limit: 18 },
+        { type: 'VIDEO', sort: 'popular', limit: 18 },
         'viewer_1',
       );
     });

@@ -141,6 +141,7 @@ function CenterCreateButton({ isMatched }: { isMatched: boolean }) {
 const MOBILE_TABS = [
   { label: 'home', href: '/', icon: Home, match: (path: string) => path === '/' },
   { label: 'reels', href: '/reels', icon: ReelsNavIcon, match: (path: string) => path === '/reels' || path.startsWith('/reels/') },
+  { label: 'search', href: '/search', icon: Search, match: (path: string) => path.startsWith('/search') },
   { label: '', href: '/create', icon: Plus, isCenter: true, match: (path: string) => path.startsWith('/create') },
   { label: 'social', href: '/social', icon: SocialCommunityIcon, match: (path: string) => path.startsWith('/social') },
   { label: 'profile', href: '/profile', icon: User, match: (path: string) => path === '/profile' || path.startsWith('/profile/') },
@@ -156,7 +157,7 @@ export function BottomTabBar() {
   return (
     <nav
       aria-label="Mobile navigation"
-      className={`md:hidden w-full min-h-[56px] pb-safe backdrop-blur-md border-t px-2 xs:px-4 flex items-center justify-between shrink-0 sticky bottom-0 z-40 select-none transition-colors ${
+      className={`md:hidden w-full min-h-[56px] pb-safe backdrop-blur-md border-t px-1 xs:px-3 flex items-center justify-between shrink-0 sticky bottom-0 z-40 select-none transition-colors ${
         isReelsRoute
           ? 'bg-slate-950/95 border-white/10'
           : 'bg-white/95 border-slate-100'

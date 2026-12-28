@@ -4,13 +4,22 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 
 export class GetUserPostsDto {
   @ApiPropertyOptional({
-    description: 'Post sort order: latest, popular, or old',
-    enum: ['latest', 'popular', 'old'],
+    description: 'Post content category filter',
+    enum: ['ALL', 'VIDEO', 'REEL', 'POLL', 'TEXT_POST', 'LIVE'],
+    default: 'ALL',
+  })
+  @IsOptional()
+  @IsIn(['ALL', 'VIDEO', 'REEL', 'POLL', 'TEXT_POST', 'LIVE'])
+  type?: 'ALL' | 'VIDEO' | 'REEL' | 'POLL' | 'TEXT_POST' | 'LIVE' = 'ALL';
+
+  @ApiPropertyOptional({
+    description: 'Post sort order: latest, popular, oldest (or legacy old)',
+    enum: ['latest', 'popular', 'oldest', 'old'],
     default: 'latest',
   })
   @IsOptional()
-  @IsIn(['latest', 'popular', 'old'])
-  sort?: 'latest' | 'popular' | 'old' = 'latest';
+  @IsIn(['latest', 'popular', 'oldest', 'old'])
+  sort?: 'latest' | 'popular' | 'oldest' | 'old' = 'latest';
 
   @ApiPropertyOptional({
     description: 'Opaque cursor for pagination',

@@ -17,6 +17,7 @@ export interface StoryItem {
 
 export interface UserStoryGroup {
   id: string;
+  userId?: string;
   username: string;
   displayName: string;
   avatarUrl: string;

@@ -10,6 +10,7 @@ describe('PostsController', () => {
   const mockPostsService = {
     createPost: jest.fn(),
     getPostById: jest.fn(),
+    recordView: jest.fn(),
     deletePost: jest.fn(),
     likePost: jest.fn(),
     unlikePost: jest.fn(),
@@ -45,6 +46,13 @@ describe('PostsController', () => {
 
     mockPostsService.getPostById.mockResolvedValue({ id: 'p1' });
     expect(await controller.getPostById('p1', { id: 'u1' })).toEqual({ id: 'p1' });
+
+    mockPostsService.recordView.mockResolvedValue({ postId: 'p1', viewCount: 11, counted: true });
+    expect(await controller.recordView('p1', { id: 'u2' })).toEqual({
+      postId: 'p1',
+      viewCount: 11,
+      counted: true,
+    });
 
     mockPostsService.deletePost.mockResolvedValue({ success: true, deletedPostId: 'p1' });
     expect(await controller.deletePost('p1', { id: 'u1', role: 'user' })).toEqual({
@@ -89,6 +97,7 @@ describe('PostsController', () => {
   it('enforces AuthGuard, OptionalAuthGuard, and expected rate limit metadata', () => {
     expect(Reflect.getMetadata('__guards__', PostsController.prototype.createPost)).toContain(AuthGuard);
     expect(Reflect.getMetadata('__guards__', PostsController.prototype.getPostById)).toContain(OptionalAuthGuard);
+    expect(Reflect.getMetadata('__guards__', PostsController.prototype.recordView)).toContain(OptionalAuthGuard);
     expect(Reflect.getMetadata('__guards__', PostsController.prototype.deletePost)).toContain(AuthGuard);
     expect(Reflect.getMetadata('__guards__', PostsController.prototype.likePost)).toContain(AuthGuard);
     expect(Reflect.getMetadata('__guards__', PostsController.prototype.createComment)).toContain(AuthGuard);
@@ -97,5 +106,6 @@ describe('PostsController', () => {
     expect(Reflect.getMetadata('THROTTLER:LIMITdefault', PostsController.prototype.createPost)).toBe(10);
     expect(Reflect.getMetadata('THROTTLER:LIMITdefault', PostsController.prototype.createComment)).toBe(20);
     expect(Reflect.getMetadata('THROTTLER:LIMITdefault', PostsController.prototype.likePost)).toBe(60);
+    expect(Reflect.getMetadata('THROTTLER:LIMITdefault', PostsController.prototype.recordView)).toBe(120);
   });
 });

@@ -4,7 +4,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
-  IsUrl,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -20,8 +20,21 @@ export class StartLiveDto {
 
   @ApiPropertyOptional({ example: 'https://cdn.example.com/thumb.jpg' })
   @IsOptional()
-  @IsUrl()
+  @IsString()
+  @Matches(/^(https?:\/\/|\/api\/storage\/files\/)/i, {
+    message: 'thumbnailUrl must be an http(s) URL or a valid /api/storage/files/ path',
+  })
   thumbnailUrl?: string;
+}
+
+export class EndLiveDto {
+  @ApiPropertyOptional({ example: '/api/storage/files/users/u1/posts/videos/live-replay.webm' })
+  @IsOptional()
+  @IsString()
+  @Matches(/^(https?:\/\/|\/api\/storage\/files\/)/i, {
+    message: 'recordingUrl must be an http(s) URL or a valid /api/storage/files/ path',
+  })
+  recordingUrl?: string;
 }
 
 export class CreateLiveCommentDto {
@@ -59,6 +72,8 @@ export class LiveSessionResponseDto {
   @ApiProperty() roomName!: string;
   @ApiProperty() provider!: string;
   @ApiPropertyOptional({ nullable: true }) thumbnailUrl?: string | null;
+  @ApiPropertyOptional({ nullable: true }) playbackUrl?: string | null;
+  @ApiPropertyOptional({ nullable: true }) recordingUrl?: string | null;
   @ApiProperty() viewerCount!: number;
   @ApiProperty() peakViewerCount!: number;
   @ApiProperty() startedAt!: string;

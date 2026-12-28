@@ -44,6 +44,6 @@ import { LiveKitProvider } from './providers/livekit.provider';
       },
     },
   ],
-  exports: [LiveService],
+  exports: [LiveService, LiveKitProvider],
 })
 export class LiveModule {}

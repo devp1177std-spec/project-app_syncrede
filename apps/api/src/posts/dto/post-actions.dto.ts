@@ -1,4 +1,5 @@
 import {
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -54,4 +55,13 @@ export class GetPostCommentsQueryDto {
   @IsString()
   @MinLength(1)
   parentId?: string;
+
+  @ApiPropertyOptional({
+    description: 'Sort order for comments: asc (oldest first) or desc (newest first)',
+    enum: ['asc', 'desc'],
+    default: 'asc',
+  })
+  @IsOptional()
+  @IsIn(['asc', 'desc'])
+  order?: 'asc' | 'desc' = 'asc';
 }

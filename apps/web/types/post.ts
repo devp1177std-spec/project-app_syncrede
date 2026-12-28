@@ -2,6 +2,7 @@ import type {
   FeedPostDto,
   MediaProcessingStatus,
   PostCommentDto,
+  PostLiveSessionDto,
   PostMediaDto,
   PostPollDto,
   PostType,
@@ -16,6 +17,7 @@ export interface CommentItem {
   text: string;
   timeAgo: string;
   authorId?: string;
+  avatarUrl?: string | null;
 }
 
 export interface PostAuthor {
@@ -26,6 +28,8 @@ export interface PostAuthor {
   isVerified: boolean;
   location: string;
   isFollowing: boolean;
+  isPrivate?: boolean;
+  followerCount?: number;
 }
 
 export interface Post {
@@ -40,6 +44,7 @@ export interface Post {
   caption: string;
   tags?: string[];
   poll?: PostPollDto | null;
+  liveSession?: PostLiveSessionDto | null;
   audio?: StoryAudioDto | null;
   background?: StoryBackgroundDto | null;
   textOverlays?: StoryTextOverlayDto[] | null;
@@ -54,6 +59,19 @@ export interface Post {
   timeAgo: string;
   likedByPreviewUser?: string;
   comments: CommentItem[];
+}
+
+export function formatLiveEndedTimestamp(isoDate?: string | null): string | null {
+  if (!isoDate) return null;
+  const date = new Date(isoDate);
+  if (Number.isNaN(date.getTime())) return null;
+  const timeStr = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const dateStr = date.toLocaleDateString([], {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+  return `Ended at ${timeStr} · ${dateStr}`;
 }
 
 export function formatRelativeTime(isoDate: string): string {
@@ -78,6 +96,7 @@ export function mapCommentDtoToItem(c: PostCommentDto): CommentItem {
     text: c.text,
     timeAgo: formatRelativeTime(c.createdAt),
     authorId: c.author.id,
+    avatarUrl: c.author.avatarUrl ?? null,
   };
 }
 
@@ -90,10 +109,12 @@ export function mapFeedPostToUiPost(dto: FeedPostDto, currentUserId?: string): P
       id: dto.author.id,
       username: dto.author.username,
       displayName: dto.author.displayName,
-      avatarUrl: dto.author.avatarUrl || '/images/default-avatar.png',
+      avatarUrl: dto.author.avatarUrl || '',
       isVerified: dto.author.isVerified,
       location: dto.location || dto.author.location || '',
       isFollowing: dto.author.isFollowing,
+      isPrivate: Boolean(dto.author.isPrivate),
+      followerCount: typeof dto.author.followerCount === 'number' ? dto.author.followerCount : undefined,
     },
     mediaUrl: primaryMedia?.url ?? '',
     mediaAlt: dto.caption?.trim() || `${dto.author.username}'s post`,
@@ -103,6 +124,7 @@ export function mapFeedPostToUiPost(dto: FeedPostDto, currentUserId?: string): P
     caption: dto.caption ?? '',
     tags: dto.tags ?? [],
     poll: dto.poll ?? null,
+    liveSession: dto.liveSession ?? null,
     audio: dto.audio ?? null,
     background: dto.background ?? null,
     textOverlays: dto.textOverlays ?? null,

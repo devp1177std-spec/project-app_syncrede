@@ -150,14 +150,26 @@ export function OnboardingFlow() {
     staleTime: 30_000,
   });
 
-  const isServerOnboarded =
-    onboardingQuery.data?.status === 'COMPLETED' || onboardingQuery.data?.status === 'SKIPPED';
+  const getRealUsername = (value?: string | null) => {
+    const trimmed = value?.trim() || '';
+    if (!trimmed) return '';
+    if (user?.id && trimmed === user.id) return '';
+    return trimmed;
+  };
 
-  // Onboarding guard: already completed or skipped -> /
+  const savedServerUsername = getRealUsername(onboardingQuery.data?.values?.username);
+  const savedUserUsername = getRealUsername(user?.username);
+  const hasSavedUsername = Boolean(savedServerUsername || savedUserUsername);
+  const isServerOnboarded =
+    hasSavedUsername &&
+    (onboardingQuery.data?.status === 'COMPLETED' || onboardingQuery.data?.status === 'SKIPPED');
+
+  // Onboarding guard: already completed or skipped (with a real username) -> /
   useEffect(() => {
     if (
       !isAuthLoading &&
       isAuthenticated &&
+      hasSavedUsername &&
       (onboardingStatus === 'COMPLETED' ||
         onboardingStatus === 'SKIPPED' ||
         isOnboarded ||
@@ -165,7 +177,15 @@ export function OnboardingFlow() {
     ) {
       router.push('/');
     }
-  }, [isAuthLoading, isAuthenticated, onboardingStatus, isOnboarded, isServerOnboarded, router]);
+  }, [
+    isAuthLoading,
+    isAuthenticated,
+    hasSavedUsername,
+    onboardingStatus,
+    isOnboarded,
+    isServerOnboarded,
+    router,
+  ]);
 
   // Hydrate form & step from server state once on load
   useEffect(() => {
@@ -173,11 +193,13 @@ export function OnboardingFlow() {
 
     if (onboardingQuery.data) {
       const { step: serverStep, values } = onboardingQuery.data;
+      const serverUsername = getRealUsername(values.username);
+      const hasUsernameInServer = Boolean(serverUsername);
       hasHydratedRef.current = true;
-      setStep(Math.min(4, Math.max(1, serverStep || 1)));
+      setStep(hasUsernameInServer ? Math.min(4, Math.max(1, serverStep || 1)) : 1);
       reset({
         name: values.name || user?.name || '',
-        username: values.username || user?.username || '',
+        username: serverUsername || getRealUsername(user?.username),
         bio: values.bio || '',
         accountType: values.accountType || 'PERSONAL',
         location: values.location || '',
@@ -200,7 +222,7 @@ export function OnboardingFlow() {
       }
       reset({
         name: user.name || '',
-        username: user.username || '',
+        username: getRealUsername(user.username),
         bio: user.bio || '',
         accountType: user.accountType || 'PERSONAL',
         location: user.location || '',
@@ -223,7 +245,7 @@ export function OnboardingFlow() {
 
   const usernameCheck = useUsernameCheck(
     usernameValue,
-    onboardingQuery.data?.values?.username ?? user?.username,
+    savedServerUsername || savedUserUsername || null,
   );
 
   const saveStepMutation = useMutation({
@@ -268,13 +290,13 @@ export function OnboardingFlow() {
     }
   };
 
-  const handleSkipStep1 = () => {
-    setStepError(null);
-    setStep(2);
-  };
-
   const handleSkipAllOnboarding = async () => {
     if (isSkippingAll || saveStepMutation.isPending || completeMutation.isPending) return;
+    if (!hasSavedUsername) {
+      setStep(1);
+      setStepError('Please choose a valid username before skipping the remaining steps.');
+      return;
+    }
     setStepError(null);
     setIsSkippingAll(true);
     try {
@@ -447,6 +469,7 @@ export function OnboardingFlow() {
   if (
     isAuthLoading ||
     (isAuthenticated &&
+      hasSavedUsername &&
       (onboardingStatus === 'COMPLETED' ||
         onboardingStatus === 'SKIPPED' ||
         isOnboarded ||
@@ -493,16 +516,7 @@ export function OnboardingFlow() {
         </h2>
 
         <div className="min-w-[44px] flex items-center justify-end">
-          {step === 1 ? (
-            <button
-              type="button"
-              onClick={handleSkipStep1}
-              disabled={isBusy}
-              className="min-h-[44px] px-1 text-[13px] font-semibold text-[#2563EB] hover:text-blue-700 disabled:opacity-50"
-            >
-              Skip
-            </button>
-          ) : step === 2 ? (
+          {step === 2 ? (
             <button
               type="button"
               onClick={() => setStep(1)}
@@ -549,9 +563,14 @@ export function OnboardingFlow() {
               role="alert"
               className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-center justify-between gap-2"
             >
-              <span className="flex items-center gap-2">
+              <span className="flex items-center gap-2 min-w-0">
                 <AlertCircle className="w-4 h-4 shrink-0" />
-                Could not sync saved onboarding progress.
+                <span className="truncate">
+                  Could not sync saved onboarding progress.
+                  {onboardingQuery.error instanceof Error && onboardingQuery.error.message
+                    ? ` (${onboardingQuery.error.message})`
+                    : ''}
+                </span>
               </span>
               <button
                 type="button"
@@ -749,16 +768,18 @@ export function OnboardingFlow() {
             </Button>
           )}
 
-          <div className="text-center">
-            <button
-              type="button"
-              onClick={handleSkipAllOnboarding}
-              disabled={isBusy}
-              className="min-h-[44px] px-4 text-xs font-semibold text-[#8A94A6] hover:text-[#475569] disabled:opacity-50 transition"
-            >
-              {isSkippingAll ? 'Skipping...' : 'Skip setup for now'}
-            </button>
-          </div>
+          {step > 1 && hasSavedUsername && (
+            <div className="text-center">
+              <button
+                type="button"
+                onClick={handleSkipAllOnboarding}
+                disabled={isBusy}
+                className="min-h-[44px] px-4 text-xs font-semibold text-[#8A94A6] hover:text-[#475569] disabled:opacity-50 transition"
+              >
+                {isSkippingAll ? 'Skipping...' : 'Skip setup for now'}
+              </button>
+            </div>
+          )}
         </div>
       </div>
 

@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import { BottomTabBar, SideNav } from '@/components/bottom-tab-bar';
 import { NavigationOverlay } from '@/providers/navigation-provider';
 import { ProtectedRouteGuard } from '@/components/auth/protected-route-guard';
+import { SessionTelemetryBridge } from '@/components/telemetry/session-telemetry-bridge';
 import { SESSION_COOKIE_NAME } from '@/lib/auth-routes';
 
 export default async function AppLayout({
@@ -15,6 +16,7 @@ export default async function AppLayout({
 
   return (
     <ProtectedRouteGuard hasSessionCookie={hasSessionCookie}>
+      <SessionTelemetryBridge />
       <div className="min-h-[100dvh] w-full bg-slate-50 md:bg-slate-50 flex flex-col">
         <div className="w-full max-w-[1440px] mx-auto flex-1 flex flex-col md:flex-row bg-white md:shadow-xs min-h-[100dvh]">
           <SideNav />

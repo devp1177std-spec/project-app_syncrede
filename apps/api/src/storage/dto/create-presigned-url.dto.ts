@@ -30,10 +30,10 @@ export class CreatePresignedUrlDto {
 
   @ApiPropertyOptional({
     description: 'Upload purpose determining storage key layout and validation rules',
-    enum: ['avatar', 'cover', 'story', 'post', 'reel'],
+    enum: ['avatar', 'cover', 'story', 'post', 'reel', 'chat'],
     example: 'post',
   })
   @IsOptional()
-  @IsIn(['avatar', 'cover', 'story', 'post', 'reel'])
+  @IsIn(['avatar', 'cover', 'story', 'post', 'reel', 'chat'])
   purpose?: StorageUploadPurpose;
 }

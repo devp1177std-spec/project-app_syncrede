@@ -4,10 +4,14 @@ import { assertMediaBinariesAvailable } from './media/ffmpeg';
 import {
   redisConnection,
   setupWorkers,
+  scheduleRecommendationJobs,
   videoProcessingQueue,
   notificationsQueue,
   storiesQueue,
   maintenanceQueue,
+  recEventsQueue,
+  recAnalyticsQueue,
+  recMaintenanceQueue,
 } from './queues/queue.service';
 
 dotenv.config();
@@ -38,6 +42,7 @@ async function main() {
   }
 
   const workers = setupWorkers();
+  await scheduleRecommendationJobs();
   console.log('[Worker Service] Background workers active and listening for jobs.');
 
   // Graceful shutdown
@@ -52,10 +57,16 @@ async function main() {
       workers.notificationsWorker.close(),
       workers.storiesWorker.close(),
       workers.maintenanceWorker.close(),
+      workers.recEventsWorker.close(),
+      workers.recAnalyticsWorker.close(),
+      workers.recMaintenanceWorker.close(),
       videoProcessingQueue.close(),
       notificationsQueue.close(),
       storiesQueue.close(),
       maintenanceQueue.close(),
+      recEventsQueue.close(),
+      recAnalyticsQueue.close(),
+      recMaintenanceQueue.close(),
     ]);
 
     if (redisConnection.status !== 'end') {

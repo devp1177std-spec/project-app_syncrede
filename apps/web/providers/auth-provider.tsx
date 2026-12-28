@@ -23,7 +23,11 @@ import { isPublicAppRoute } from '@/lib/auth-routes';
 export function computeOnboardingStatus(user: {
   onboardingCompletedAt?: Date | string | null;
   onboardingSkipped?: boolean;
+  username?: string | null;
 }): OnboardingStatus {
+  if ('username' in user && (!user.username || !user.username.trim())) {
+    return 'NOT_COMPLETED';
+  }
   if (user.onboardingCompletedAt) return 'COMPLETED';
   if (user.onboardingSkipped) return 'SKIPPED';
   return 'NOT_COMPLETED';
@@ -158,8 +162,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           cachedProfile.onboardingSkipped,
       );
 
+      const cachedUsername =
+        cachedProfile.username && cachedProfile.username !== currentFirebaseUser.uid
+          ? cachedProfile.username
+          : null;
+
       const defaultUsername =
-        cachedProfile.username ||
+        cachedUsername ||
         currentFirebaseUser.displayName?.toLowerCase().replace(/[^a-z0-9_]/g, '_') ||
         currentFirebaseUser.email?.split('@')[0] ||
         null;
@@ -212,10 +221,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               onboardingSkipped: liveSkipped,
             });
 
+          const liveUsername =
+            live.username && live.username !== live.id ? live.username : null;
+
           currentProfile = {
             ...currentProfile,
             name: live.displayName || currentProfile.name,
-            username: live.username || currentProfile.username,
+            username: liveUsername,
             avatarUrl: live.avatar || currentProfile.avatarUrl,
             coverImage: live.cover !== undefined ? live.cover : currentProfile.coverImage,
             avatarCrop: live.avatarCrop !== undefined ? live.avatarCrop : currentProfile.avatarCrop,
@@ -302,8 +314,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 return;
               }
             }
+          } else if (
+            e?.code === 'auth/network-request-failed' ||
+            e?.message?.includes('auth/network-request-failed')
+          ) {
+            console.warn(
+              '[Auth Provider] Network error while initializing user token:',
+              e?.message || e,
+            );
           } else {
-            console.error('[Auth Provider] Failed to initialize user token:', e);
+            console.warn('[Auth Provider] Failed to initialize user token:', e?.message || e);
           }
         }
       } else {
@@ -569,7 +589,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return { success: false, cancelled: true };
       }
 
-      console.error('[Google Sign-In Error]:', e);
+      console.warn('[Google Sign-In Error]:', e?.code || e?.message || e);
       return { success: false, error: formatFirebaseAuthError(e) };
     } finally {
       isGoogleAuthInProgress.current = false;
@@ -726,11 +746,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const isAuthenticated = Boolean(user && firebaseUser);
+  const hasUsername = Boolean(user?.username && user.username.trim());
   const onboardingStatus: OnboardingStatus =
-    user?.onboardingStatus || computeOnboardingStatus(user || {});
-  const isOnboarded = onboardingStatus === 'COMPLETED' || onboardingStatus === 'SKIPPED';
-  const isProfileCompleted = onboardingStatus === 'COMPLETED';
-  const isOnboardingSkipped = onboardingStatus === 'SKIPPED';
+    user && !hasUsername
+      ? 'NOT_COMPLETED'
+      : user?.onboardingStatus || computeOnboardingStatus(user || {});
+  const isOnboarded =
+    hasUsername && (onboardingStatus === 'COMPLETED' || onboardingStatus === 'SKIPPED');
+  const isProfileCompleted = hasUsername && onboardingStatus === 'COMPLETED';
+  const isOnboardingSkipped = hasUsername && onboardingStatus === 'SKIPPED';
   const isProfilePending = isProfileSynced && onboardingStatus === 'NOT_COMPLETED';
 
   return (
@@ -767,4 +791,8 @@ export function useAuth() {
     throw new Error('useAuth must be used within an AuthProvider');
   }
   return context;
+}
+
+export function useOptionalAuth() {
+  return useContext(AuthContext);
 }

@@ -37,6 +37,7 @@ import {
   UserProfileResponse,
   UserGridPostsResponse,
   FollowListResponse,
+  UserSearchResponse,
   FollowActionResult,
   FollowRequestItem,
   VerificationRequestResponse,
@@ -47,11 +48,13 @@ import {
 } from '@social/types';
 import { GetUserPostsDto } from './dto/get-user-posts.dto';
 import { CursorPaginationQueryDto } from './dto/cursor-pagination.dto';
+import { SearchUsersQueryDto } from './dto/search-users.dto';
 import { CreateVerificationRequestDto } from './dto/verification.dto';
 import {
   UserProfileResponseDto,
   UserGridPostsResponseDto,
   FollowListResponseDto,
+  UserSearchResponseDto,
   FollowActionResultDto,
   FollowRequestItemDto,
   VerificationRequestResponseDto,
@@ -265,6 +268,24 @@ export class UsersController {
   }
 
   // ==========================================
+  // DISCOVER / USER SEARCH ENDPOINT
+  // ==========================================
+
+  @Get('search')
+  @UseGuards(OptionalAuthGuard)
+  @Throttle({ default: { limit: 60, ttl: 60 } })
+  @ApiOperation({
+    summary: 'Search registered users by username or full name with cursor pagination',
+  })
+  @ApiResponse({ status: 200, type: UserSearchResponseDto })
+  async searchUsers(
+    @Query() query: SearchUsersQueryDto,
+    @CurrentUser() user?: any,
+  ): Promise<UserSearchResponse> {
+    return this.usersService.searchUsers(query, user?.id);
+  }
+
+  // ==========================================
   // PROFILE & GRID ENDPOINTS
   // ==========================================
 
@@ -285,10 +306,15 @@ export class UsersController {
   @Get(':username/posts')
   @UseGuards(OptionalAuthGuard)
   @ApiOperation({
-    summary: 'Get grid-sized user posts with cursor pagination and popular ranking',
+    summary: 'Get user posts by category with cursor pagination and sorting (latest, popular, oldest)',
   })
   @ApiParam({ name: 'username', example: 'alexmorgan' })
-  @ApiQuery({ name: 'sort', enum: ['latest', 'popular', 'old'], required: false })
+  @ApiQuery({
+    name: 'type',
+    enum: ['ALL', 'VIDEO', 'REEL', 'POLL', 'TEXT_POST', 'LIVE'],
+    required: false,
+  })
+  @ApiQuery({ name: 'sort', enum: ['latest', 'popular', 'oldest', 'old'], required: false })
   @ApiQuery({ name: 'cursor', required: false })
   @ApiQuery({ name: 'limit', required: false, example: 18 })
   @ApiResponse({ status: 200, type: UserGridPostsResponseDto })

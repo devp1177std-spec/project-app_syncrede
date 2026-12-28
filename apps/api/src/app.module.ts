@@ -18,6 +18,12 @@ import { FeedModule } from './feed/feed.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { LiveModule } from './live/live.module';
 import { ReportsModule } from './reports/reports.module';
+import { AdminModule } from './admin/admin.module';
+import { MessagesModule } from './messages/messages.module';
+import { GroupsModule } from './groups/groups.module';
+import { CallsModule } from './calls/calls.module';
+import { EventsModule } from './events/events.module';
+import { SessionsModule } from './sessions/sessions.module';
 
 import { GlobalExceptionFilter } from './common/filters/global-exception.filter';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor';
@@ -83,6 +89,12 @@ import { RedisThrottlerStorageService } from './common/guards/redis-throttler-st
     RealtimeModule,
     LiveModule,
     ReportsModule,
+    AdminModule,
+    MessagesModule,
+    GroupsModule,
+    CallsModule,
+    EventsModule,
+    SessionsModule,
   ],
   providers: [
     {

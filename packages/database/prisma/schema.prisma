@@ -14,6 +14,70 @@ enum FollowRequestStatus {
   CANCELLED
 }
 
+enum MessageRequestStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+enum GroupMemberRole {
+  ADMIN
+  MEMBER
+}
+
+enum GroupJoinRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ChatMessageType {
+  TEXT
+  IMAGE
+  VIDEO
+  AUDIO
+  DOCUMENT
+  VOICE
+  POLL
+  LOCATION
+  SHARED_POST
+  CALL
+}
+
+enum CallType {
+  VOICE
+  VIDEO
+}
+
+enum CallStatus {
+  INITIATING
+  RINGING
+  CONNECTING
+  CONNECTED
+  DECLINED
+  MISSED
+  CANCELLED
+  ENDED
+  FAILED
+  BUSY
+}
+
+enum GroupCallStatus {
+  RINGING
+  ACTIVE
+  ENDED
+}
+
+enum CallParticipantStatus {
+  INVITED
+  RINGING
+  JOINED
+  DECLINED
+  LEFT
+  DISCONNECTED
+  MISSED
+}
+
 enum PostType {
   IMAGE
   VIDEO
@@ -21,6 +85,7 @@ enum PostType {
   TEXT
   POLL
   REEL
+  LIVE
 }
 
 enum PostVisibility {
@@ -121,6 +186,18 @@ model User {
   postLikes             PostLike[]
   postComments          PostComment[]
   postSaves             PostSave[]
+  postHides             PostHide[]
+  userEvents            UserEvent[]
+  userInterests         UserInterest[]
+  userHashtagInterests  UserHashtagInterest[]
+  interestSnapshots     InterestSnapshot[]
+  feedTraces            FeedTrace[]
+  userSessions          UserSession[]
+  videoWatchSessions    VideoWatchSession[]
+  feedImpressions       FeedImpression[]
+  recommendationBatches RecommendationBatch[]
+  userAuthorAffinities  UserAuthorAffinity[] @relation("AffinityUser")
+  authoredAffinities    UserAuthorAffinity[] @relation("AffinityAuthor")
   postPollVotes         PostPollVote[]
   liveSessions          LiveSession[]
   liveComments          LiveComment[]
@@ -131,6 +208,20 @@ model User {
   pollVotes             StoryPollVote[]
   businessDetails       BusinessDetails?
   links                 ProfileLink[]
+  sentMessageRequests     MessageRequest[]     @relation("MessageRequestSender")
+  receivedMessageRequests MessageRequest[]     @relation("MessageRequestRecipient")
+  conversationsAsUserA    DirectConversation[] @relation("ConversationUserA")
+  conversationsAsUserB    DirectConversation[] @relation("ConversationUserB")
+  directMessagesSent      DirectMessage[]      @relation("DirectMessageSender")
+  createdGroups           Group[]              @relation("GroupCreator")
+  groupMemberships        GroupMember[]        @relation("GroupMemberUser")
+  groupJoinRequests       GroupJoinRequest[]   @relation("UserGroupJoinRequests")
+  groupMessagesSent       GroupMessage[]       @relation("GroupMessageSender")
+  chatPollVotes           ChatPollVote[]       @relation("UserChatPollVotes")
+  callsInitiated          Call[]               @relation("CallsInitiated")
+  callsReceived           Call[]               @relation("CallsReceived")
+  groupCallsInitiated     GroupCall[]          @relation("GroupCallsInitiated")
+  groupCallParticipations GroupCallParticipant[] @relation("GroupCallParticipations")
 
   @@map("users")
 }
@@ -248,6 +339,7 @@ model Post {
   durationMs       Int?
   processingStatus MediaProcessingStatus @default(READY)
   processingError  String?
+  liveSessionId    String?               @unique
   deletedAt        DateTime?
   likeCount        Int                   @default(0)
   commentCount     Int                   @default(0)
@@ -258,12 +350,20 @@ model Post {
   updatedAt        DateTime              @updatedAt
 
   author           User                  @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  liveSession      LiveSession?          @relation(fields: [liveSessionId], references: [id], onDelete: Cascade)
   media            PostMedia[]
   poll             PostPoll?
   likes            PostLike[]
   comments         PostComment[]
   saves            PostSave[]
+  hides            PostHide[]
+  userEvents       UserEvent[]
+  videoWatchSessions VideoWatchSession[]
+  feedImpressions  FeedImpression[]
   reports          Report[]
+  postTopics       PostTopic[]
+  postHashtags     PostHashtag[]
+  sharedInDirectMessages DirectMessage[] @relation("SharedPostDirectMessages")
 
   @@index([authorId, createdAt(sort: Desc)], map: "posts_author_created_desc_idx")
   @@index([authorId, score(sort: Desc)], map: "posts_author_score_desc_idx")
@@ -406,6 +506,8 @@ model LiveSession {
   roomName        String        @unique
   provider        String        @default("livekit")
   thumbnailUrl    String?
+  playbackUrl     String?
+  recordingUrl    String?
   viewerCount     Int           @default(0)
   peakViewerCount Int           @default(0)
   startedAt       DateTime      @default(now())
@@ -414,6 +516,7 @@ model LiveSession {
   updatedAt       DateTime      @updatedAt
 
   host            User          @relation(fields: [hostId], references: [id], onDelete: Cascade)
+  post            Post?
   comments        LiveComment[]
 
   @@index([status, startedAt(sort: Desc)])
@@ -566,4 +669,840 @@ model StoryPollVote {
   @@index([userId])
   @@map("story_poll_votes")
 }
+
+// Message Request Model (Direct messaging permission workflow)
+model MessageRequest {
+  id          String               @id @default(cuid())
+  senderId    String
+  recipientId String
+  status      MessageRequestStatus @default(PENDING)
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+
+  sender      User                 @relation("MessageRequestSender", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient   User                 @relation("MessageRequestRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@unique([senderId, recipientId])
+  @@index([recipientId, status])
+  @@index([senderId, status])
+  @@map("message_requests")
+}
+
+// Direct Conversation Model (Initialized upon accepted message request)
+model DirectConversation {
+  id                     String          @id @default(cuid())
+  pairKey                String          @unique
+  userAId                String
+  userBId                String
+  lastMessageText        String?
+  lastMessageAt          DateTime?
+  lastMessageSenderId    String?
+  userALastReadAt        DateTime?
+  userALastReadMessageId String?
+  userBLastReadAt        DateTime?
+  userBLastReadMessageId String?
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
+
+  userA           User            @relation("ConversationUserA", fields: [userAId], references: [id], onDelete: Cascade)
+  userB           User            @relation("ConversationUserB", fields: [userBId], references: [id], onDelete: Cascade)
+  messages        DirectMessage[]
+  calls           Call[]
+
+  @@index([userAId])
+  @@index([userBId])
+  @@map("direct_conversations")
+}
+
+// Direct Message Model
+model DirectMessage {
+  id             String                  @id @default(cuid())
+  conversationId String
+  senderId       String
+  type           ChatMessageType         @default(TEXT)
+  text           String                  @default("")
+  location       Json?
+  sharedPostId   String?
+  callId         String?                 @unique
+  createdAt      DateTime                @default(now())
+
+  conversation   DirectConversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender         User                    @relation("DirectMessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+  sharedPost     Post?                   @relation("SharedPostDirectMessages", fields: [sharedPostId], references: [id], onDelete: SetNull)
+  call           Call?                   @relation("CallActivityMessage", fields: [callId], references: [id], onDelete: SetNull)
+  attachments    ChatMessageAttachment[]
+  poll           ChatPoll?
+
+  @@index([conversationId, createdAt])
+  @@index([conversationId, senderId, createdAt, id], map: "direct_messages_unread_idx")
+  @@index([sharedPostId])
+  @@map("direct_messages")
+}
+
+// Group Model
+model Group {
+  id           String             @id @default(cuid())
+  name         String
+  description  String?
+  imageUrl     String?
+  isPrivate    Boolean            @default(false)
+  creatorId    String
+  memberCount  Int                @default(1)
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  creator      User               @relation("GroupCreator", fields: [creatorId], references: [id], onDelete: Cascade)
+  members      GroupMember[]
+  joinRequests GroupJoinRequest[]
+  conversation GroupConversation?
+  groupCalls   GroupCall[]
+
+  @@index([creatorId])
+  @@index([updatedAt(sort: Desc)])
+  @@map("groups")
+}
+
+// Group Membership Model
+model GroupMember {
+  id                String          @id @default(cuid())
+  groupId           String
+  userId            String
+  role              GroupMemberRole @default(MEMBER)
+  joinedAt          DateTime        @default(now())
+  lastReadAt        DateTime?
+  lastReadMessageId String?
+
+  group    Group           @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user     User            @relation("GroupMemberUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, userId])
+  @@index([userId])
+  @@index([groupId])
+  @@map("group_members")
+}
+
+// Group Join Request Model (Approval workflow for private groups)
+model GroupJoinRequest {
+  id         String                 @id @default(cuid())
+  groupId    String
+  userId     String
+  status     GroupJoinRequestStatus @default(PENDING)
+  reviewedBy String?
+  reviewedAt DateTime?
+  createdAt  DateTime               @default(now())
+  updatedAt  DateTime               @updatedAt
+
+  group      Group                  @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user       User                   @relation("UserGroupJoinRequests", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, userId])
+  @@index([groupId, status])
+  @@index([userId, status])
+  @@map("group_join_requests")
+}
+
+// Group Conversation Model (One conversation per Group)
+model GroupConversation {
+  id                  String         @id @default(cuid())
+  groupId             String         @unique
+  lastMessageText     String?
+  lastMessageAt       DateTime?
+  lastMessageSenderId String?
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  group               Group          @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  messages            GroupMessage[]
+  groupCalls          GroupCall[]
+
+  @@index([lastMessageAt(sort: Desc)])
+  @@map("group_conversations")
+}
+
+// Group Message Model
+model GroupMessage {
+  id             String                  @id @default(cuid())
+  conversationId String
+  senderId       String
+  type           ChatMessageType         @default(TEXT)
+  text           String                  @default("")
+  location       Json?
+  groupCallId    String?                 @unique
+  createdAt      DateTime                @default(now())
+
+  conversation   GroupConversation       @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender         User                    @relation("GroupMessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+  groupCall      GroupCall?              @relation("GroupCallActivityMessage", fields: [groupCallId], references: [id], onDelete: SetNull)
+  attachments    ChatMessageAttachment[]
+  poll           ChatPoll?
+
+  @@index([conversationId, createdAt])
+  @@index([conversationId, senderId, createdAt, id], map: "group_messages_unread_idx")
+  @@map("group_messages")
+}
+
+// Chat Message Attachment Model (Shared by DirectMessage and GroupMessage)
+model ChatMessageAttachment {
+  id              String         @id @default(cuid())
+  directMessageId String?
+  groupMessageId  String?
+  storageKey      String
+  url             String
+  thumbnailKey    String?
+  thumbnailUrl    String?
+  fileName        String
+  mimeType        String
+  fileSize        Int
+  durationMs      Int?
+  width           Int?
+  height          Int?
+  waveform        Json?
+  uploadStatus    String         @default("READY")
+  order           Int            @default(0)
+  createdAt       DateTime       @default(now())
+
+  directMessage   DirectMessage? @relation(fields: [directMessageId], references: [id], onDelete: Cascade)
+  groupMessage    GroupMessage?  @relation(fields: [groupMessageId], references: [id], onDelete: Cascade)
+
+  @@index([directMessageId, order])
+  @@index([groupMessageId, order])
+  @@map("chat_message_attachments")
+}
+
+// Chat Poll Model (Shared by DirectMessage and GroupMessage)
+model ChatPoll {
+  id              String           @id @default(cuid())
+  directMessageId String?          @unique
+  groupMessageId  String?          @unique
+  question        String
+  allowMultiple   Boolean          @default(false)
+  showResults     Boolean          @default(true)
+  allowVoteChange Boolean          @default(true)
+  totalVotes      Int              @default(0)
+  totalVoters     Int              @default(0)
+  expiresAt       DateTime?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  directMessage   DirectMessage?   @relation(fields: [directMessageId], references: [id], onDelete: Cascade)
+  groupMessage    GroupMessage?    @relation(fields: [groupMessageId], references: [id], onDelete: Cascade)
+  options         ChatPollOption[]
+  votes           ChatPollVote[]
+
+  @@map("chat_polls")
+}
+
+model ChatPollOption {
+  id        String         @id @default(cuid())
+  pollId    String
+  text      String
+  order     Int            @default(0)
+  voteCount Int            @default(0)
+
+  poll      ChatPoll       @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  votes     ChatPollVote[]
+
+  @@index([pollId, order])
+  @@map("chat_poll_options")
+}
+
+model ChatPollVote {
+  id        String         @id @default(cuid())
+  pollId    String
+  optionId  String
+  userId    String
+  createdAt DateTime       @default(now())
+
+  poll      ChatPoll       @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  option    ChatPollOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
+  user      User           @relation("UserChatPollVotes", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([pollId, optionId, userId])
+  @@index([pollId, userId])
+  @@index([optionId])
+  @@map("chat_poll_votes")
+}
+
+// One-to-One Voice & Video Call Records
+model Call {
+  id             String     @id @default(cuid())
+  conversationId String
+  callerId       String
+  recipientId    String
+  type           CallType
+  status         CallStatus @default(INITIATING)
+  roomName       String     @unique
+  provider       String     @default("livekit")
+  endReason      String?
+  startedAt      DateTime   @default(now())
+  answeredAt     DateTime?
+  endedAt        DateTime?
+  durationSec    Int?
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  conversation   DirectConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  caller         User               @relation("CallsInitiated", fields: [callerId], references: [id], onDelete: Cascade)
+  recipient      User               @relation("CallsReceived", fields: [recipientId], references: [id], onDelete: Cascade)
+  directMessage  DirectMessage?     @relation("CallActivityMessage")
+
+  @@index([conversationId, createdAt(sort: Desc)])
+  @@index([callerId, createdAt(sort: Desc)])
+  @@index([recipientId, status])
+  @@map("calls")
+}
+
+// Group Voice & Video Call Sessions
+model GroupCall {
+  id             String                 @id @default(cuid())
+  groupId        String
+  conversationId String
+  initiatorId    String
+  type           CallType
+  status         GroupCallStatus        @default(RINGING)
+  roomName       String                 @unique
+  provider       String                 @default("livekit")
+  endReason      String?
+  startedAt      DateTime               @default(now())
+  activatedAt    DateTime?
+  endedAt        DateTime?
+  durationSec    Int?
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+
+  group          Group                  @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  conversation   GroupConversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  initiator      User                   @relation("GroupCallsInitiated", fields: [initiatorId], references: [id], onDelete: Cascade)
+  participants   GroupCallParticipant[]
+  groupMessage   GroupMessage?          @relation("GroupCallActivityMessage")
+
+  @@index([groupId, createdAt(sort: Desc)])
+  @@index([groupId, status])
+  @@index([conversationId, createdAt(sort: Desc)])
+  @@map("group_calls")
+}
+
+// Group Call Participant Records
+model GroupCallParticipant {
+  id          String                @id @default(cuid())
+  callId      String
+  userId      String
+  status      CallParticipantStatus @default(INVITED)
+  invitedById String?
+  isMuted     Boolean               @default(false)
+  isCameraOn  Boolean               @default(false)
+  invitedAt   DateTime              @default(now())
+  respondedAt DateTime?
+  joinedAt    DateTime?
+  leftAt      DateTime?
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
+
+  call        GroupCall             @relation(fields: [callId], references: [id], onDelete: Cascade)
+  user        User                  @relation("GroupCallParticipations", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([callId, userId])
+  @@index([userId, status])
+  @@index([callId, status])
+  @@map("group_call_participants")
+}
+
+// ==========================================
+// TOPICS & HASHTAGS (Recommendation Taxonomy)
+// ==========================================
+
+model Topic {
+  id        String      @id @default(cuid())
+  slug      String      @unique
+  name      String
+  isSystem  Boolean     @default(false)
+  isActive  Boolean     @default(true)
+  sortOrder Int         @default(0)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  posts     PostTopic[]
+  interests UserInterest[]
+  snapshots InterestSnapshot[]
+
+  @@index([isActive, isSystem, sortOrder])
+  @@map("topics")
+}
+
+model PostTopic {
+  id        String   @id @default(cuid())
+  postId    String
+  topicId   String
+  createdAt DateTime @default(now())
+
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  topic     Topic    @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, topicId])
+  @@index([topicId, postId])
+  @@index([postId])
+  @@map("post_topics")
+}
+
+model Hashtag {
+  id        String        @id @default(cuid())
+  tag       String        @unique
+  postCount Int           @default(0)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  posts         PostHashtag[]
+  userInterests UserHashtagInterest[]
+
+  @@index([postCount(sort: Desc)])
+  @@map("hashtags")
+}
+
+model PostHashtag {
+  id        String   @id @default(cuid())
+  postId    String
+  hashtagId String
+  createdAt DateTime @default(now())
+
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  hashtag   Hashtag  @relation(fields: [hashtagId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, hashtagId])
+  @@index([hashtagId, postId])
+  @@index([postId])
+  @@map("post_hashtags")
+}
+
+// User hidden / "Not Interested" posts (Phase 2)
+model PostHide {
+  id        String   @id @default(cuid())
+  userId    String
+  postId    String
+  reason    String   @default("NOT_INTERESTED")
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, postId])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([postId])
+  @@map("post_hides")
+}
+
+// ==========================================
+// BEHAVIOUR TRACKING (Phase 3 / Real-Time Upgrade)
+// ==========================================
+
+enum FeedSurface {
+  HOME
+  REELS
+  PROFILE
+  SEARCH
+}
+
+enum ImpressionOutcome {
+  RECOMMENDED
+  DISPLAYED
+  WATCHED
+  COMPLETED
+  SKIPPED
+}
+
+enum PoolExhaustionLevel {
+  NONE
+  BUFFER_LOW
+  CANDIDATE_POOL_LOW
+  GLOBAL_EXHAUSTED
+}
+
+enum UserEventType {
+  IMPRESSION
+  PLAYBACK_START
+  WATCH_PROGRESS
+  COMPLETION
+  REPLAY
+  QUICK_SKIP
+  VIDEO_PAUSE
+  VIDEO_RESUME
+  MUTE_TOGGLE
+  SHARE
+  NOT_INTERESTED
+  REPORT_CONTENT
+  FOLLOW_FROM_POST
+  UNFOLLOW
+  LIKE
+  UNLIKE
+  SAVE
+  UNSAVE
+  COMMENT
+  COMMENT_DELETE
+  PROFILE_VIEW
+  HASHTAG_CLICK
+  TOPIC_CLICK
+  SEARCH_QUERY
+  SEARCH_RESULT_CLICK
+  SESSION_START
+  SESSION_END
+}
+
+model UserEvent {
+  id               String        @id @default(cuid())
+  eventId          String        @unique
+  userId           String
+  postId           String?
+  type             UserEventType
+  watchPct         Float?
+  watchDurationMs  Int?
+  activeDurationMs Int?
+  replayCount      Int?
+  feedSurface      FeedSurface?
+  targetEntityId   String?
+  metadata         Json?
+  sourceTab        String?
+  sessionId        String?
+  createdAt        DateTime      @default(now())
+
+  user             User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post             Post?         @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([userId, feedSurface, createdAt(sort: Desc)])
+  @@index([sessionId, createdAt(sort: Desc)])
+  @@index([postId, type, createdAt(sort: Desc)])
+  @@index([type, createdAt(sort: Desc)])
+  @@map("user_events")
+}
+
+// ==========================================
+// SESSIONS, WATCH SESSIONS & IMPRESSIONS
+// ==========================================
+
+model UserSession {
+  id                String       @id @default(cuid())
+  userId            String
+  clientSessionId   String       @unique
+  startedAt         DateTime     @default(now())
+  endedAt           DateTime?
+  lastHeartbeatAt   DateTime     @default(now())
+  totalDurationMs   Int          @default(0)
+  activeDurationMs  Int          @default(0)
+  homeFeedMs        Int          @default(0)
+  reelsFeedMs       Int          @default(0)
+  videoWatchMs      Int          @default(0)
+  currentSurface    FeedSurface?
+  currentPostId     String?
+  videosDisplayed   Int          @default(0)
+  videosWatched     Int          @default(0)
+  videosSkipped     Int          @default(0)
+  interactionsCount Int          @default(0)
+  deviceInfo        Json?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  user              User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, startedAt(sort: Desc)])
+  @@index([endedAt, lastHeartbeatAt])
+  @@map("user_sessions")
+}
+
+model VideoWatchSession {
+  id               String      @id @default(cuid())
+  watchSessionId   String      @unique
+  userId           String
+  sessionId        String?
+  postId           String
+  feedSurface      FeedSurface @default(REELS)
+  batchId          String?
+  videoDurationMs  Int         @default(0)
+  totalWatchMs     Int         @default(0)
+  activeWatchMs    Int         @default(0)
+  backgroundPlayMs Int         @default(0)
+  maxPositionMs    Int         @default(0)
+  completionPct    Float       @default(0)
+  completed        Boolean     @default(false)
+  replayCount      Int         @default(0)
+  skipped          Boolean     @default(false)
+  timeToScrollMs   Int?
+  pauseCount       Int         @default(0)
+  resumeCount      Int         @default(0)
+  wasMuted         Boolean     @default(true)
+  muteToggles      Int         @default(0)
+  wasVisible       Boolean     @default(true)
+  startedAt        DateTime    @default(now())
+  endedAt          DateTime?
+  updatedAt        DateTime    @updatedAt
+
+  user             User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post             Post        @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@index([userId, startedAt(sort: Desc)])
+  @@index([postId, startedAt(sort: Desc)])
+  @@index([sessionId])
+  @@map("video_watch_sessions")
+}
+
+model RecommendationBatch {
+  id                       String              @id @default(cuid())
+  userId                   String
+  sessionId                String?
+  feedSurface              FeedSurface         @default(HOME)
+  feedType                 String              @default("ALL")
+  tab                      String              @default("for-you")
+  batchIndex               Int                 @default(0)
+  configId                 String              @default("home")
+  configVersion            Int                 @default(1)
+  configSnapshot           Json
+  triggerReason            String              @default("INITIAL")
+  poolExhaustionLevel      PoolExhaustionLevel @default(NONE)
+  exhaustionType           String?
+  exhaustionMessage        String?
+  exhaustedCategory        String?
+  continuedAt              DateTime?
+  continuedStatus          String?
+  loadedAfterContinueCount Int?
+  continuedByBatchId       String?
+  recommendedCount         Int                 @default(0)
+  displayedCount           Int                 @default(0)
+  watchedCount             Int                 @default(0)
+  skippedCount             Int                 @default(0)
+  createdAt                DateTime            @default(now())
+
+  user                     User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  impressions              FeedImpression[]
+  traces                   FeedTrace[]
+
+  @@index([userId, feedSurface, createdAt(sort: Desc)])
+  @@index([sessionId, createdAt(sort: Desc)])
+  @@index([exhaustionType, feedSurface, createdAt(sort: Desc)])
+  @@index([exhaustedCategory, createdAt(sort: Desc)])
+  @@map("recommendation_batches")
+}
+
+model FeedImpression {
+  id                String            @id @default(cuid())
+  impressionKey     String            @unique
+  userId            String
+  sessionId         String?
+  batchId           String?
+  postId            String
+  feedSurface       FeedSurface       @default(HOME)
+  rankPosition      Int               @default(0)
+  score             Float             @default(0)
+  isExploration     Boolean           @default(false)
+  candidateSource   String            @default("trending_or_new")
+  recommendedAt     DateTime          @default(now())
+  displayedAt       DateTime?
+  playbackStartedAt DateTime?
+  outcome           ImpressionOutcome @default(RECOMMENDED)
+  watchSessionId    String?
+  updatedAt         DateTime          @updatedAt
+
+  user              User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post              Post                 @relation(fields: [postId], references: [id], onDelete: Cascade)
+  batch             RecommendationBatch? @relation(fields: [batchId], references: [id], onDelete: SetNull)
+
+  @@index([userId, feedSurface, displayedAt(sort: Desc)])
+  @@index([batchId, rankPosition])
+  @@index([userId, postId])
+  @@map("feed_impressions")
+}
+
+// ==========================================
+// PERSONALIZATION & CONFIG (Phase 4)
+// ==========================================
+
+model UserInterest {
+  id             String    @id @default(cuid())
+  userId         String
+  topicId        String
+  score          Float     @default(0)
+  shortTermScore Float     @default(0)
+  longTermScore  Float     @default(0)
+  negativeScore  Float     @default(0)
+  confidence     Float     @default(0)
+  eventCount     Int       @default(0)
+  lastEventAt    DateTime?
+  updatedAt      DateTime  @updatedAt
+
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  topic          Topic     @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, topicId])
+  @@index([userId, score(sort: Desc)])
+  @@map("user_interests")
+}
+
+model UserHashtagInterest {
+  id             String    @id @default(cuid())
+  userId         String
+  hashtagId      String
+  score          Float     @default(0)
+  shortTermScore Float     @default(0)
+  longTermScore  Float     @default(0)
+  negativeScore  Float     @default(0)
+  confidence     Float     @default(0)
+  eventCount     Int       @default(0)
+  lastEventAt    DateTime?
+  updatedAt      DateTime  @updatedAt
+
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  hashtag        Hashtag   @relation(fields: [hashtagId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, hashtagId])
+  @@index([userId, score(sort: Desc)])
+  @@map("user_hashtag_interests")
+}
+
+model UserAuthorAffinity {
+  id              String    @id @default(cuid())
+  userId          String
+  authorId        String
+  score           Float     @default(0)
+  shortTermScore  Float     @default(0)
+  longTermScore   Float     @default(0)
+  negativeScore   Float     @default(0)
+  watchCount      Int       @default(0)
+  skipCount       Int       @default(0)
+  completionCount Int       @default(0)
+  confidence      Float     @default(0)
+  lastEventAt     DateTime?
+  updatedAt       DateTime  @updatedAt
+
+  user            User      @relation("AffinityUser", fields: [userId], references: [id], onDelete: Cascade)
+  author          User      @relation("AffinityAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, authorId])
+  @@index([userId, score(sort: Desc)])
+  @@map("user_author_affinities")
+}
+
+model RecommendationConfig {
+  id        String   @id @default("default")
+  version   Int      @default(1)
+  config    Json
+  updatedBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("recommendation_configs")
+}
+
+model RecommendationConfigHistory {
+  id             String   @id @default(cuid())
+  configId       String   @default("default")
+  version        Int      @default(1)
+  previousConfig Json
+  newConfig      Json
+  changedBy      String
+  reason         String?
+  createdAt      DateTime @default(now())
+
+  @@index([configId, createdAt(sort: Desc)])
+  @@map("recommendation_config_history")
+}
+
+// Pipeline Trace & Interest Snapshots (Pipeline Visualization Phase 1)
+model FeedTrace {
+  id               String               @id @default(cuid())
+  userId           String
+  sourceTab        String               @default("for-you")
+  feedType         String               @default("ALL")
+  feedSurface      FeedSurface          @default(HOME)
+  sessionId        String?
+  batchId          String?
+  configId         String               @default("default")
+  configVersion    Int                  @default(1)
+  configSnapshot   Json?
+  triggerReason    String               @default("INITIAL")
+  drivingEventIds  String[]             @default([])
+  exhaustionStatus Json?
+  durationMs       Int                  @default(0)
+  cacheHit         Boolean              @default(false)
+  counts           Json
+  candidates       Json
+  createdAt        DateTime             @default(now())
+
+  user             User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  batch            RecommendationBatch? @relation(fields: [batchId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([userId, feedSurface, createdAt(sort: Desc)])
+  @@index([batchId])
+  @@index([createdAt(sort: Desc)])
+  @@map("feed_traces")
+}
+
+model InterestSnapshot {
+  id             String   @id @default(cuid())
+  userId         String
+  topicId        String
+  date           DateTime @db.Date
+  score          Float    @default(0)
+  shortTermScore Float    @default(0)
+  longTermScore  Float    @default(0)
+  confidence     Float    @default(0)
+  eventIds       String[] @default([])
+  createdAt      DateTime @default(now())
+
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  topic          Topic    @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, topicId, date])
+  @@index([userId, date(sort: Desc)])
+  @@map("interest_snapshots")
+}
+
+// ==========================================
+// ADMIN ANALYTICS & AUDIT (Phase 5)
+// ==========================================
+
+model DailyRecommendationMetric {
+  id                   String   @id @default(cuid())
+  date                 DateTime @db.Date
+  feedSurface          String   @default("ALL")
+  dau                  Int      @default(0)
+  views                Int      @default(0)
+  impressions          Int      @default(0)
+  displayed            Int      @default(0)
+  completions          Int      @default(0)
+  skips                Int      @default(0)
+  replays              Int      @default(0)
+  likes                Int      @default(0)
+  comments             Int      @default(0)
+  saves                Int      @default(0)
+  shares               Int      @default(0)
+  hides                Int      @default(0)
+  avgWatchPct          Float    @default(0)
+  avgWatchDurationMs   Int      @default(0)
+  totalWatchDurationMs BigInt   @default(0)
+  avgActiveSessionMs   Int      @default(0)
+  retention7dPct       Float    @default(0)
+  forYouEvents         Int      @default(0)
+  followingEvents      Int      @default(0)
+  exhaustionEvents     Int      @default(0)
+  updatedAt            DateTime @updatedAt
+
+  @@unique([date, feedSurface])
+  @@map("daily_recommendation_metrics")
+}
+
+model AdminAuditLog {
+  id        String   @id @default(cuid())
+  adminId   String
+  action    String
+  targetId  String?
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  @@index([adminId, createdAt(sort: Desc)])
+  @@index([action, createdAt(sort: Desc)])
+  @@map("admin_audit_logs")
+}
+
+
+
+
+
 

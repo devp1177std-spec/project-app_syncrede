@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback, useId } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useId, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
-import Image from 'next/image';
+import { trackUserEvent, getTelemetrySessionId } from '@/lib/events-tracker';
 import {
   Search,
   X,
@@ -10,20 +10,36 @@ import {
   Sparkles,
   UserCheck,
 } from 'lucide-react';
+import type { UserSearchItem } from '@social/types';
 import { useDebounce } from '@/hooks/use-debounce';
+import { useInfiniteCursorQuery } from '@/hooks/use-infinite-cursor-query';
+import { useAuth } from '@/providers/auth-provider';
 import { useNavigation } from '@/providers/navigation-provider';
 import { VerifiedBadge } from '@/components/ui/verified-badge';
+import { UserAvatar } from '@/components/ui/user-avatar';
 import {
   SearchUser,
   RecentSearchItem,
-  getSuggestedUsers,
-  searchUsers,
+  searchRegisteredUsers,
   getRecentSearches,
   addRecentSearch,
   removeRecentSearch,
   clearAllRecentSearches,
   formatFollowersCount,
 } from '@/lib/search-service';
+
+function mapUserSearchItemToSearchUser(item: UserSearchItem): SearchUser {
+  return {
+    id: item.id,
+    username: item.username,
+    fullName: item.displayName || item.username,
+    avatarUrl: item.avatar || '',
+    isVerified: item.verified,
+    followersCount: item.followerCount,
+    isFollowing: item.relationship.isFollowing,
+    bio: item.bio || undefined,
+  };
+}
 
 interface SearchBarProps {
   placeholder?: string;
@@ -38,92 +54,80 @@ export function SearchBar({
   className = '',
 }: SearchBarProps) {
   const router = useRouter();
+  const { user: currentUser } = useAuth();
   const { startNavigation } = useNavigation();
   const listboxId = useId();
 
   // Component state
   const [query, setQuery] = useState('');
   const [isOpen, setIsOpen] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
-  const [results, setResults] = useState<SearchUser[]>([]);
-  const [suggested, setSuggested] = useState<SearchUser[]>([]);
   const [recent, setRecent] = useState<RecentSearchItem[]>([]);
   const [activeIndex, setActiveIndex] = useState<number>(-1);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const abortControllerRef = useRef<AbortController | null>(null);
 
   // Debounced query with 250ms delay
   const debouncedQuery = useDebounce(query, 250);
+  const trimmedDebouncedQuery = debouncedQuery.trim();
+
+  // Share the same React Query cache prefix as Discover so follower counts &
+  // Following badges stay synchronized across Home and Discover.
+  const searchQueryKey = useMemo(
+    () => ['discover', 'people', trimmedDebouncedQuery, currentUser?.id ?? 'anon'] as const,
+    [trimmedDebouncedQuery, currentUser?.id],
+  );
+
+  const { data: peopleData, isLoading: isQueryLoading } = useInfiniteCursorQuery<UserSearchItem>({
+    queryKey: searchQueryKey,
+    fetcher: (cursor, limit, signal) =>
+      searchRegisteredUsers(
+        {
+          q: trimmedDebouncedQuery || undefined,
+          cursor,
+          limit,
+        },
+        signal,
+      ),
+    limit: 6,
+    staleTime: 30_000,
+    retry: 1,
+    enabled: isOpen,
+  });
+
+  const mappedPeople = useMemo<SearchUser[]>(() => {
+    const pages = peopleData?.pages ?? [];
+    const seen = new Set<string>();
+    const list: SearchUser[] = [];
+    for (const page of pages) {
+      for (const item of page.items) {
+        if (currentUser?.id && item.id === currentUser.id) continue;
+        if (seen.has(item.id)) continue;
+        seen.add(item.id);
+        list.push(mapUserSearchItemToSearchUser(item));
+      }
+    }
+    return list;
+  }, [peopleData, currentUser?.id]);
+
+  const suggested = useMemo(
+    () => (trimmedDebouncedQuery ? [] : mappedPeople.slice(0, 5)),
+    [trimmedDebouncedQuery, mappedPeople],
+  );
+  const results = useMemo(
+    () => (trimmedDebouncedQuery ? mappedPeople.slice(0, 6) : []),
+    [trimmedDebouncedQuery, mappedPeople],
+  );
+  const isLoading = Boolean(trimmedDebouncedQuery && isQueryLoading);
 
   // Load recent searches from localStorage on mount and when opening
   const loadRecent = useCallback(() => {
     setRecent(getRecentSearches());
   }, []);
 
-  // Defer loading suggested users and recent searches until browser is idle
   useEffect(() => {
-    let cancelled = false;
-    const load = () => {
-      if (cancelled) return;
-      getSuggestedUsers(5).then((users) => {
-        if (!cancelled) setSuggested(users);
-      });
-      loadRecent();
-    };
-
-    if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
-      const id = window.requestIdleCallback(load, { timeout: 1500 });
-      return () => {
-        cancelled = true;
-        window.cancelIdleCallback(id);
-      };
-    }
-
-    const timer = setTimeout(load, 250);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [loadRecent]);
-
-  // Execute search when debouncedQuery changes
-  useEffect(() => {
-    const trimmed = debouncedQuery.trim();
-
-    if (!trimmed) {
-      setResults([]);
-      setIsLoading(false);
-      return;
-    }
-
-    // Cancel pending request if present
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-    }
-
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-
-    setIsLoading(true);
     setActiveIndex(-1);
-
-    searchUsers(trimmed, 6, controller.signal)
-      .then((users) => {
-        setResults(users);
-        setIsLoading(false);
-      })
-      .catch((err) => {
-        if (err.name !== 'AbortError') {
-          setIsLoading(false);
-        }
-      });
-
-    return () => {
-      controller.abort();
-    };
-  }, [debouncedQuery]);
+  }, [trimmedDebouncedQuery]);
 
   // Determine current active item count for keyboard navigation
   const isQueryEmpty = !query.trim();
@@ -167,9 +171,6 @@ export function SearchBar({
   const handleClose = useCallback(() => {
     setIsOpen(false);
     setActiveIndex(-1);
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-    }
   }, []);
 
   // Select a user
@@ -177,7 +178,15 @@ export function SearchBar({
     const updated = addRecentSearch({ type: 'user', user });
     setRecent(updated);
     handleClose();
-    const target = `/profile/${user.username}`;
+    const profileHandle = user.username || user.id;
+    trackUserEvent({
+      eventId: `search_click:${getTelemetrySessionId()}:${user.id}:${Date.now()}`,
+      type: 'SEARCH_RESULT_CLICK',
+      feedSurface: 'SEARCH',
+      targetEntityId: user.id,
+      metadata: { query: query.trim(), username: profileHandle },
+    });
+    const target = `/profile/${encodeURIComponent(profileHandle)}`;
     startNavigation(target);
     router.push(target);
   };
@@ -187,6 +196,16 @@ export function SearchBar({
     const updated = addRecentSearch({ type: 'query', query: text });
     setRecent(updated);
     handleClose();
+    const trimmed = text.trim();
+    if (trimmed) {
+      trackUserEvent({
+        eventId: `search_q:${getTelemetrySessionId()}:${trimmed.toLowerCase()}:${Date.now()}`,
+        type: 'SEARCH_QUERY',
+        feedSurface: 'SEARCH',
+        targetEntityId: trimmed.toLowerCase(),
+        metadata: { query: trimmed },
+      });
+    }
     if (onSearchSubmit) {
       onSearchSubmit(text);
     } else {
@@ -382,21 +401,18 @@ export function SearchBar({
                         role="option"
                         aria-selected={isSelected}
                         onClick={() => handleSelectUser(item.user!)}
-                        className={`min-h-[46px] px-3.5 py-2 flex items-center justify-between gap-2.5 cursor-pointer transition select-none ${
-                          isSelected ? 'bg-blue-50/80 text-blue-900' : 'hover:bg-slate-50'
-                        }`}
+                        className={`min-h-[46px] px-3.5 py-2 flex items-center justify-between gap-2.5 cursor-pointer transition select-none ${isSelected ? 'bg-blue-50/80 text-blue-900' : 'hover:bg-slate-50'
+                          }`}
                       >
                         <div className="flex items-center gap-2.5 min-w-0 flex-1">
                           <Clock className="w-4 h-4 text-slate-400 shrink-0" />
                           <div className="w-8 h-8 rounded-full ring-2 ring-blue-500 overflow-hidden shrink-0 bg-slate-100">
-                            <Image
+                            <UserAvatar
                               src={item.user.avatarUrl}
+                              name={item.user.fullName}
                               alt={item.user.fullName}
-                              width={32}
-                              height={32}
-                              sizes="32px"
-                              quality={75}
-                              className="w-full h-full object-cover"
+                              size={32}
+                              fallbackClassName="text-[11px] text-blue-600"
                             />
                           </div>
                           <div className="flex flex-col min-w-0">
@@ -434,9 +450,8 @@ export function SearchBar({
                       role="option"
                       aria-selected={isSelected}
                       onClick={() => handleSelectQuery(item.query || '')}
-                      className={`min-h-[46px] px-3.5 py-2 flex items-center justify-between gap-2.5 cursor-pointer transition select-none ${
-                        isSelected ? 'bg-blue-50/80 text-blue-900' : 'hover:bg-slate-50'
-                      }`}
+                      className={`min-h-[46px] px-3.5 py-2 flex items-center justify-between gap-2.5 cursor-pointer transition select-none ${isSelected ? 'bg-blue-50/80 text-blue-900' : 'hover:bg-slate-50'
+                        }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0 flex-1">
                         <Clock className="w-4 h-4 text-slate-400 shrink-0" />
@@ -483,20 +498,17 @@ export function SearchBar({
                       role="option"
                       aria-selected={isSelected}
                       onClick={() => handleSelectUser(user)}
-                      className={`min-h-[48px] px-3.5 py-2 flex items-center justify-between gap-2.5 cursor-pointer transition select-none ${
-                        isSelected ? 'bg-blue-50/80 text-blue-900' : 'hover:bg-slate-50'
-                      }`}
+                      className={`min-h-[48px] px-3.5 py-2 flex items-center justify-between gap-2.5 cursor-pointer transition select-none ${isSelected ? 'bg-blue-50/80 text-blue-900' : 'hover:bg-slate-50'
+                        }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0 flex-1">
                         <div className="w-8 h-8 rounded-full ring-2 ring-blue-500 overflow-hidden shrink-0 bg-slate-100">
-                          <Image
+                          <UserAvatar
                             src={user.avatarUrl}
+                            name={user.fullName}
                             alt={user.fullName}
-                            width={32}
-                            height={32}
-                            sizes="32px"
-                            quality={75}
-                            className="w-full h-full object-cover"
+                            size={32}
+                            fallbackClassName="text-[11px] text-blue-600"
                           />
                         </div>
                         <div className="flex flex-col min-w-0">
@@ -565,20 +577,17 @@ export function SearchBar({
                       role="option"
                       aria-selected={isSelected}
                       onClick={() => handleSelectUser(user)}
-                      className={`min-h-[48px] px-3.5 py-2 flex items-center justify-between gap-2.5 cursor-pointer transition select-none ${
-                        isSelected ? 'bg-blue-50/80 text-blue-900' : 'hover:bg-slate-50'
-                      }`}
+                      className={`min-h-[48px] px-3.5 py-2 flex items-center justify-between gap-2.5 cursor-pointer transition select-none ${isSelected ? 'bg-blue-50/80 text-blue-900' : 'hover:bg-slate-50'
+                        }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0 flex-1">
                         <div className="w-8 h-8 rounded-full ring-2 ring-blue-500 overflow-hidden shrink-0 bg-slate-100">
-                          <Image
+                          <UserAvatar
                             src={user.avatarUrl}
+                            name={user.fullName}
                             alt={user.fullName}
-                            width={32}
-                            height={32}
-                            sizes="32px"
-                            quality={75}
-                            className="w-full h-full object-cover"
+                            size={32}
+                            fallbackClassName="text-[11px] text-blue-600"
                           />
                         </div>
                         <div className="flex flex-col min-w-0">

@@ -120,16 +120,31 @@ export class AuthService implements OnModuleInit {
         });
 
         if (!dbUser && decoded.email) {
-          dbUser = await this.prisma.client.user.create({
-            data: {
-              id: decoded.uid,
-              email: decoded.email,
-              name: decoded.name || decoded.email.split('@')[0],
-              emailVerified: Boolean(decoded.email_verified),
-              image: decoded.picture || null,
-              role: 'user',
-            },
-          });
+          try {
+            dbUser = await this.prisma.client.user.create({
+              data: {
+                id: decoded.uid,
+                email: decoded.email,
+                name: decoded.name || decoded.email.split('@')[0],
+                emailVerified: Boolean(decoded.email_verified),
+                image: decoded.picture || null,
+                role: 'user',
+              },
+            });
+          } catch (createError: any) {
+            if (createError?.code === 'P2002') {
+              dbUser = await this.prisma.client.user.findFirst({
+                where: {
+                  OR: [
+                    { id: decoded.uid },
+                    { email: decoded.email },
+                  ],
+                },
+              });
+            } else {
+              throw createError;
+            }
+          }
         }
       } catch (dbError) {
         this.logger.debug(`Database user query fallback: ${dbError}`);

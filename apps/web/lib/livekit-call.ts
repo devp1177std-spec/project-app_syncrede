@@ -105,8 +105,12 @@ export function resolveLiveKitClientUrl(configuredUrl?: string | null): string {
       currentHost === 'localhost' || currentHost === '127.0.0.1' || currentHost === '::1';
 
     if (isLoopback && !isBrowserLoopback) {
+      if (window.location.protocol === 'https:') {
+        // Avoid preserving dev port :7880 behind TLS reverse proxies
+        return `wss://${currentHost}`;
+      }
       parsed.hostname = currentHost;
-      parsed.protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      parsed.protocol = 'ws:';
       return parsed.toString().replace(/\/$/, '');
     }
   } catch {

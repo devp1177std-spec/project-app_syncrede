@@ -5,11 +5,12 @@ import { isPublicAppRoute, SESSION_COOKIE_NAME } from '@/lib/auth-routes';
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // 1. Bypass static files, Next.js system routes, and auth API handlers
+  // 1. Bypass static files, Next.js system routes, health checks, and auth API handlers
   if (
     pathname.startsWith('/_next') ||
     pathname.startsWith('/images') ||
     pathname.startsWith('/api/auth') ||
+    pathname === '/api/health' ||
     pathname.includes('.') ||
     pathname === '/favicon.ico'
   ) {

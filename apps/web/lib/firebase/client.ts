@@ -34,8 +34,8 @@ if (!getApps().length) {
 
 const auth: Auth = getAuth(app);
 
-// Connect to Firebase Auth Emulator if configured or running in development with emulator flag
-if (typeof window !== 'undefined') {
+// Connect to Firebase Auth Emulator only outside production
+if (typeof window !== 'undefined' && process.env.NODE_ENV !== 'production') {
   const emulatorHost = process.env.NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST;
   if (emulatorHost) {
     try {

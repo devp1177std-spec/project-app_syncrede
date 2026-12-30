@@ -42,14 +42,13 @@ export function checkPort(port: number, host = '127.0.0.1', timeout = 1000): Pro
   });
 }
 
-export async function isServiceAvailable(port: number, host = 'localhost', timeout = 1000): Promise<boolean> {
-  const ipv4Ok = await checkPort(port, '127.0.0.1', timeout);
-  if (ipv4Ok) return true;
-  if (host !== '127.0.0.1') {
-    const hostOk = await checkPort(port, host, timeout);
-    if (hostOk) return true;
+export async function isServiceAvailable(port: number, host = 'localhost', timeout = 1500): Promise<boolean> {
+  const isLoopback = host === 'localhost' || host === '127.0.0.1' || host === '::1';
+  if (isLoopback) {
+    const ipv4Ok = await checkPort(port, '127.0.0.1', timeout);
+    if (ipv4Ok) return true;
   }
-  return false;
+  return checkPort(port, host, timeout);
 }
 
 export function getServiceTargets(): ServiceTargetConfig {
@@ -137,21 +136,47 @@ export function getStartupGuidance({
 
 export async function verifyDependencies(serviceName = 'API'): Promise<boolean> {
   const { postgresPort, postgresHost, redisPort, redisHost } = getServiceTargets();
+  const isProduction = process.env.NODE_ENV === 'production';
+  const maxAttempts = isProduction ? 10 : 1;
+  const retryDelayMs = 2000;
 
-  const [postgresOk, redisOk] = await Promise.all([
-    isServiceAvailable(postgresPort, postgresHost),
-    isServiceAvailable(redisPort, redisHost),
-  ]);
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const [postgresOk, redisOk] = await Promise.all([
+      isServiceAvailable(postgresPort, postgresHost),
+      isServiceAvailable(redisPort, redisHost),
+    ]);
 
-  if (!postgresOk || !redisOk) {
-    const guidance = getStartupGuidance({
-      postgresUnavailable: !postgresOk,
-      redisUnavailable: !redisOk,
-    });
-    console.error(guidance);
+    if (postgresOk && redisOk) {
+      return true;
+    }
+
+    if (attempt < maxAttempts) {
+      console.warn(
+        `[${serviceName}] Waiting for dependencies (attempt ${attempt}/${maxAttempts}): ` +
+          `postgres(${postgresHost}:${postgresPort})=${postgresOk ? 'ok' : 'down'}, ` +
+          `redis(${redisHost}:${redisPort})=${redisOk ? 'ok' : 'down'}`,
+      );
+      await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+      continue;
+    }
+
+    if (isProduction) {
+      console.error(
+        `[${serviceName}] Required dependencies unavailable after ${maxAttempts} attempts: ` +
+          `postgres(${postgresHost}:${postgresPort})=${postgresOk ? 'ok' : 'down'}, ` +
+          `redis(${redisHost}:${redisPort})=${redisOk ? 'ok' : 'down'}. ` +
+          `Check DATABASE_URL, REDIS_URL, and container health.`,
+      );
+    } else {
+      const guidance = getStartupGuidance({
+        postgresUnavailable: !postgresOk,
+        redisUnavailable: !redisOk,
+      });
+      console.error(guidance);
+    }
     return false;
   }
 
-  return true;
+  return false;
 }
 

@@ -1,0 +1,22 @@
+# Copy this file to deploy/livekit/livekit.yaml and replace placeholders before starting production Compose.
+# DO NOT commit deploy/livekit/livekit.yaml with real production secrets.
+
+port: 7880
+bind_addresses:
+  - 0.0.0.0
+
+rtc:
+  tcp_port: 7881
+  port_range_start: 50000
+  port_range_end: 50100
+  use_external_ip: true
+  # Alternatively set node_ip explicitly to your Ubuntu / Lightsail static public IPv4:
+  # node_ip: YOUR_PUBLIC_IP
+
+# Replace with the exact same values as LIVEKIT_API_KEY and LIVEKIT_API_SECRET in .env.production
+keys:
+  REPLACE_WITH_LIVEKIT_API_KEY: REPLACE_WITH_LIVEKIT_API_SECRET
+
+logging:
+  level: info
+  json: true

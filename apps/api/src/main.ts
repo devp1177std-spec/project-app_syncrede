@@ -34,6 +34,7 @@ async function bootstrap() {
   }
 
   const app = await NestFactory.create(AppModule, { bufferLogs: true, rawBody: true });
+  app.enableShutdownHooks();
 
   const pinoLogger = app.get(Logger);
   app.useLogger(pinoLogger);
@@ -83,30 +84,37 @@ async function bootstrap() {
     }),
   );
 
-  const config = new DocumentBuilder()
-    .setTitle('Social Media Platform API')
-    .setDescription('REST API and WebSocket endpoints for the social media platform')
-    .setVersion('1.0')
-    .addTag('health', 'Service health checks')
-    .addTag('storage', 'Presigned URL media asset storage')
-    .addTag('users', 'User profile, social follow graph, grid posts, and moderation')
-    .addTag('posts', 'Posts, reels, polls, likes, saves, and comments')
-    .addTag('feed', 'Mixed home feed and discovery streams')
-    .addTag('live', 'Live streaming sessions, viewer counts, and live comments')
-    .addTag('reports', 'Content and user moderation reports')
-    .addTag('stories', '24-hour disappearing stories and story polls')
-    .addTag('admin-verifications', 'Administrative verification request management')
-    .addBearerAuth()
-    .build();
+  const enableSwagger =
+    process.env.NODE_ENV !== 'production' || process.env.ENABLE_SWAGGER === 'true';
 
-  const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('api/docs', app, document);
+  if (enableSwagger) {
+    const config = new DocumentBuilder()
+      .setTitle('Social Media Platform API')
+      .setDescription('REST API and WebSocket endpoints for the social media platform')
+      .setVersion('1.0')
+      .addTag('health', 'Service health checks')
+      .addTag('storage', 'Presigned URL media asset storage')
+      .addTag('users', 'User profile, social follow graph, grid posts, and moderation')
+      .addTag('posts', 'Posts, reels, polls, likes, saves, and comments')
+      .addTag('feed', 'Mixed home feed and discovery streams')
+      .addTag('live', 'Live streaming sessions, viewer counts, and live comments')
+      .addTag('reports', 'Content and user moderation reports')
+      .addTag('stories', '24-hour disappearing stories and story polls')
+      .addTag('admin-verifications', 'Administrative verification request management')
+      .addBearerAuth()
+      .build();
+
+    const document = SwaggerModule.createDocument(app, config);
+    SwaggerModule.setup('api/docs', app, document);
+  }
 
   const port = process.env.PORT || 4000;
   await app.listen(port, '0.0.0.0');
 
-  pinoLogger.log('API running on http://localhost:' + port + '/api');
-  pinoLogger.log('OpenAPI documentation available on http://localhost:' + port + '/api/docs');
+  pinoLogger.log(`API running on port ${port} (/api)`);
+  if (enableSwagger) {
+    pinoLogger.log(`OpenAPI documentation available on /api/docs`);
+  }
 }
 
 bootstrap();

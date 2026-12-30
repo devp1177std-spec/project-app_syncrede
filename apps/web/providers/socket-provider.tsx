@@ -43,6 +43,10 @@ function resolveSocketUrl(): string {
       currentHost === 'localhost' || currentHost === '127.0.0.1' || currentHost === '::1';
 
     if (isConfiguredLoopback && !isBrowserLoopback) {
+      // In HTTPS/reverse-proxy production environments, use same-origin instead of preserving :4000
+      if (window.location.protocol === 'https:') {
+        return window.location.origin;
+      }
       parsed.hostname = currentHost;
       parsed.protocol = window.location.protocol;
       return parsed.toString().replace(/\/$/, '');
@@ -99,17 +103,23 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       });
 
       socketInstance.on('connect', () => {
-        console.log(`[SocketProvider] Connected (${socketInstance?.id}) for user ${user.id}`);
+        if (process.env.NODE_ENV !== 'production') {
+          console.log(`[SocketProvider] Connected (${socketInstance?.id}) for user ${user.id}`);
+        }
         if (!cancelled) setIsConnected(true);
       });
 
       socketInstance.on('disconnect', (reason) => {
-        console.log(`[SocketProvider] Disconnected (${reason}) for user ${user.id}`);
+        if (process.env.NODE_ENV !== 'production') {
+          console.log(`[SocketProvider] Disconnected (${reason}) for user ${user.id}`);
+        }
         if (!cancelled) setIsConnected(false);
       });
 
       socketInstance.on('connect_error', (err) => {
-        console.log(`[SocketProvider] Connect error for user ${user.id}:`, err?.message);
+        if (process.env.NODE_ENV !== 'production') {
+          console.log(`[SocketProvider] Connect error for user ${user.id}:`, err?.message);
+        }
         if (!cancelled) setIsConnected(false);
       });
 

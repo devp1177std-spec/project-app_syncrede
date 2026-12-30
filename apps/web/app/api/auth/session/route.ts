@@ -73,10 +73,14 @@ export async function POST(request: NextRequest) {
     });
   } catch (error: any) {
     console.error('[Session API Error]:', error);
+    const message =
+      process.env.NODE_ENV === 'production'
+        ? 'Failed to create authenticated session'
+        : error?.message || 'Failed to create authenticated session';
     return NextResponse.json(
       {
         success: false,
-        error: error?.message || 'Failed to create authenticated session',
+        error: message,
       },
       { status: 401 },
     );
